@@ -30,6 +30,16 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-11-28 — macOS and Linux: the Election Results Turnout Report (step 3)
+- **What:** Reports > Display Turnout Report... in the macOS and Linux results window, as on Windows: a window with a row per precinct counted (registered voters, ballots cast by vote type when the files give them, ballots cast, turnout), sorted by a heading click, with Windows' status line; right-click Copy, Include / Exclude Precinct (rules in the results' filter) and Export Selected... / All.... It follows the filter and Options, and closes with its results window.
+- **Where:**
+  - `src/ui/ee_ui_results.{h,c}`: `EeUiResults_HasTurnout`, `OpenTurnout`, the `EeUiResults_Turnout*` rows, columns, cells, sort, status line, Copy, menu words, `TurnoutFilter` and `TurnoutExport`; `build_turnout` from `SetView` (Windows' `ResTurnout_Refresh`); the self-test's `st_turnout`.
+  - `src/ui/gtk/results_window.c`: `TurnoutWindow`, `show_turnout`, `turnout_rebuild`, the Reports item, `--turnout` (with `--sort`, `--export`). `app_main.c` / `app_gtk.h`: `--turnout`; `export_named`, `export_delim` and `export_filters` shared.
+  - `src/ui/macos/results_window.m`: `EeTurnoutWindow`, `showTurnout:`, the snapshot. `app_main.m` / `app_mac.h`: the Reports item (results windows), `frontKind` counting a Turnout Report as a results window, `--turnout`; the export helpers shared.
+  - `.github/workflows/election-explorer.yml`: eight turnout lines in the results step on both runners.
+- **Checked:** Linux and Mac, Debug and Release, no warnings; `--selftest-results` the same on both; snapshots on both; Travis G24 (five vote-type columns from the XLS turnout sheet), Harris P24's canvass PDFs and summary-only files; Linux `ctest` and the CI step pass.
+- **Details:** [cross-platform-design.md, "The Election Results window"](docs/cross-platform-design.md#the-election-results-window-2026-11-27).
+
 ### 2026-11-27 — macOS and Linux: the Election Results Filter (step 2)
 - **What:** Filter > Filter... (Ctrl+L / Cmd-L) and Reset Filter in the macOS and Linux results window, as on Windows: "is" / "is not" rules on Precinct, Contest, Choice, Party and Vote Type, each value chosen from the column's; precinct and vote type rules recount every figure, the others hide rows; Export Filter... / Load Filter.... The voter list's Filter window now serves any window through a host interface, so results (and later CVRs and audit logs) share it; voter lists see no change.
 - **Where:**

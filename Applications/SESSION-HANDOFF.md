@@ -4,7 +4,7 @@
 > Update this at the end of each session; read it at the start of the next.
 > Keep it short and current — git history is the permanent record.
 
-**Last updated:** 2026-11-27. **The Election Results Filter (step 2) is in the macOS/Linux port (uncommitted until the user commits it); next: the results Turnout report, Export and Compare.**
+**Last updated:** 2026-11-28. **The Election Results Turnout Report (step 3) is in the macOS/Linux port (uncommitted until the user commits it); next: the results Export and Compare.**
 - **UI decision (user, 2026-11-22):** AppKit (Objective-C) on macOS and GTK 4 (C) on Linux, not
   wxWidgets. Recorded as X7 in `ElectionExplorer/docs/cross-platform-design.md`.
 - **Voter list window prototype** (`src/ui/`, CMake target `ee_app`):
@@ -79,20 +79,24 @@
 - **Results Filter, step 2 (2026-11-27):** Filter… / Reset Filter, Windows' results rules (is /
   is not, values from the column; precinct and vote type recount, the others hide rows), Export /
   Load Filter. The voter Filter window now has a host interface (GTK `EeGtkFilterHost`, Mac
-  `EeFilterHost`) and serves both; voter filtering unchanged. **Not yet tried by hand:** the
-  results Filter window, Reset Filter, Ctrl+L / Cmd-L.
-  Steps to come: the Turnout report, Export (Displayed view / All detail), Compare (results ↔
-  results, then CVRs).
+  `EeFilterHost`) and serves both; voter filtering unchanged. Tried by hand on Linux and the Mac.
+- **Results Turnout Report, step 3 (2026-11-28):** Reports > Display Turnout Report… (a window of
+  its own: a row per precinct counted, ballots by vote type from the Clarity XLS sheet, heading
+  sort, Windows' status line; right-click Copy, Include / Exclude Precinct, Export Selected… /
+  All…; it follows the filter and Options). Bridge `EeUiResults_Turnout*`; GTK `TurnoutWindow`,
+  Mac `EeTurnoutWindow`; `--turnout`. Checked by self-test and snapshots on both and on Travis G24
+  and Harris P24. **Not yet tried by hand.**
+  Steps to come: Export (Displayed view / All detail), Compare (results ↔ results, then CVRs).
 - **CI:** builds and runs `ctest` plus the window's `--selftest` on Ubuntu 24.04 and `macos-14`;
   it now also checks the duplicates, report, options, saved-filter and link lines on
   `sample_duplicates.csv`, and the link count on `sample_links.csv`.
 - **Next steps:**
-  - the results window's Turnout report, Export and Compare; then the CVR and audit log windows
+  - the results window's Export and Compare; then the CVR and audit log windows
     (their Filter windows: hosts of the shared one);
   - tuning for poor scans (Cameron ERM).
 - **The Mac:** `ssh macmini 'zsh -l -c "..."'`. The clone is `~/dev/WheelGroupTech/ElectionInfo`,
   and `~/ee_check` holds my scripts and a source copy.
-- **Recent commits:** the Election Results window (step 1), Show Differences, Compare (menu and window), Show Duplicate Voters Voting, roster Voting Totals and the Voter Roster window (all tried on Linux and the Mac); Open link (tried on Linux and the Mac); Export Filter / Load Filter (tried in the VM and on the Mac); digits of one width (tried on the Mac); Options (tried in the VM and on the Mac); the Precinct and Address reports (tried in the VM and on the Mac); Remove in the Filter window (fixed, tried in the VM); Copy, Export and duplicates; filters and background sorting (d9d1cb7); GTK window checked on Linux;
+- **Recent commits:** the Election Results Filter (step 2) and window (step 1), Show Differences, Compare (menu and window), Show Duplicate Voters Voting, roster Voting Totals and the Voter Roster window (all tried on Linux and the Mac); Open link (tried on Linux and the Mac); Export Filter / Load Filter (tried in the VM and on the Mac); digits of one width (tried on the Mac); Options (tried in the VM and on the Mac); the Precinct and Address reports (tried in the VM and on the Mac); Remove in the Filter window (fixed, tried in the VM); Copy, Export and duplicates; filters and background sorting (d9d1cb7); GTK window checked on Linux;
   voter list window + CI.
 - **Open item:** Henderson's `S21_0928_Canvass Report (PDF)_1.pdf` is still refused. It is a
   court order followed by scanned ES&S reports with an OCR text layer.

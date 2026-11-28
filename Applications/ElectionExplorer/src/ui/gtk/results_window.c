@@ -6,7 +6,9 @@
  *        choice (Over Votes and Under Votes too when the files give them), View > Totals or
  *        By Precinct, Reset View, a heading click to sort (again to reverse; counts largest
  *        first), Copy (Ctrl+C, or the right-click menu), Filter... (Ctrl+L; the shared Filter
- *        window, Windows' results rules) and Reset Filter, Reports > Display Load Summary...
+ *        window, Windows' results rules) and Reset Filter, Reports > Display Turnout Report...
+ *        (a window of a row per precinct counted: sorted by a heading click, with Copy,
+ *        Include / Exclude Precinct and Export Selected... / All...) and Display Load Summary...
  *        (open by itself when the files disagree), Edit > Options... (zoom, a column per vote
  *        type, the party shown first in a primary) and Windows' status line. The rows come
  *        from the engine through ee_ui_results.h (plain C).
@@ -21,6 +23,7 @@
 
 typedef struct ResultsWindow ResultsWindow;
 typedef struct ResOptions ResOptions;
+typedef struct TurnoutWindow TurnoutWindow;
 
 struct ResultsWindow
 {
@@ -33,6 +36,7 @@ struct ResultsWindow
     GtkWindow *summary;        /* the Load Summary while it is open */
     ResOptions *options;       /* the Options window while it is open */
     FilterDialog *filter;      /* the Filter window while it is open */
+    TurnoutWindow *turnout;    /* the Turnout Report while it is open */
     GtkWidget *menu;           /* the right-click menu while it is open */
     int zoom;                  /* the list's text size (Options) */
     gboolean rebuilding;       /* columns being replaced, or the arrow set: ignore the sorter */
@@ -249,8 +253,10 @@ static void apply_zoom_css(GtkWidget *widget, int zoom)
     gtk_css_provider_load_from_string(g_zoom_css, css);
 }
 
+static int turnout_rebuild(TurnoutWindow *tw);
+
 /* the columns of the view, at Windows' widths for the zoom (wider when the heading needs it),
- * and a new row model */
+ * and a new row model (and the open Turnout Report's, as Windows' Res_Rebuild refreshes it) */
 static void rebuild(ResultsWindow *rw)
 {
     GListModel *cols = gtk_column_view_get_columns(rw->view);
@@ -297,6 +303,10 @@ static void rebuild(ResultsWindow *rw)
     rw->rebuilding = FALSE;
     show_sort_arrow(rw);
     set_status(rw);
+    if (rw->turnout != NULL)
+    {
+        turnout_rebuild(rw->turnout);
+    }
 }
 
 /* View's check marks */
@@ -815,6 +825,478 @@ static void action_reset_filter(GSimpleAction *action, GVariant *param, gpointer
 }
 
 /* -------------------------------------------------------------------------- */
+/* Turnout Report (Windows' Reports > Display Turnout Report...: a window of  */
+/* its own, a row per precinct counted, made again with the results)         */
+/* -------------------------------------------------------------------------- */
+
+struct TurnoutWindow
+{
+    ResultsWindow *rw;
+    GtkWindow *win;
+    GtkColumnView *view;
+    GtkLabel *status;
+    GtkWidget *menu;     /* the right-click menu while it is open */
+    EeRows *rows;
+    gboolean rebuilding; /* columns being replaced, or the arrow set: ignore the sorter */
+    gboolean closed;
+    int refs;            /* the window, and each export dialog or menu still to finish */
+};
+
+static void turnout_unref(TurnoutWindow *tw)
+{
+    if (--tw->refs == 0)
+    {
+        g_clear_object(&tw->rows);
+        results_unref(tw->rw);
+        g_free(tw);
+    }
+}
+
+/* the heading's arrow where the bridge has sorted (none for file order) */
+static void turnout_show_arrow(TurnoutWindow *tw)
+{
+    int asc = 1, col = EeUiResults_TurnoutSortColumn(tw->rw->res, &asc);
+    GtkColumnViewColumn *c =
+        col >= 0 ? g_list_model_get_item(gtk_column_view_get_columns(tw->view), (guint)col) : NULL;
+    tw->rebuilding = TRUE;
+    gtk_column_view_sort_by_column(tw->view, NULL, GTK_SORT_ASCENDING);
+    if (c != NULL)
+    {
+        gtk_column_view_sort_by_column(tw->view, c, asc ? GTK_SORT_ASCENDING : GTK_SORT_DESCENDING);
+        g_object_unref(c);
+    }
+    tw->rebuilding = FALSE;
+}
+
+/* a heading clicked: Windows' order (again turns it around; a new column sorts the precincts A
+ * to Z, the counts largest first), one arrow only */
+static void on_turnout_sorter_changed(GtkSorter *sorter, GtkSorterChange change, gpointer user)
+{
+    TurnoutWindow *tw = (TurnoutWindow *)user;
+    GtkColumnViewColumn *col;
+    guint n = tw->rows->count;
+    (void)change;
+    if (tw->rebuilding || tw->closed)
+    {
+        return;
+    }
+    col = gtk_column_view_sorter_get_primary_sort_column(GTK_COLUMN_VIEW_SORTER(sorter));
+    if (col == NULL)
+    {
+        return;
+    }
+    EeUiResults_TurnoutClickHeading(
+        tw->rw->res,
+        (int)GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(col), "column")));
+    turnout_show_arrow(tw);
+    gtk_selection_model_unselect_all(gtk_column_view_get_model(tw->view));
+    g_list_model_items_changed(G_LIST_MODEL(tw->rows), 0, n, n);
+}
+
+static void turnout_alert(TurnoutWindow *tw, const char *message)
+{
+    alert(tw->win, message);
+}
+
+/* Copy (Ctrl+C or the right-click menu): the selected rows, every column, tab-separated */
+static void turnout_copy(TurnoutWindow *tw)
+{
+    guint n = 0;
+    uint32_t *rows = view_selection(tw->view, tw->rows->count, &n);
+    char *text = n > 0 ? EeUiResults_TurnoutCopyText(tw->rw->res, rows, n) : NULL;
+    if (text != NULL)
+    {
+        gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(tw->win)), text);
+        free(text);
+    }
+    g_free(rows);
+}
+
+/* Include / Exclude: "Precinct is <name>" for each selected row, in the results' filter (the
+ * results and this report are made again) */
+static void turnout_filter(TurnoutWindow *tw, gboolean exclude)
+{
+    ResultsWindow *rw = tw->rw;
+    guint n = 0;
+    uint32_t *rows;
+    int added;
+    if (rw->closed)
+    {
+        return;
+    }
+    rows = view_selection(tw->view, tw->rows->count, &n);
+    added = n > 0 ? EeUiResults_TurnoutFilter(rw->res, rows, n, exclude ? 1 : 0) : 0;
+    g_free(rows);
+    if (added < 0)
+    {
+        alert(rw->window, "Out of memory.");
+    }
+    if (added != 0)
+    {
+        rebuild(rw); /* (this report too) */
+        show_filter_state(rw);
+    }
+}
+
+static void turnout_export_to(TurnoutWindow *tw, const char *path, const uint32_t *rows, guint n)
+{
+    char err[256];
+    long wrote =
+        EeUiResults_TurnoutExport(tw->rw->res, path, rows, n, export_delim(path), err, sizeof(err));
+    if (wrote < 0)
+    {
+        fprintf(stderr, "turnout export: %s\n", err);
+        turnout_alert(tw, err);
+        return;
+    }
+    fprintf(stderr, "exported %ld turnout rows\n", wrote);
+}
+
+typedef struct TurnoutExport
+{
+    TurnoutWindow *tw;
+    uint32_t *rows; /* NULL: all */
+    guint n;
+} TurnoutExport;
+
+static void on_turnout_export_chosen(GObject *source, GAsyncResult *result, gpointer user)
+{
+    TurnoutExport *e = (TurnoutExport *)user;
+    GFile *file = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(source), result, NULL);
+    if (file != NULL)
+    {
+        char *path = g_file_get_path(file);
+        if (path != NULL && !e->tw->closed)
+        {
+            char *named = export_named(path);
+            turnout_export_to(e->tw, named, e->rows, e->n);
+            g_free(named);
+        }
+        g_free(path);
+        g_object_unref(file);
+    }
+    turnout_unref(e->tw);
+    g_free(e->rows);
+    g_free(e);
+}
+
+/* Export Selected... / Export All...: where to save it (CSV or TSV), then the file */
+static void turnout_export(TurnoutWindow *tw, gboolean selection)
+{
+    TurnoutExport *e = g_new0(TurnoutExport, 1);
+    GtkFileDialog *d;
+    GListModel *filters;
+    char name[512];
+    if (selection)
+    {
+        e->rows = view_selection(tw->view, tw->rows->count, &e->n);
+        if (e->n == 0)
+        {
+            g_free(e->rows);
+            g_free(e);
+            return;
+        }
+    }
+    e->tw = tw;
+    tw->refs++;
+    d = gtk_file_dialog_new();
+    filters = export_filters();
+    EeUiResults_TurnoutExportName(tw->rw->res, selection, name, sizeof(name));
+    gtk_file_dialog_set_title(d, "Export");
+    gtk_file_dialog_set_filters(d, filters);
+    gtk_file_dialog_set_initial_name(d, name);
+    gtk_file_dialog_save(d, tw->win, NULL, on_turnout_export_chosen, e);
+    g_object_unref(filters);
+    g_object_unref(d);
+}
+
+static void turnout_action(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    TurnoutWindow *tw = (TurnoutWindow *)user;
+    const char *name = g_action_get_name(G_ACTION(action));
+    (void)param;
+    if (tw->closed)
+    {
+        return;
+    }
+    if (strcmp(name, "copy") == 0)
+    {
+        turnout_copy(tw);
+    }
+    else if (strcmp(name, "include") == 0 || strcmp(name, "exclude") == 0)
+    {
+        turnout_filter(tw, name[0] == 'e');
+    }
+    else if (strcmp(name, "export-selected") == 0 || strcmp(name, "export-all") == 0)
+    {
+        turnout_export(tw, name[7] == 's');
+    }
+}
+
+static gboolean turnout_drop_menu(gpointer user)
+{
+    TurnoutWindow *tw = (TurnoutWindow *)user;
+    if (!tw->closed && tw->menu != NULL && !gtk_widget_get_visible(tw->menu))
+    {
+        gtk_widget_unparent(tw->menu);
+        tw->menu = NULL;
+    }
+    turnout_unref(tw);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_turnout_menu_closed(GtkPopover *popover, gpointer user)
+{
+    TurnoutWindow *tw = (TurnoutWindow *)user;
+    (void)popover;
+    tw->refs++;
+    g_idle_add(turnout_drop_menu, tw); /* (later: the menu's action runs after "closed") */
+}
+
+/* the right-click menu, as on Windows: Copy; Include / Exclude Precinct "<name>" (or the
+ * Selected Precincts); Export Selected..., Export All... */
+static void on_turnout_right_click(GtkGestureClick *g,
+                                   int n_press,
+                                   double x,
+                                   double y,
+                                   gpointer user)
+{
+    TurnoutWindow *tw = (TurnoutWindow *)user;
+    GtkWidget *label = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(g));
+    GtkSelectionModel *model = gtk_column_view_get_model(tw->view);
+    guint row = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(label), "row"));
+    GtkBitset *selected;
+    guint nsel;
+    GMenu *menu, *section;
+    graphene_point_t at;
+    char text[256];
+    (void)n_press;
+    if (tw->closed || row >= tw->rows->count)
+    {
+        return;
+    }
+    if (!gtk_selection_model_is_selected(model, row))
+    {
+        gtk_selection_model_select_item(model, row, TRUE); /* (as on Windows) */
+    }
+    selected = gtk_selection_model_get_selection(model);
+    nsel = (guint)gtk_bitset_get_size(selected);
+    gtk_bitset_unref(selected);
+    menu = g_menu_new();
+    section = g_menu_new();
+    g_menu_append(section, "Copy", "turnout.copy");
+    menu_section(menu, section);
+    section = g_menu_new();
+    EeUiResults_TurnoutMenuText(tw->rw->res, row, nsel, 0, text, sizeof(text));
+    g_menu_append(section, text, "turnout.include");
+    EeUiResults_TurnoutMenuText(tw->rw->res, row, nsel, 1, text, sizeof(text));
+    g_menu_append(section, text, "turnout.exclude");
+    menu_section(menu, section);
+    section = g_menu_new();
+    g_menu_append(section, "Export Selected\xE2\x80\xA6", "turnout.export-selected");
+    g_menu_append(section, "Export All\xE2\x80\xA6", "turnout.export-all");
+    menu_section(menu, section);
+    if (tw->menu != NULL)
+    {
+        gtk_widget_unparent(tw->menu);
+    }
+    tw->menu = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
+    gtk_widget_set_parent(tw->menu, GTK_WIDGET(tw->view));
+    gtk_popover_set_has_arrow(GTK_POPOVER(tw->menu), FALSE);
+    gtk_widget_set_halign(tw->menu, GTK_ALIGN_START);
+    g_signal_connect(tw->menu, "closed", G_CALLBACK(on_turnout_menu_closed), tw);
+    g_object_unref(menu);
+    if (gtk_widget_compute_point(label,
+                                 GTK_WIDGET(tw->view),
+                                 &GRAPHENE_POINT_INIT((float)x, (float)y),
+                                 &at))
+    {
+        GdkRectangle r = {(int)at.x, (int)at.y, 1, 1};
+        gtk_popover_set_pointing_to(GTK_POPOVER(tw->menu), &r);
+    }
+    gtk_popover_popup(GTK_POPOVER(tw->menu));
+    gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
+}
+
+static void turnout_cell_setup(GtkSignalListItemFactory *f, GtkListItem *item, gpointer user)
+{
+    TurnoutWindow *tw = (TurnoutWindow *)user;
+    GtkWidget *label = gtk_label_new(NULL);
+    GtkGesture *click = gtk_gesture_click_new();
+    guint c = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(f), "column"));
+    gtk_label_set_xalign(GTK_LABEL(label), c > 0 ? 1.0f : 0.0f); /* (counts at the right) */
+    gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+    gtk_label_set_single_line_mode(GTK_LABEL(label), TRUE);
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_SECONDARY);
+    g_signal_connect(click, "pressed", G_CALLBACK(on_turnout_right_click), tw);
+    gtk_widget_add_controller(label, GTK_EVENT_CONTROLLER(click));
+    gtk_list_item_set_child(item, label);
+}
+
+static void turnout_cell_bind(GtkSignalListItemFactory *f, GtkListItem *item, gpointer user)
+{
+    TurnoutWindow *tw = (TurnoutWindow *)user;
+    EeRow *row = EE_ROW(gtk_list_item_get_item(item));
+    GtkWidget *label = gtk_list_item_get_child(item);
+    int c = (int)GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(f), "column"));
+    char cell[512];
+    g_object_set_data(G_OBJECT(label), "row", GUINT_TO_POINTER(row->index));
+    gtk_label_set_text(GTK_LABEL(label),
+                       EeUiResults_TurnoutCell(tw->rw->res, row->index, c, cell, sizeof(cell)));
+}
+
+/* the report's columns (a vote type's come and go with the filter and Options) at Windows'
+ * widths for the zoom (wider when the heading needs it), its rows, arrow and status line
+ * (Windows' ResTurnout_Refresh). Returns the columns' width. */
+static int turnout_rebuild(TurnoutWindow *tw)
+{
+    ResultsWindow *rw = tw->rw;
+    GListModel *cols = gtk_column_view_get_columns(tw->view);
+    GtkSelectionModel *sel;
+    int c, nc = EeUiResults_TurnoutColumns(rw->res), total = 0;
+    tw->rebuilding = TRUE;
+    while (g_list_model_get_n_items(cols) > 0)
+    {
+        GtkColumnViewColumn *col = g_list_model_get_item(cols, 0);
+        gtk_column_view_remove_column(tw->view, col);
+        g_object_unref(col);
+    }
+    for (c = 0; c < nc; c++)
+    {
+        const char *title = EeUiResults_TurnoutColumnTitle(rw->res, c);
+        GtkListItemFactory *f = gtk_signal_list_item_factory_new();
+        GtkColumnViewColumn *col;
+        GtkSorter *sorter;
+        int width = EeUiResults_TurnoutColumnWidth(rw->res, c) * rw->zoom / 100;
+        int need = text_width(GTK_WIDGET(tw->win), title) * 11 / 10 * rw->zoom / 100 + 40;
+        g_object_set_data(G_OBJECT(f), "column", GUINT_TO_POINTER((guint)c));
+        g_signal_connect(f, "setup", G_CALLBACK(turnout_cell_setup), tw);
+        g_signal_connect(f, "bind", G_CALLBACK(turnout_cell_bind), tw);
+        col = gtk_column_view_column_new(title, f);
+        g_object_set_data(G_OBJECT(col), "column", GUINT_TO_POINTER((guint)c));
+        gtk_column_view_column_set_resizable(col, TRUE);
+        gtk_column_view_column_set_fixed_width(col, need > width ? need : width);
+        total += need > width ? need : width;
+        sorter = GTK_SORTER(gtk_custom_sorter_new(no_compare, NULL, NULL));
+        gtk_column_view_column_set_sorter(col, sorter);
+        g_object_unref(sorter);
+        gtk_column_view_append_column(tw->view, col);
+        g_object_unref(col);
+    }
+    g_clear_object(&tw->rows);
+    tw->rows = ee_rows_new(EeUiResults_TurnoutRows(rw->res));
+    sel = GTK_SELECTION_MODEL(gtk_multi_selection_new(G_LIST_MODEL(g_object_ref(tw->rows))));
+    gtk_column_view_set_model(tw->view, sel);
+    g_object_unref(sel);
+    tw->rebuilding = FALSE;
+    turnout_show_arrow(tw);
+    gtk_label_set_text(tw->status, EeUiResults_TurnoutStatusText(rw->res));
+    return total;
+}
+
+static void on_turnout_destroy(GtkWidget *widget, gpointer user)
+{
+    TurnoutWindow *tw = (TurnoutWindow *)user;
+    (void)widget;
+    tw->closed = TRUE;
+    if (tw->menu != NULL)
+    {
+        gtk_widget_unparent(tw->menu);
+        tw->menu = NULL;
+    }
+    if (tw->rw->turnout == tw)
+    {
+        tw->rw->turnout = NULL;
+    }
+    turnout_unref(tw);
+}
+
+/* Reports > Display Turnout Report...: a window of its own (the open one brought forward), as
+ * on Windows; it closes with the results window */
+static void show_turnout(ResultsWindow *rw)
+{
+    static const GActionEntry actions[] = {
+        {"copy", turnout_action, NULL, NULL, NULL, {0}},
+        {"include", turnout_action, NULL, NULL, NULL, {0}},
+        {"exclude", turnout_action, NULL, NULL, NULL, {0}},
+        {"export-selected", turnout_action, NULL, NULL, NULL, {0}},
+        {"export-all", turnout_action, NULL, NULL, NULL, {0}},
+    };
+    TurnoutWindow *tw;
+    GSimpleActionGroup *group;
+    GtkEventController *keys;
+    GtkWidget *box, *scroll;
+    char err[256];
+    if (rw->turnout != NULL)
+    {
+        gtk_window_present(rw->turnout->win);
+        return;
+    }
+    if (!EeUiResults_OpenTurnout(rw->res, err, sizeof(err)))
+    {
+        alert(rw->window, err); /* ("These results have no precinct turnout.") */
+        return;
+    }
+    tw = g_new0(TurnoutWindow, 1);
+    tw->rw = rw;
+    tw->refs = 1;
+    rw->refs++; /* (turnout_unref) */
+    rw->turnout = tw;
+    tw->win = GTK_WINDOW(gtk_window_new());
+    gtk_window_set_title(tw->win, EeUiResults_TurnoutTitle(rw->res));
+    group = g_simple_action_group_new();
+    g_action_map_add_action_entries(G_ACTION_MAP(group), actions, G_N_ELEMENTS(actions), tw);
+    gtk_widget_insert_action_group(GTK_WIDGET(tw->win), "turnout", G_ACTION_GROUP(group));
+    g_object_unref(group);
+    keys = gtk_shortcut_controller_new();
+    gtk_shortcut_controller_add_shortcut(
+        GTK_SHORTCUT_CONTROLLER(keys),
+        gtk_shortcut_new(gtk_keyval_trigger_new(GDK_KEY_c, GDK_CONTROL_MASK),
+                         gtk_named_action_new("turnout.copy")));
+    gtk_shortcut_controller_set_scope(GTK_SHORTCUT_CONTROLLER(keys), GTK_SHORTCUT_SCOPE_GLOBAL);
+    gtk_widget_add_controller(GTK_WIDGET(tw->win), keys);
+
+    tw->view = GTK_COLUMN_VIEW(gtk_column_view_new(NULL));
+    gtk_column_view_set_show_column_separators(tw->view, TRUE);
+    gtk_column_view_set_show_row_separators(tw->view, TRUE); /* (Windows' grid lines) */
+    gtk_column_view_set_reorderable(tw->view, FALSE);
+    gtk_widget_add_css_class(GTK_WIDGET(tw->view), "data-table");
+    gtk_widget_add_css_class(GTK_WIDGET(tw->view), "results-list"); /* (the zoom) */
+    g_signal_connect(gtk_column_view_get_sorter(tw->view),
+                     "changed",
+                     G_CALLBACK(on_turnout_sorter_changed),
+                     tw);
+    scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), GTK_WIDGET(tw->view));
+    gtk_widget_set_vexpand(scroll, TRUE);
+    tw->status = GTK_LABEL(gtk_label_new(NULL));
+    gtk_label_set_xalign(tw->status, 0.0f);
+    gtk_label_set_ellipsize(tw->status, PANGO_ELLIPSIZE_END);
+    gtk_widget_set_margin_start(GTK_WIDGET(tw->status), 8);
+    gtk_widget_set_margin_end(GTK_WIDGET(tw->status), 8);
+    gtk_widget_set_margin_top(GTK_WIDGET(tw->status), 4);
+    gtk_widget_set_margin_bottom(GTK_WIDGET(tw->status), 4);
+    box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_box_append(GTK_BOX(box), scroll);
+    gtk_box_append(GTK_BOX(box), GTK_WIDGET(tw->status));
+    gtk_window_set_child(tw->win, box);
+    {
+        /* Windows' size: wide enough for every column (GTK's bold headings can need more) */
+        int width = turnout_rebuild(tw) + 24, windows = EeUiResults_TurnoutWindowWidth(rw->res);
+        gtk_window_set_default_size(tw->win, width > windows ? width : windows, 560);
+    }
+    g_signal_connect(tw->win, "destroy", G_CALLBACK(on_turnout_destroy), tw);
+    gtk_window_present(tw->win);
+}
+
+static void action_turnout(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    show_turnout((ResultsWindow *)user);
+}
+
+/* -------------------------------------------------------------------------- */
 /* The window                                                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -823,6 +1305,10 @@ static void on_destroy(GtkWidget *widget, gpointer user)
     ResultsWindow *rw = (ResultsWindow *)user;
     (void)widget;
     rw->closed = TRUE;
+    if (rw->turnout != NULL)
+    {
+        gtk_window_destroy(rw->turnout->win); /* (as on Windows; on_turnout_destroy clears it) */
+    }
     if (rw->menu != NULL)
     {
         gtk_widget_unparent(rw->menu);
@@ -860,7 +1346,7 @@ static gboolean snapshot_actions(gpointer user)
         o.party_first = s->party_first >= 0 ? s->party_first : EeUiResults_PartyFirst(rw->res);
         set_options(rw, &o, FALSE); /* (as OK does, without saving) */
     }
-    if (s->sort >= 0 && s->sort < EeUiResults_Columns(rw->res))
+    if (s->sort >= 0 && s->sort < EeUiResults_Columns(rw->res) && !s->turnout)
     {
         GtkColumnViewColumn *col =
             g_list_model_get_item(gtk_column_view_get_columns(rw->view), (guint)s->sort);
@@ -904,6 +1390,34 @@ static gboolean snapshot_actions(gpointer user)
         set_rules(rw, (const EeUiRule *)(void *)rules->data, rules->len);
         g_array_unref(rules);
     }
+    if (s->turnout)
+    {
+        /* --turnout: Reports > Display Turnout Report..., then --sort clicks its heading and
+         * --export does its Export All... */
+        show_turnout(rw);
+        if (rw->turnout != NULL && s->sort >= 0 && s->sort < EeUiResults_TurnoutColumns(rw->res))
+        {
+            TurnoutWindow *tw = rw->turnout;
+            GtkColumnViewColumn *col =
+                g_list_model_get_item(gtk_column_view_get_columns(tw->view), (guint)s->sort);
+            int asc = 1, k;
+            for (k = 0; k < 2 && col != NULL; k++)
+            {
+                gtk_column_view_sort_by_column(tw->view, NULL, GTK_SORT_ASCENDING);
+                gtk_column_view_sort_by_column(tw->view, col, GTK_SORT_ASCENDING);
+                if (EeUiResults_TurnoutSortColumn(rw->res, &asc) == s->sort &&
+                    (asc != 0) == (s->ascending != 0))
+                {
+                    break;
+                }
+            }
+            g_clear_object(&col);
+        }
+        if (rw->turnout != NULL && s->export_to != NULL)
+        {
+            turnout_export_to(rw->turnout, s->export_to, NULL, 0); /* (Export All..., no dialog) */
+        }
+    }
     if (s->load_summary)
     {
         show_load_summary(rw);
@@ -933,8 +1447,9 @@ static gboolean snapshot_png(gpointer user)
     ResultsWindow *rw = (ResultsWindow *)user;
     GtkWindow *target = rw->snap.load_summary && rw->summary != NULL     ? rw->summary
                         : rw->snap.options_window && rw->options != NULL ? rw->options->win
-                        : rw->filter != NULL ? ee_gtk_filter_window_widget(rw->filter)
-                                             : rw->window;
+                        : rw->filter != NULL  ? ee_gtk_filter_window_widget(rw->filter)
+                        : rw->turnout != NULL ? rw->turnout->win
+                                              : rw->window;
     int wrote = rw->closed ? -1 : ee_gtk_window_png(target, rw->snap_png);
     if (wrote == 0 && ++rw->snap_tries < 15)
     {
@@ -967,6 +1482,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
         {"reset-view", action_reset_view, NULL, NULL, NULL, {0}},
         {"filter", action_filter, NULL, NULL, NULL, {0}},
         {"reset-filter", action_reset_filter, NULL, NULL, NULL, {0}},
+        {"report-turnout", action_turnout, NULL, NULL, NULL, {0}},
         {"report-summary", action_summary, NULL, NULL, NULL, {0}},
         {"about", action_about, NULL, NULL, NULL, {0}},
     };
@@ -976,7 +1492,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     ResultsWindow *rw = g_new0(ResultsWindow, 1);
     GMenu *menu = g_menu_new(), *file = g_menu_new(), *edit = g_menu_new(), *view = g_menu_new(),
           *reset = g_menu_new(), *filt = g_menu_new(), *reports = g_menu_new(),
-          *help = g_menu_new();
+          *summary = g_menu_new(), *help = g_menu_new();
     GtkWidget *header = gtk_header_bar_new(), *menu_button = gtk_menu_button_new();
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), *scroll = gtk_scrolled_window_new();
     EeUiResultsOptions o;
@@ -1006,9 +1522,12 @@ static ResultsWindow *results_window_new(GtkApplication *app,
                                           filter_accels); /* (Ctrl+L, as on Windows) */
     a = g_action_map_lookup_action(G_ACTION_MAP(rw->window), "view-precinct");
     g_simple_action_set_enabled(G_SIMPLE_ACTION(a), EeUiResults_HasPrecinctDetail(res));
+    a = g_action_map_lookup_action(G_ACTION_MAP(rw->window), "report-turnout");
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(a),
+                                EeUiResults_HasTurnout(res)); /* (as on Windows) */
 
-    /* the menu: Windows' File, Edit, View, Filter and Reports (Turnout, Export and Compare are
-     * still to come) */
+    /* the menu: Windows' File, Edit, View, Filter and Reports (Export and Compare are still to
+     * come) */
     g_menu_append(file, "Open Voter List\xE2\x80\xA6", "win.open");
     g_menu_append(file, "Open Voter Roster\xE2\x80\xA6", "win.open-roster");
     g_menu_append(file, "Open Election Results\xE2\x80\xA6", "win.open-results");
@@ -1021,7 +1540,8 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     g_menu_append(reset, "Reset View", "win.reset-view");
     g_menu_append(filt, "Filter\xE2\x80\xA6", "win.filter");
     g_menu_append(filt, "Reset Filter", "win.reset-filter");
-    g_menu_append(reports, "Display Load Summary\xE2\x80\xA6", "win.report-summary");
+    g_menu_append(reports, "Display Turnout Report\xE2\x80\xA6", "win.report-turnout");
+    g_menu_append(summary, "Display Load Summary\xE2\x80\xA6", "win.report-summary");
     g_menu_append(help, "About Election Explorer", "win.about");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(file));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(edit));
@@ -1029,6 +1549,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     g_menu_append_section(menu, NULL, G_MENU_MODEL(reset));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(filt));
     g_menu_append_section(menu, "Reports", G_MENU_MODEL(reports));
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(summary)); /* (Windows' separator) */
     g_menu_append_section(menu, NULL, G_MENU_MODEL(help));
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
@@ -1041,6 +1562,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     g_object_unref(reset);
     g_object_unref(filt);
     g_object_unref(reports);
+    g_object_unref(summary);
     g_object_unref(help);
 
     /* the table: Windows' list with grid lines */

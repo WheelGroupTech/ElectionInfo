@@ -47,6 +47,14 @@
 - (void)close;
 @end
 
+/* Exports (app_main.m): the field separator, as on Windows (a typed .csv or .tsv wins, else
+ * the chosen type, 0 CSV or 1 TSV, whose extension is then added to *path); the save sheet's
+ * file type below it (UTF-8 CSV or TSV), calling exportTypeChanged: on @p target, which passes
+ * it to export_type_changed (the name's extension follows the type) */
+char export_delim(NSString **path, NSInteger type);
+NSPopUpButton *export_type_popup(NSView *extra, id target);
+void export_type_changed(NSPopUpButton *type);
+
 /* the kinds of window, for the menu bar they share: an item's or a menu's tag says which kinds
  * show it (0: every kind) */
 enum
@@ -71,6 +79,14 @@ enum
 @property(strong) NSArray<NSString *> *rules; /* --include / --exclude: "+<column>=<value>", "-..." */
 @property(copy) NSString *loadFilter;   /* --load-filter <file>: Load Filter... in the sheet */
 @property(copy) NSString *exportFilter; /* --export-filter <file>: then Export Filter... */
+@property(assign) BOOL turnout;         /* --turnout: the PNG is of the Turnout Report (--sort
+                                         * clicks its heading instead) */
+@property(copy) NSString *exportTo;     /* --export <file>, with --turnout: its Export All... */
+@end
+
+/* a results window's Turnout Report (results_window.m): the menu bar shows the results menus
+ * while it is in front */
+@interface EeTurnoutWindow : NSObject
 @end
 
 /* Windows' Election Results window (results_window.m) */

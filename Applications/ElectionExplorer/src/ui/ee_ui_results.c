@@ -1,8 +1,9 @@
 /**
  * @file ee_ui_results.c
  * @brief The Election Results window's data for macOS and Linux (see ee_ui_results.h): rows,
- *        columns, cells, sorting, status line, Copy and the Load Summary, as Windows' main.c
- *        builds them (Res_BuildRows, Res_BuildColumns, Res_CellText, Res_Sort, ...).
+ *        columns, cells, sorting, status line, Copy, the Load Summary, the filter and the Turnout
+ *        Report, as Windows' main.c builds them (Res_BuildRows, Res_BuildColumns, Res_CellText,
+ *        Res_Sort, Res_ApplyFilter, ResTurnout_*, ...).
  */
 #include "ee_ui_results.h"
 #include "ee_results.h"
@@ -84,6 +85,19 @@ struct EeUiResults
     uint8_t *vmask; /* nvt: counted vote types (NULL = all) */
     uint32_t pre_included;
     char *base;     /* the first file's name without its extension, for the files it names */
+    /* Turnout report (Windows' ResTurnoutWindow): a row per counted precinct, made again with
+     * the rows (SetView) */
+    uint32_t *trows; /* precinct indexes in display order */
+    uint32_t ntrows;
+    int tsort_col;   /* -1 = file order */
+    int tsort_asc;
+    int tncols;
+    uint8_t tcol_kind[RES_MAX_COLS];
+    uint32_t tcol_vt[RES_MAX_COLS];
+    int tcol_width[RES_MAX_COLS];
+    char *tcol_utf8[RES_MAX_COLS];
+    char *ttitle;
+    char tstatus[600];
 };
 
 /* -------------------------------------------------------------------------- */
@@ -332,7 +346,10 @@ void EeUiResults_Free(EeUiResults *r)
     for (i = 0; i < RES_MAX_COLS; i++)
     {
         free(r->col_utf8[i]);
+        free(r->tcol_utf8[i]);
     }
+    free(r->trows);
+    free(r->ttitle);
     free(r->path);
     free(r->title);
     free(r->summary);
@@ -359,6 +376,8 @@ static EeUiResults *results_new(EeResults *res)
     u->sort_asc = 1;
     u->show_vt = 1;
     u->party_first = EE_UI_PARTY_REP;
+    u->tsort_col = -1;
+    u->tsort_asc = 1;
     EeFilter_Init(&u->filters);
     first = u->res.nsources > 0 && u->res.sources[0].path != NULL ? u->res.sources[0].path : L"";
     StringCchPrintfW(title,
@@ -372,8 +391,21 @@ static EeUiResults *results_new(EeResults *res)
     {
         *strrchr(u->base, '.') = '\0'; /* (Windows' App_BaseNameNoExt) */
     }
-    if (u->path == NULL || u->title == NULL || u->base == NULL || !tabulate(u) ||
-        !EeUiResults_SetView(u, 0, u->show_vt, u->party_first))
+    if (u->base != NULL)
+    {
+        /* (Windows' App_ShowResultsTurnout) */
+        char *name = u->res.election_name != NULL ? utf8_of(u->res.election_name) : NULL;
+        const char *shown = name != NULL ? name : u->base;
+        size_t cap = strlen(shown) + 32;
+        u->ttitle = (char *)malloc(cap);
+        if (u->ttitle != NULL)
+        {
+            StringCchPrintfA(u->ttitle, cap, "Turnout Report - %s", shown);
+        }
+        free(name);
+    }
+    if (u->path == NULL || u->title == NULL || u->base == NULL || u->ttitle == NULL ||
+        !tabulate(u) || !EeUiResults_SetView(u, 0, u->show_vt, u->party_first))
     {
         EeUiResults_Free(u);
         return NULL;
@@ -1191,6 +1223,8 @@ static void sort_rows(EeUiResults *u)
     }
 }
 
+static void build_turnout(EeUiResults *u);
+
 /* Windows' Res_Rebuild: rows and columns again, keeping the sort if its column is still there */
 int EeUiResults_SetView(EeUiResults *u, int by_precinct, int show_vote_types, int party_first)
 {
@@ -1222,6 +1256,7 @@ int EeUiResults_SetView(EeUiResults *u, int by_precinct, int show_vote_types, in
         }
     }
     sort_rows(u);
+    build_turnout(u); /* (Windows' Res_Rebuild refreshes the open turnout report) */
     return ok;
 }
 
@@ -1956,6 +1991,652 @@ int EeUiResults_LoadFilter(const EeUiResults *r,
 }
 
 /* -------------------------------------------------------------------------- */
+/* Turnout report (Windows' ResTurnout_*)                                     */
+/* -------------------------------------------------------------------------- */
+
+/* Kinds of turnout report column (Windows' TC_*). */
+enum
+{
+    TC_PRECINCT = 0,
+    TC_REGISTERED,
+    TC_BALLOTS_VT, /* one vote type (tcol_vt) */
+    TC_BALLOTS,
+    TC_TURNOUT
+};
+
+static const wchar_t *precinct_name(const EeResults *r, uint32_t pi)
+{
+    return r->precincts[pi].name != NULL ? r->precincts[pi].name : L"";
+}
+
+/* Windows' ResTurnout_Number */
+static int64_t turnout_number(const EeUiResults *u, uint32_t pi, int col)
+{
+    const EeResults *r = &u->res;
+    const EeResultsPrecinct *p = &r->precincts[pi];
+    switch (u->tcol_kind[col])
+    {
+        case TC_REGISTERED:
+            return p->registered;
+        case TC_BALLOTS:
+            return p->ballots;
+        case TC_BALLOTS_VT:
+            return r->prec_ballots_vt != NULL
+                       ? r->prec_ballots_vt[(size_t)pi * r->nvt + u->tcol_vt[col]]
+                       : EE_RES_UNKNOWN;
+        default:
+            return EE_RES_UNKNOWN;
+    }
+}
+
+/* a precinct's turnout in percent, or -1 (Windows' ResTurnout_Pct) */
+static double turnout_pct(const EeResultsPrecinct *p)
+{
+    if (p->registered == EE_RES_UNKNOWN || p->ballots == EE_RES_UNKNOWN || p->registered <= 0)
+    {
+        return -1.0;
+    }
+    return (double)p->ballots * 100.0 / (double)p->registered;
+}
+
+typedef struct TurnoutSortCx
+{
+    const EeUiResults *u;
+    int col;
+    int asc;
+} TurnoutSortCx;
+
+/* Windows' ResTurnout_SortCmp: ties keep the file order */
+static int turnout_cmp(void *ctx, const void *pa, const void *pb)
+{
+    const TurnoutSortCx *sc = (const TurnoutSortCx *)ctx;
+    uint32_t a = *(const uint32_t *)pa, b = *(const uint32_t *)pb;
+    const EeResults *r = &sc->u->res;
+    int c;
+    switch (sc->u->tcol_kind[sc->col])
+    {
+        case TC_PRECINCT:
+            c = compare_text(precinct_name(r, a), precinct_name(r, b));
+            break;
+        case TC_TURNOUT:
+        {
+            double x = turnout_pct(&r->precincts[a]), y = turnout_pct(&r->precincts[b]);
+            c = x < y ? -1 : (x > y ? 1 : 0);
+            break;
+        }
+        default:
+        {
+            int64_t x = turnout_number(sc->u, a, sc->col), y = turnout_number(sc->u, b, sc->col);
+            c = x < y ? -1 : (x > y ? 1 : 0);
+            break;
+        }
+    }
+    if (!sc->asc)
+    {
+        c = -c;
+    }
+    return c != 0 ? c : (a < b ? -1 : (a > b ? 1 : 0));
+}
+
+static int index_cmp(const void *pa, const void *pb)
+{
+    uint32_t a = *(const uint32_t *)pa, b = *(const uint32_t *)pb;
+    return a < b ? -1 : (a > b ? 1 : 0);
+}
+
+/* Windows' ResTurnout_Sort */
+static void turnout_sort(EeUiResults *u)
+{
+    if (u->ntrows < 2)
+    {
+        return;
+    }
+    if (u->tsort_col < 0 || u->tsort_col >= u->tncols)
+    {
+        qsort(u->trows, u->ntrows, sizeof(uint32_t), index_cmp);
+    }
+    else
+    {
+        TurnoutSortCx sc;
+        sc.u = u;
+        sc.col = u->tsort_col;
+        sc.asc = u->tsort_asc;
+        qsort_s(u->trows, u->ntrows, sizeof(uint32_t), turnout_cmp, &sc);
+    }
+}
+
+static void turnout_add_col(EeUiResults *u,
+                            uint8_t kind,
+                            const wchar_t *title,
+                            int width,
+                            uint32_t vt)
+{
+    if (u->tncols < RES_MAX_COLS)
+    {
+        u->tcol_kind[u->tncols] = kind;
+        u->tcol_vt[u->tncols] = vt;
+        u->tcol_width[u->tncols] = width;
+        u->tcol_utf8[u->tncols] = utf8_of(title);
+        u->tncols++;
+    }
+}
+
+/* Windows' ResTurnout_Refresh: the counted precincts and the columns, the sort kept when its
+ * column is still there */
+static void build_turnout(EeUiResults *u)
+{
+    const EeResults *r = &u->res;
+    uint32_t i, v;
+    int c;
+    free(u->trows);
+    u->trows = (uint32_t *)malloc(((size_t)r->nprecincts + 1) * sizeof(uint32_t));
+    u->ntrows = 0;
+    if (u->trows != NULL)
+    {
+        for (i = 0; i < r->nprecincts; i++)
+        {
+            if (u->pmask == NULL || u->pmask[i])
+            {
+                u->trows[u->ntrows++] = i;
+            }
+        }
+    }
+    for (c = 0; c < u->tncols; c++)
+    {
+        free(u->tcol_utf8[c]);
+        u->tcol_utf8[c] = NULL;
+    }
+    u->tncols = 0;
+    turnout_add_col(u, TC_PRECINCT, L"Precinct", 160, 0);
+    turnout_add_col(u, TC_REGISTERED, L"Registered Voters", 120, 0);
+    if (r->prec_ballots_vt != NULL && u->show_vt)
+    {
+        for (v = 0; v < r->nvt; v++)
+        {
+            if (u->vmask == NULL || u->vmask[v])
+            {
+                turnout_add_col(u,
+                                TC_BALLOTS_VT,
+                                r->vote_types[v] != NULL ? r->vote_types[v] : L"",
+                                110,
+                                v);
+            }
+        }
+    }
+    turnout_add_col(u, TC_BALLOTS, L"Ballots Cast", 100, 0);
+    turnout_add_col(u, TC_TURNOUT, L"Turnout", 80, 0);
+    if (u->tsort_col >= u->tncols)
+    {
+        u->tsort_col = -1;
+    }
+    turnout_sort(u);
+}
+
+int EeUiResults_HasTurnout(const EeUiResults *r)
+{
+    return r != NULL && r->res.nprecincts > 0;
+}
+
+int EeUiResults_OpenTurnout(EeUiResults *r, char *err, size_t errcap)
+{
+    if (err != NULL && errcap > 0)
+    {
+        err[0] = '\0';
+    }
+    if (!EeUiResults_HasTurnout(r))
+    {
+        if (err != NULL && errcap > 0)
+        {
+            StringCchCopyA(err, errcap, "These results have no precinct turnout.");
+        }
+        return 0;
+    }
+    r->tsort_col = -1; /* (a new window: file order, as on Windows) */
+    r->tsort_asc = 1;
+    turnout_sort(r);
+    return 1;
+}
+
+const char *EeUiResults_TurnoutTitle(const EeUiResults *r)
+{
+    return r != NULL && r->ttitle != NULL ? r->ttitle : "";
+}
+
+int EeUiResults_TurnoutWindowWidth(const EeUiResults *r)
+{
+    /* (Windows' App_ShowResultsTurnout: precinct, registered, ballots, turnout and a margin,
+     * and a column per vote type) */
+    int width = 160 + 120 + 100 + 80 + 48;
+    if (r != NULL && r->res.prec_ballots_vt != NULL && r->show_vt)
+    {
+        width += 110 * (int)r->res.nvt;
+    }
+    return width < 600 ? 600 : width;
+}
+
+uint32_t EeUiResults_TurnoutRows(const EeUiResults *r)
+{
+    return r != NULL ? r->ntrows : 0;
+}
+
+int EeUiResults_TurnoutColumns(const EeUiResults *r)
+{
+    return r != NULL ? r->tncols : 0;
+}
+
+const char *EeUiResults_TurnoutColumnTitle(const EeUiResults *r, int col)
+{
+    return r != NULL && col >= 0 && col < r->tncols && r->tcol_utf8[col] != NULL ? r->tcol_utf8[col]
+                                                                                 : "";
+}
+
+int EeUiResults_TurnoutColumnWidth(const EeUiResults *r, int col)
+{
+    return r != NULL && col >= 0 && col < r->tncols ? r->tcol_width[col] : 0;
+}
+
+/* Windows' ResTurnout_CellText */
+static void turnout_cell(const EeUiResults *u, uint32_t ri, int col, wchar_t *out, size_t cch)
+{
+    uint32_t pi;
+    out[0] = L'\0';
+    if (ri >= u->ntrows || col < 0 || col >= u->tncols)
+    {
+        return;
+    }
+    pi = u->trows[ri];
+    if (u->tcol_kind[col] == TC_PRECINCT)
+    {
+        StringCchCopyW(out, cch, precinct_name(&u->res, pi));
+    }
+    else if (u->tcol_kind[col] == TC_TURNOUT)
+    {
+        double t = turnout_pct(&u->res.precincts[pi]);
+        if (t >= 0.0)
+        {
+            StringCchPrintfW(out, cch, L"%.2f%%", t);
+        }
+    }
+    else
+    {
+        int64_t v = turnout_number(u, pi, col);
+        if (v != EE_RES_UNKNOWN)
+        {
+            StringCchPrintfW(out, cch, L"%lld", (long long)v);
+        }
+    }
+}
+
+const char *EeUiResults_TurnoutCell(const EeUiResults *r,
+                                    uint32_t row,
+                                    int col,
+                                    char *buf,
+                                    size_t cap)
+{
+    wchar_t cell[512];
+    if (buf == NULL || cap == 0)
+    {
+        return "";
+    }
+    buf[0] = '\0';
+    if (r == NULL)
+    {
+        return buf;
+    }
+    turnout_cell(r, row, col, cell, 512);
+    return utf8_into(cell, buf, cap);
+}
+
+void EeUiResults_TurnoutSort(EeUiResults *r, int col, int ascending)
+{
+    if (r == NULL)
+    {
+        return;
+    }
+    r->tsort_col = col >= 0 && col < r->tncols ? col : -1;
+    r->tsort_asc = ascending ? 1 : 0;
+    turnout_sort(r);
+}
+
+void EeUiResults_TurnoutClickHeading(EeUiResults *r, int col)
+{
+    if (r == NULL || col < 0 || col >= r->tncols)
+    {
+        return;
+    }
+    if (col == r->tsort_col)
+    {
+        r->tsort_asc = !r->tsort_asc;
+    }
+    else
+    {
+        r->tsort_col = col;
+        r->tsort_asc = r->tcol_kind[col] == TC_PRECINCT;
+    }
+    turnout_sort(r);
+}
+
+int EeUiResults_TurnoutSortColumn(const EeUiResults *r, int *ascending)
+{
+    if (ascending != NULL)
+    {
+        *ascending = r != NULL ? r->tsort_asc : 1;
+    }
+    return r != NULL ? r->tsort_col : -1;
+}
+
+/* 1234567 -> "1,234,567" (Windows' fmt_count_w) */
+static void fmt_count(int64_t v, wchar_t *out, size_t cch)
+{
+    wchar_t digits[32], tmp[48];
+    size_t n, i, k = 0;
+    int neg = v < 0;
+    StringCchPrintfW(digits, 32, L"%lld", (long long)(neg ? -v : v));
+    n = wcslen(digits);
+    if (neg)
+    {
+        tmp[k++] = L'-';
+    }
+    for (i = 0; i < n; i++)
+    {
+        if (i > 0 && (n - i) % 3 == 0)
+        {
+            tmp[k++] = L',';
+        }
+        tmp[k++] = digits[i];
+    }
+    tmp[k] = L'\0';
+    StringCchCopyW(out, cch, tmp);
+}
+
+/* Windows' ResTurnout_UpdateStatus: unfiltered, the files' own totals (a Clarity primary's
+ * registered total is not the precincts' sum) */
+const char *EeUiResults_TurnoutStatusText(EeUiResults *u)
+{
+    const EeResults *r;
+    int64_t reg = 0, bal = 0;
+    int have_reg = 1, have_bal = 1;
+    wchar_t buf[400], part[64], num[32];
+    uint32_t i;
+    if (u == NULL)
+    {
+        return "";
+    }
+    r = &u->res;
+    for (i = 0; i < u->ntrows; i++)
+    {
+        const EeResultsPrecinct *p = &r->precincts[u->trows[i]];
+        if (p->registered == EE_RES_UNKNOWN)
+        {
+            have_reg = 0;
+        }
+        else
+        {
+            reg += p->registered;
+        }
+        if (p->ballots == EE_RES_UNKNOWN)
+        {
+            have_bal = 0;
+        }
+        else
+        {
+            bal += p->ballots;
+        }
+    }
+    if (u->pmask == NULL)
+    {
+        reg = r->registered_total;
+        bal = r->ballots_total;
+        have_reg = reg != EE_RES_UNKNOWN;
+        have_bal = bal != EE_RES_UNKNOWN;
+    }
+    StringCchPrintfW(buf,
+                     400,
+                     L"%u precincts%ls",
+                     u->ntrows,
+                     u->pmask != NULL ? L" (filtered)" : L"");
+    if (have_reg)
+    {
+        fmt_count(reg, num, 32);
+        StringCchPrintfW(part, 64, L"  \x2022  %ls registered", num);
+        StringCchCatW(buf, 400, part);
+    }
+    if (have_bal)
+    {
+        fmt_count(bal, num, 32);
+        StringCchPrintfW(part, 64, L"  \x2022  %ls ballots cast", num);
+        StringCchCatW(buf, 400, part);
+    }
+    if (have_reg && have_bal && reg > 0)
+    {
+        StringCchPrintfW(part, 64, L"  \x2022  %.2f%% turnout", (double)bal * 100.0 / (double)reg);
+        StringCchCatW(buf, 400, part);
+    }
+    StringCchCatW(buf, 400, L"  \x2022  right-click to Copy, Include/Exclude or Export");
+    return utf8_into(buf, u->tstatus, sizeof(u->tstatus));
+}
+
+char *EeUiResults_TurnoutCopyText(const EeUiResults *r, const uint32_t *rows, uint32_t n)
+{
+    CBuf b = {NULL, 0, 0, 0};
+    char cell[1024];
+    uint32_t i;
+    int c;
+    if (r == NULL || rows == NULL || n == 0)
+    {
+        return NULL;
+    }
+    for (i = 0; i < n; i++)
+    {
+        for (c = 0; c < r->tncols; c++)
+        {
+            EeUiResults_TurnoutCell(r, rows[i], c, cell, sizeof(cell));
+            cb_cat(&b, cell, strlen(cell));
+            cb_cat(&b, c + 1 < r->tncols ? "\t" : "\n", 1);
+        }
+    }
+    if (b.failed)
+    {
+        free(b.p);
+        return NULL;
+    }
+    return b.p;
+}
+
+void EeUiResults_TurnoutMenuText(const EeUiResults *r,
+                                 uint32_t row,
+                                 uint32_t nselected,
+                                 int exclude,
+                                 char *out,
+                                 size_t cap)
+{
+    wchar_t text[96];
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    out[0] = '\0';
+    if (r == NULL || row >= r->ntrows)
+    {
+        return;
+    }
+    if (nselected > 1)
+    {
+        StringCchPrintfW(text,
+                         96,
+                         L"%ls the Selected Precincts",
+                         exclude ? L"Exclude" : L"Include");
+    }
+    else
+    {
+        StringCchPrintfW(text,
+                         96,
+                         L"%ls Precinct \"%.40ls\"",
+                         exclude ? L"Exclude" : L"Include",
+                         precinct_name(&r->res, r->trows[row]));
+    }
+    utf8_into(text, out, cap);
+}
+
+/* Windows' ResTurnout_FilterSelected */
+int EeUiResults_TurnoutFilter(EeUiResults *r, const uint32_t *rows, uint32_t n, int exclude)
+{
+    uint32_t i;
+    int added = 0;
+    if (r == NULL || rows == NULL)
+    {
+        return 0;
+    }
+    for (i = 0; i < n; i++)
+    {
+        EeFilterRule rule;
+        if (rows[i] >= r->ntrows)
+        {
+            continue;
+        }
+        memset(&rule, 0, sizeof(rule));
+        rule.column = EE_UI_RF_PRECINCT;
+        rule.relation = EeRel_Is;
+        rule.action = exclude ? EeFilt_Exclude : EeFilt_Include;
+        rule.enabled = TRUE;
+        StringCchCopyW(rule.value, EE_FILTER_VALUE_CCH, precinct_name(&r->res, r->trows[rows[i]]));
+        if (EeFilter_Add(&r->filters, &rule))
+        {
+            added++;
+        }
+    }
+    if (added > 0 && !apply_filter(r)) /* (the rows given are gone now) */
+    {
+        return -1;
+    }
+    return added;
+}
+
+/* a field for the export, quoted when it holds the delimiter, a quote or a line break
+ * (Windows' Utf8Export_AppendFieldW) */
+static void export_field(CBuf *b, const char *s, char delim)
+{
+    const char *p;
+    if (strchr(s, delim) == NULL && strpbrk(s, "\"\r\n") == NULL)
+    {
+        cb_cat(b, s, strlen(s));
+        return;
+    }
+    cb_cat(b, "\"", 1);
+    for (p = s; *p != '\0'; p++)
+    {
+        cb_cat(b, p, 1);
+        if (*p == '"')
+        {
+            cb_cat(b, "\"", 1);
+        }
+    }
+    cb_cat(b, "\"", 1);
+}
+
+/* Windows' App_ExportResTurnout, through App_ExportReportModel and App_WriteExportUtf8 */
+long EeUiResults_TurnoutExport(const EeUiResults *r,
+                               const char *path_utf8,
+                               const uint32_t *rows,
+                               uint32_t n,
+                               char delim,
+                               char *err,
+                               size_t errcap)
+{
+    static const unsigned char bom[3] = {0xEF, 0xBB, 0xBF};
+    CBuf b = {NULL, 0, 0, 0};
+    char cell[1024];
+    uint32_t i, count, wrote = 0;
+    int c, ok;
+    FILE *f;
+    if (err != NULL && errcap > 0)
+    {
+        err[0] = '\0';
+    }
+    if (r == NULL || path_utf8 == NULL)
+    {
+        return -1;
+    }
+    delim = delim == '\t' ? '\t' : ',';
+    count = rows != NULL ? n : r->ntrows;
+    for (c = 0; c < r->tncols; c++)
+    {
+        if (c > 0)
+        {
+            cb_cat(&b, &delim, 1);
+        }
+        export_field(&b, EeUiResults_TurnoutColumnTitle(r, c), delim);
+    }
+    cb_cat(&b, "\r\n", 2);
+    for (i = 0; i < count; i++)
+    {
+        uint32_t row = rows != NULL ? rows[i] : i;
+        if (row >= r->ntrows)
+        {
+            continue;
+        }
+        for (c = 0; c < r->tncols; c++)
+        {
+            if (c > 0)
+            {
+                cb_cat(&b, &delim, 1);
+            }
+            export_field(&b, EeUiResults_TurnoutCell(r, row, c, cell, sizeof(cell)), delim);
+        }
+        cb_cat(&b, "\r\n", 2);
+        wrote++;
+    }
+    if (b.failed)
+    {
+        free(b.p);
+        if (err != NULL && errcap > 0)
+        {
+            StringCchCopyA(err, errcap, "Out of memory building the export.");
+        }
+        return -1;
+    }
+    f = fopen(path_utf8, "wb");
+    if (f == NULL)
+    {
+        free(b.p);
+        if (err != NULL && errcap > 0)
+        {
+            StringCchCopyA(err, errcap, "Could not create the export file.");
+        }
+        return -1;
+    }
+    ok = fwrite(bom, 1, sizeof(bom), f) == sizeof(bom) && fwrite(b.p, 1, b.len, f) == b.len;
+    if (fclose(f) != 0)
+    {
+        ok = 0;
+    }
+    free(b.p);
+    if (!ok)
+    {
+        if (err != NULL && errcap > 0)
+        {
+            StringCchCopyA(err, errcap, "Could not write the export file.");
+        }
+        remove(path_utf8);
+        return -1;
+    }
+    return (long)wrote;
+}
+
+void EeUiResults_TurnoutExportName(const EeUiResults *r, int selection, char *out, size_t cap)
+{
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    StringCchPrintfA(out,
+                     cap,
+                     "%s-%s_Turnout.csv",
+                     r != NULL && r->base != NULL ? r->base : "Election Results",
+                     selection ? "Selected" : "All");
+}
+
+/* -------------------------------------------------------------------------- */
 /* Self-test                                                                  */
 /* -------------------------------------------------------------------------- */
 
@@ -2139,6 +2820,111 @@ static void st_filter(EeUiResults *r)
     st_set(r, "reset", NULL, 0, 0);
 }
 
+static void st_turnout_rows(const EeUiResults *r, const char *what)
+{
+    char cell[256];
+    uint32_t i;
+    int c, asc, col = EeUiResults_TurnoutSortColumn(r, &asc);
+    printf("turnout %s: sorted by %d, ascending %d, %u rows\n",
+           what,
+           col,
+           asc,
+           EeUiResults_TurnoutRows(r));
+    for (i = 0; i < EeUiResults_TurnoutRows(r) && i < 12; i++)
+    {
+        printf("turnout row %u:", i);
+        for (c = 0; c < EeUiResults_TurnoutColumns(r); c++)
+        {
+            printf(" %s%s",
+                   EeUiResults_TurnoutCell(r, i, c, cell, sizeof(cell)),
+                   c + 1 < EeUiResults_TurnoutColumns(r) ? " |" : "\n");
+        }
+    }
+}
+
+/* the turnout report: its columns, rows, heading clicks, Copy, Include / Exclude, the export */
+static void st_turnout(EeUiResults *r)
+{
+    char err[256], text[256], path[256], *copy;
+    uint32_t rows[2] = {0, 1};
+    int c, ok = EeUiResults_OpenTurnout(r, err, sizeof(err));
+    printf("turnout: open %d%s%s, \"%s\", width %d\n",
+           ok,
+           ok ? "" : " ",
+           err,
+           EeUiResults_TurnoutTitle(r),
+           EeUiResults_TurnoutWindowWidth(r));
+    if (!ok)
+    {
+        return;
+    }
+    printf("turnout columns:");
+    for (c = 0; c < EeUiResults_TurnoutColumns(r); c++)
+    {
+        printf(" %s(%d)%s",
+               EeUiResults_TurnoutColumnTitle(r, c),
+               EeUiResults_TurnoutColumnWidth(r, c),
+               c + 1 < EeUiResults_TurnoutColumns(r) ? " |" : "\n");
+    }
+    printf("turnout status: %s\n", EeUiResults_TurnoutStatusText(r));
+    st_turnout_rows(r, "file order");
+    /* Turnout (largest first), again (smallest first), then Precinct (A to Z) */
+    c = EeUiResults_TurnoutColumns(r) - 1;
+    EeUiResults_TurnoutClickHeading(r, c);
+    st_turnout_rows(r, "sort");
+    EeUiResults_TurnoutClickHeading(r, c);
+    st_turnout_rows(r, "sort again");
+    EeUiResults_TurnoutClickHeading(r, 0);
+    st_turnout_rows(r, "precinct sort");
+    copy = EeUiResults_TurnoutCopyText(r, rows, EeUiResults_TurnoutRows(r) < 2 ? 1 : 2);
+    printf("turnout copy:\n%s", copy != NULL ? copy : "(none)\n");
+    free(copy);
+    EeUiResults_TurnoutMenuText(r, 0, 1, 0, text, sizeof(text));
+    printf("turnout menu: %s", text);
+    EeUiResults_TurnoutMenuText(r, 0, 2, 1, text, sizeof(text));
+    printf(" / %s\n", text);
+    EeUiResults_TurnoutExportName(r, 1, text, sizeof(text));
+    printf("turnout export name: %s", text);
+    EeUiResults_TurnoutExportName(r, 0, text, sizeof(text));
+    printf(" / %s\n", text);
+    /* Export All..., read back */
+    StringCchPrintfA(path,
+                     sizeof(path),
+                     "/tmp/ee_results_selftest_%ld_turnout.csv",
+                     (long)getpid());
+    printf("turnout export: %ld rows%s%s\n",
+           EeUiResults_TurnoutExport(r, path, NULL, 0, ',', err, sizeof(err)),
+           err[0] != '\0' ? " " : "",
+           err);
+    {
+        FILE *f = fopen(path, "rb");
+        char line[512];
+        while (f != NULL && fgets(line, sizeof(line), f) != NULL)
+        {
+            size_t len = strlen(line);
+            int bom = (unsigned char)line[0] == 0xEF;
+            int crlf = len >= 2 && line[len - 2] == '\r';
+            line[len - (crlf ? 2 : 1)] = '\0';
+            printf("turnout export line: %s%s%s\n",
+                   bom ? "(BOM) " : "",
+                   line + (bom ? 3 : 0),
+                   crlf ? " (CRLF)" : "");
+        }
+        if (f != NULL)
+        {
+            fclose(f);
+        }
+        remove(path);
+    }
+    /* Exclude the first row (sorted by precinct: 101): the report and the results follow */
+    printf("turnout exclude: %d added\n", EeUiResults_TurnoutFilter(r, rows, 1, 1));
+    printf("turnout status: %s\n", EeUiResults_TurnoutStatusText(r));
+    printf("status: %s\n", EeUiResults_StatusText(r));
+    st_turnout_rows(r, "excluded");
+    EeUiResults_SetRules(r, NULL, 0);
+    st_turnout_rows(r, "reset");
+}
+
 static double st_now(void)
 {
     struct timespec ts;
@@ -2249,6 +3035,7 @@ int EeUiResults_SelfTest(const char *const *paths_utf8, uint32_t n)
         st_rows(r, 3);
         EeUiResults_SetView(r, 0, 1, EE_UI_PARTY_REP);
         st_filter(r);
+        st_turnout(r);
         printf("load summary:\n%s\n", EeUiResults_LoadSummary(r));
         EeUiResults_Free(r);
     }

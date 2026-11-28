@@ -119,7 +119,7 @@ jobs:
           grep -qF "compare menu in A: Compare with sample_duplicates.csv (voter list)" compare_mixed.txt
           grep -qF "compare row 5: Identical | 6 | 6" compare_mixed.txt
           grep -qF "differences: No differing voters found." compare_mixed.txt
-      - name: Election Results window and Filter self-test (made-up Clarity files)
+      - name: Election Results window, Filter and Turnout Report self-test (made-up Clarity files)
         run: |
           ../Build/linux-x64-release/ElectionExplorer/election-explorer --selftest-results test/sample_results_detail.xml test/sample_results_summary.csv > results.txt
           cat results.txt
@@ -141,6 +141,14 @@ jobs:
           grep -qF "filter party DEM or NON, choice not Over Votes: ok 1, filtered 1, 4 rows" results.txt
           grep -qF "loaded rule 1: column 4, relation 0, exclude 1, enabled 1, \"Early Voting\"" results.txt
           grep -qF "Rule 3 (Choice contains \"Ann\"): this window filters only with \"is\" and \"is not\"." results.txt
+          grep -qF "turnout: open 1, \"Turnout Report - Sample County Joint Primary Election\", width 600" results.txt
+          grep -qF "turnout columns: Precinct(160) | Registered Voters(120) | Ballots Cast(100) | Turnout(80)" results.txt
+          grep -qF "turnout status: 3 precincts  •  1,200 registered  •  270 ballots cast  •  22.50% turnout" results.txt
+          grep -qF "turnout sort again: sorted by 3, ascending 1, 3 rows" results.txt
+          grep -qF "turnout row 0: 103 | 300 | 60 | 20.00%" results.txt
+          grep -qF "turnout menu: Include Precinct \"101\" / Exclude the Selected Precincts" results.txt
+          grep -qF "turnout export line: (BOM) Precinct,Registered Voters,Ballots Cast,Turnout (CRLF)" results.txt
+          grep -qF "turnout status: 2 precincts (filtered)  •  700 registered  •  150 ballots cast  •  21.43% turnout" results.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -235,7 +243,7 @@ jobs:
           grep -qF "compare menu in A: Compare with sample_duplicates.csv (voter list)" compare_mixed.txt
           grep -qF "compare row 5: Identical | 6 | 6" compare_mixed.txt
           grep -qF "differences: No differing voters found." compare_mixed.txt
-      - name: Election Results window and Filter self-test (made-up Clarity files)
+      - name: Election Results window, Filter and Turnout Report self-test (made-up Clarity files)
         run: |
           "../Build/mac-universal-release/ElectionExplorer/Election Explorer.app/Contents/MacOS/Election Explorer" --selftest-results test/sample_results_detail.xml test/sample_results_summary.csv > results.txt
           cat results.txt
@@ -257,3 +265,11 @@ jobs:
           grep -qF "filter party DEM or NON, choice not Over Votes: ok 1, filtered 1, 4 rows" results.txt
           grep -qF "loaded rule 1: column 4, relation 0, exclude 1, enabled 1, \"Early Voting\"" results.txt
           grep -qF "Rule 3 (Choice contains \"Ann\"): this window filters only with \"is\" and \"is not\"." results.txt
+          grep -qF "turnout: open 1, \"Turnout Report - Sample County Joint Primary Election\", width 600" results.txt
+          grep -qF "turnout columns: Precinct(160) | Registered Voters(120) | Ballots Cast(100) | Turnout(80)" results.txt
+          grep -qF "turnout status: 3 precincts  •  1,200 registered  •  270 ballots cast  •  22.50% turnout" results.txt
+          grep -qF "turnout sort again: sorted by 3, ascending 1, 3 rows" results.txt
+          grep -qF "turnout row 0: 103 | 300 | 60 | 20.00%" results.txt
+          grep -qF "turnout menu: Include Precinct \"101\" / Exclude the Selected Precincts" results.txt
+          grep -qF "turnout export line: (BOM) Precinct,Registered Voters,Ballots Cast,Turnout (CRLF)" results.txt
+          grep -qF "turnout status: 2 precincts (filtered)  •  700 registered  •  150 ballots cast  •  21.43% turnout" results.txt

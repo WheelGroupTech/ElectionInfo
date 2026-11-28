@@ -72,6 +72,9 @@
  *   `--include` / `--exclude <column>=<value>` apply "is" rules as the Filter sheet's OK does
  *   (0 Precinct, 1 Contest, 2 Choice, 3 Party, 4 Vote Type), and `--filter-window`,
  *   `--load-filter` and `--export-filter` work on its Filter sheet as on a list's.
+ *   `--turnout` opens its Turnout Report (Reports > Display Turnout Report...) after them and
+ *   the PNG is of that window: `--sort` then clicks the report's heading, and `--export
+ *   <file>` exports the report (Export All...).
  *
  * The menu bar is shared by every window, as AppKit has it: an item's (or a menu's) tag says
  * which windows show it (EE_MENU_*), so a results window has Windows' results menus (View; Filter
@@ -103,7 +106,7 @@ static NSString *ns_utf8(const char *s)
 
 /* an export's field separator, as on Windows: a typed .csv or .tsv wins, else the chosen type
  * (0 CSV, 1 TSV), whose extension is then added to *path */
-static char export_delim(NSString **path, NSInteger type)
+char export_delim(NSString **path, NSInteger type)
 {
     if ([(*path).pathExtension caseInsensitiveCompare:@"tsv"] == NSOrderedSame)
     {
@@ -119,7 +122,7 @@ static char export_delim(NSString **path, NSInteger type)
 
 /* the save sheet's file type below it (UTF-8 CSV or TSV, as on Windows), calling
  * exportTypeChanged: on @p target */
-static NSPopUpButton *export_type_popup(NSView *extra, id target)
+NSPopUpButton *export_type_popup(NSView *extra, id target)
 {
     NSTextField *label = [NSTextField labelWithString:@"Format:"];
     NSPopUpButton *type = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(80, 4, 200, 26) pullsDown:NO];
@@ -133,7 +136,7 @@ static NSPopUpButton *export_type_popup(NSView *extra, id target)
 }
 
 /* the type chosen: the name's extension follows it */
-static void export_type_changed(NSPopUpButton *type)
+void export_type_changed(NSPopUpButton *type)
 {
     NSSavePanel *panel = (NSSavePanel *)type.window;
     if ([panel isKindOfClass:[NSSavePanel class]])
@@ -3814,6 +3817,14 @@ static void app_window_closed(EeVoterWindow *w);
         EE_MENU_VOTERS;
     [reports addItemWithTitle:@"Display Address Report…" action:@selector(showAddressReport:) keyEquivalent:@""].tag =
         EE_MENU_VOTERS;
+    /* (the results' Reports: Display Turnout Report..., a separator, Display Load Summary...) */
+    [reports addItemWithTitle:@"Display Turnout Report…" action:@selector(showTurnout:) keyEquivalent:@""].tag =
+        EE_MENU_RESULTS;
+    {
+        NSMenuItem *sep = [NSMenuItem separatorItem];
+        sep.tag = EE_MENU_RESULTS;
+        [reports addItem:sep];
+    }
     [reports addItemWithTitle:@"Display Load Summary…" action:@selector(showLoadSummary:) keyEquivalent:@""];
     reportsItem.submenu = reports;
     compare.delegate = self; /* (menuNeedsUpdate: lists the other windows, as on Windows) */
@@ -3833,11 +3844,13 @@ static void app_window_closed(EeVoterWindow *w);
     [self showMenusFor:EE_MENU_VOTERS];
 }
 
-/* which kind of window is in front: a results window (or a sheet on it), or a voter window */
+/* which kind of window is in front: a results window (or a sheet on it, or its Turnout Report),
+ * or a voter window */
 - (NSInteger)frontKind
 {
     id d = NSApp.mainWindow.delegate;
-    return [d isKindOfClass:[EeResultsWindow class]] ? EE_MENU_RESULTS : EE_MENU_VOTERS;
+    return [d isKindOfClass:[EeResultsWindow class]] || [d isKindOfClass:[EeTurnoutWindow class]] ? EE_MENU_RESULTS
+                                                                                                    : EE_MENU_VOTERS;
 }
 
 /* the menu bar's menus (and @p menu's items, or none) for windows of @p kind */
@@ -3969,6 +3982,7 @@ static void app_window_closed(EeVoterWindow *w);
         self.resultsSnapshot.rules = self.snapshotQuick;
         self.resultsSnapshot.loadFilter = self.snapshotLoadFilter;
         self.resultsSnapshot.exportFilter = self.snapshotExportFilter;
+        self.resultsSnapshot.exportTo = self.snapshotExport;
         [EeResultsWindow openPaths:self.pendingFiles
                               over:self.main.window
                           snapshot:self.snapshot != nil ? self.resultsSnapshot : nil];
@@ -4380,6 +4394,10 @@ int main(int argc, const char **argv)
             else if (strcmp(argv[i], "--by-precinct") == 0)
             {
                 delegate.resultsSnapshot.byPrecinct = YES;
+            }
+            else if (strcmp(argv[i], "--turnout") == 0)
+            {
+                delegate.resultsSnapshot.turnout = YES;
             }
             else if (strcmp(argv[i], "--vote-types") == 0 && i + 1 < argc)
             {

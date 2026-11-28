@@ -45,6 +45,15 @@ uint32_t *view_selection(GtkColumnView *view, guint count, guint *n);
 /* @p section appended to @p menu, then released */
 void menu_section(GMenu *menu, GMenu *section);
 
+/* An export's path: as on Windows, a name without .csv or .tsv is a CSV (g_free() it) */
+char *export_named(const char *path);
+
+/* the export's field separator, from its extension: tabs for .tsv, else commas */
+char export_delim(const char *path);
+
+/* the Save dialog's file types, as on Windows (g_object_unref() it) */
+GListModel *export_filters(void);
+
 /* --snapshot: @p target's content as a PNG. 1 written, 0 not drawn yet (try again later),
  * -1 failed (said on stderr) */
 int ee_gtk_window_png(GtkWindow *target, const char *png);
@@ -124,6 +133,9 @@ typedef struct EeGtkResultsSnapshot
     GPtrArray *rules;          /* --include / --exclude: "+<column>=<value>" / "-..." (or NULL) */
     const char *load_filter;   /* --load-filter <file>: Load Filter... in the Filter window */
     const char *export_filter; /* --export-filter <file>: then Export Filter... */
+    gboolean turnout;          /* --turnout: the PNG is of the Turnout Report (--sort clicks
+                                * its heading instead) */
+    const char *export_to;     /* --export <file>, with --turnout: its Export All... */
 } EeGtkResultsSnapshot;
 
 /* File > Open Election Results... (results_window.c): the file dialog over @p parent, then

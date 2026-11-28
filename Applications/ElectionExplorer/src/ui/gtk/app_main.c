@@ -75,6 +75,9 @@
  *   `--include` / `--exclude <column>=<value>` apply "is" rules as the Filter window's OK does
  *   (0 Precinct, 1 Contest, 2 Choice, 3 Party, 4 Vote Type), and `--filter-window`,
  *   `--load-filter` and `--export-filter` work on its Filter window as on a list's.
+ *   `--turnout` opens its Turnout Report (Reports > Display Turnout Report...) after them and
+ *   the PNG is of that window: `--sort` then clicks the report's heading, and `--export
+ *   <file>` exports the report (Export All...).
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -819,7 +822,7 @@ static uint32_t *selected_rows(VoterWindow *w, guint *n)
 }
 
 /* an export's path: as on Windows, a name without .csv or .tsv is a CSV (g_free() it) */
-static char *export_named(const char *path)
+char *export_named(const char *path)
 {
     size_t len = strlen(path);
     if (len >= 4 && (g_ascii_strcasecmp(path + len - 4, ".tsv") == 0 ||
@@ -831,14 +834,14 @@ static char *export_named(const char *path)
 }
 
 /* the export's field separator, from its extension: tabs for .tsv, else commas */
-static char export_delim(const char *path)
+char export_delim(const char *path)
 {
     size_t len = strlen(path);
     return len >= 4 && g_ascii_strcasecmp(path + len - 4, ".tsv") == 0 ? '\t' : ',';
 }
 
 /* the Save dialog's file types, as on Windows (g_object_unref() it) */
-static GListModel *export_filters(void)
+GListModel *export_filters(void)
 {
     GtkFileFilter *csv = gtk_file_filter_new(), *tsv = gtk_file_filter_new();
     GListStore *filters = g_list_store_new(GTK_TYPE_FILE_FILTER);
@@ -5622,6 +5625,7 @@ typedef struct AppArgs
     gboolean by_precinct;      /* --by-precinct, with --results */
     int vote_types;            /* --vote-types 0|1, with --results: -1 for none */
     int party_first;           /* --party-first rep|dem, with --results: -1 for none */
+    gboolean turnout;          /* --turnout, with --results */
     struct
     {
         int roster;       /* --compare list|roster <file>: 1 for a roster */
@@ -5653,6 +5657,8 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.rules = args->quick;
         snap.load_filter = args->load_filter;
         snap.export_filter = args->export_filter;
+        snap.turnout = args->turnout;
+        snap.export_to = args->export_to;
         gtk_window_present(first->window);
         ee_gtk_open_results(app, first->window, args->files, &snap);
         return;
@@ -5759,6 +5765,7 @@ int main(int argc, char **argv)
                     FALSE,
                     -1,
                     -1,
+                    FALSE,
                     {0, NULL, NULL, FALSE}};
     GtkApplication *app;
     int status, i;
@@ -5804,6 +5811,10 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--results") == 0)
         {
             args.results = TRUE;
+        }
+        else if (strcmp(argv[i], "--turnout") == 0)
+        {
+            args.turnout = TRUE;
         }
         else if (strcmp(argv[i], "--by-precinct") == 0)
         {

@@ -6,7 +6,9 @@
  *        (Over Votes and Under Votes too when the files give them), View > Totals or By
  *        Precinct, Reset View, a heading click to sort (again to reverse; counts largest first),
  *        Copy (Cmd-C, or the right-click menu), Filter... (Cmd-L; the shared Filter sheet,
- *        Windows' results rules) and Reset Filter, Reports > Display Load Summary... (open by itself
+ *        Windows' results rules) and Reset Filter, Reports > Display Turnout Report... (a window
+ *        of a row per precinct counted: sorted by a heading click, with Copy, Include / Exclude
+ *        Precinct and Export Selected... / All...) and Display Load Summary... (open by itself
  *        when the files disagree), Settings... (Windows' Options: zoom, a column per vote type,
  *        the party shown first in a primary) and Windows' status line. The rows come from the
  *        engine through ee_ui_results.h (plain C). Compiled with ARC.
@@ -46,8 +48,11 @@ static NSButton *sheet_button(NSString *title, id target, SEL action)
 @property(strong) NSAlert *summaryAlert;             /* the Load Summary while it is open */
 @property(strong) EeResultsOptionsSheet *optionsSheet; /* Settings while it is open */
 @property(strong) EeFilterSheet *filterSheet;          /* the Filter sheet while it is open */
+@property(strong) EeTurnoutWindow *turnout;            /* the Turnout Report while it is open */
 @property(strong) EeResultsSnapshot *snap;           /* --snapshot (nil: none) */
 - (void)setOptions:(EeUiResultsOptions)o save:(BOOL)save;
+- (NSFont *)listFont;
+- (void)rebuildColumns;
 @end
 
 static NSMutableArray<EeResultsWindow *> *g_results; /* every open results window */
@@ -185,6 +190,380 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
 @end
 
 /* -------------------------------------------------------------------------- */
+/* Turnout Report (Windows' Reports > Display Turnout Report...: a window of  */
+/* its own, a row per precinct counted, made again with the results)         */
+/* -------------------------------------------------------------------------- */
+
+@interface EeTurnoutWindow () <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSMenuDelegate,
+                               NSMenuItemValidation>
+@property(weak) EeResultsWindow *owner;
+@property(strong) NSWindow *window;
+@property(strong) NSTableView *table;
+@property(strong) NSTextField *status;
+- (instancetype)initWithOwner:(EeResultsWindow *)owner;
+- (void)rebuild;
+- (void)clickColumn:(int)column;
+- (BOOL)exportAllTo:(NSString *)path;
+- (void)close;
+@end
+
+@implementation EeTurnoutWindow
+
+- (instancetype)initWithOwner:(EeResultsWindow *)owner
+{
+    NSScrollView *scroll;
+    NSView *content;
+    NSRect frame;
+    self = [super init];
+    if (self == nil)
+    {
+        return nil;
+    }
+    self.owner = owner;
+    self.table = [[NSTableView alloc] initWithFrame:NSZeroRect];
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    self.table.allowsColumnReordering = NO;
+    self.table.allowsColumnSelection = NO;
+    self.table.allowsMultipleSelection = YES;
+    self.table.usesAlternatingRowBackgroundColors = YES;
+    self.table.columnAutoresizingStyle = NSTableViewNoColumnAutoresizing;
+    self.table.gridStyleMask = NSTableViewSolidVerticalGridLineMask | NSTableViewSolidHorizontalGridLineMask;
+    if (@available(macOS 11.0, *))
+    {
+        self.table.style = NSTableViewStylePlain;
+    }
+    self.table.menu = [[NSMenu alloc] initWithTitle:@""];
+    self.table.menu.delegate = self;
+    self.window = [[NSWindow alloc]
+        initWithContentRect:NSMakeRect(0, 0, EeUiResults_TurnoutWindowWidth(owner.res), 560) /* (Windows' size) */
+                  styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
+                            NSWindowStyleMaskResizable
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    self.window.title = ns_utf8(EeUiResults_TurnoutTitle(owner.res));
+    self.window.delegate = self;
+    self.window.releasedWhenClosed = NO;
+    self.window.tabbingMode = NSWindowTabbingModeDisallowed;
+    /* (as on Windows: below and right of the results window's corner, and not kept above it) */
+    frame = owner.window.frame;
+    [self.window setFrameTopLeftPoint:NSMakePoint(NSMinX(frame) + 40, NSMaxY(frame) - 40)];
+    content = self.window.contentView;
+    scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+    scroll.documentView = self.table;
+    scroll.hasVerticalScroller = YES;
+    scroll.hasHorizontalScroller = YES;
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    self.status = [NSTextField labelWithString:@""];
+    self.status.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.status.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.status setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                          forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [content addSubview:scroll];
+    [content addSubview:self.status];
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.status.topAnchor constant:-6],
+        [self.status.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:10],
+        [self.status.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor constant:-10],
+        [self.status.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-6],
+    ]];
+    [self rebuild];
+    [self.window makeKeyAndOrderFront:nil];
+    [self.window makeFirstResponder:self.table];
+    return self;
+}
+
+- (void)close
+{
+    [self.window close]; /* (windowWillClose: tells the owner) */
+}
+
+- (void)windowWillClose:(NSNotification *)note
+{
+    EeResultsWindow *owner = self.owner;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      /* (kept until its window has finished closing) */
+      if (owner.turnout == self)
+      {
+          owner.turnout = nil;
+      }
+    });
+}
+
+- (void)alert:(NSString *)message
+{
+    NSAlert *a = [[NSAlert alloc] init];
+    a.messageText = message;
+    [a beginSheetModalForWindow:self.window completionHandler:nil];
+}
+
+/* the report's columns (a vote type's come and go with the filter and Settings) at Windows'
+ * widths for the zoom, its rows, arrow and status line (Windows' ResTurnout_Refresh) */
+- (void)rebuild
+{
+    EeResultsWindow *owner = self.owner;
+    NSFont *font = [owner listFont];
+    int c, nc = EeUiResults_TurnoutColumns(owner.res);
+    while (self.table.tableColumns.count > 0)
+    {
+        [self.table removeTableColumn:self.table.tableColumns.lastObject];
+    }
+    for (c = 0; c < nc; c++)
+    {
+        NSTableColumn *col = [[NSTableColumn alloc] initWithIdentifier:[NSString stringWithFormat:@"%d", c]];
+        NSTextFieldCell *cell = [[NSTextFieldCell alloc] initTextCell:@""];
+        NSString *title = ns_utf8(EeUiResults_TurnoutColumnTitle(owner.res, c));
+        CGFloat need = [title sizeWithAttributes:@{NSFontAttributeName : col.headerCell.font}].width + 24;
+        col.title = title;
+        cell.font = font;
+        cell.lineBreakMode = NSLineBreakByTruncatingTail;
+        cell.alignment = c > 0 ? NSTextAlignmentRight : NSTextAlignmentLeft; /* (counts at the right) */
+        col.dataCell = cell;
+        col.minWidth = 30;
+        col.resizingMask = NSTableColumnUserResizingMask;
+        col.width = MAX(need, EeUiResults_TurnoutColumnWidth(owner.res, c) * owner.zoom / 100.0);
+        [self.table addTableColumn:col];
+    }
+    self.table.rowHeight = font.boundingRectForFont.size.height + 3;
+    [self.table deselectAll:nil];
+    [self showSortArrow];
+    [self.table reloadData];
+    self.status.stringValue = ns_utf8(EeUiResults_TurnoutStatusText(owner.res));
+}
+
+- (void)showSortArrow
+{
+    int asc = 1, sorted = EeUiResults_TurnoutSortColumn(self.owner.res, &asc);
+    self.table.highlightedTableColumn = nil;
+    for (NSTableColumn *col in self.table.tableColumns)
+    {
+        BOOL is = col.identifier.integerValue == sorted;
+        [self.table
+            setIndicatorImage:(is ? [NSImage imageNamed:asc ? @"NSAscendingSortIndicator" : @"NSDescendingSortIndicator"]
+                                  : nil)
+                inTableColumn:col];
+        if (is)
+        {
+            self.table.highlightedTableColumn = col;
+        }
+    }
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView
+{
+    return self.owner != nil ? EeUiResults_TurnoutRows(self.owner.res) : 0;
+}
+
+- (id)tableView:(NSTableView *)tableView objectValueForTableColumn:(NSTableColumn *)column row:(NSInteger)row
+{
+    char cell[512];
+    return ns_utf8(
+        EeUiResults_TurnoutCell(self.owner.res, (uint32_t)row, (int)column.identifier.integerValue, cell, sizeof(cell)));
+}
+
+- (BOOL)tableView:(NSTableView *)tableView shouldEditTableColumn:(NSTableColumn *)column row:(NSInteger)row
+{
+    return NO;
+}
+
+/* a heading click, as on Windows: again turns the order around; a new column sorts the
+ * precincts A to Z and the counts largest first */
+- (void)clickColumn:(int)column
+{
+    EeUiResults_TurnoutClickHeading(self.owner.res, column);
+    [self showSortArrow];
+    [self.table deselectAll:nil];
+    [self.table reloadData];
+}
+
+- (void)tableView:(NSTableView *)tableView didClickTableColumn:(NSTableColumn *)column
+{
+    [self clickColumn:(int)column.identifier.integerValue];
+}
+
+- (NSMutableData *)selectedRows
+{
+    NSMutableData *rows = [NSMutableData data];
+    [self.table.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+      uint32_t r = (uint32_t)i;
+      [rows appendBytes:&r length:sizeof(r)];
+    }];
+    return rows;
+}
+
+/* Copy (Cmd-C or the right-click menu): the selected rows, every column, tab-separated */
+- (IBAction)copy:(id)sender
+{
+    NSMutableData *rows = [self selectedRows];
+    char *text;
+    if (rows.length == 0 || self.owner == nil)
+    {
+        return;
+    }
+    text = EeUiResults_TurnoutCopyText(self.owner.res, (const uint32_t *)rows.bytes,
+                                       (uint32_t)(rows.length / sizeof(uint32_t)));
+    if (text != NULL)
+    {
+        [NSPasteboard.generalPasteboard clearContents];
+        [NSPasteboard.generalPasteboard setString:ns_utf8(text) forType:NSPasteboardTypeString];
+        free(text);
+    }
+}
+
+/* Include / Exclude: "Precinct is <name>" for each selected row, in the results' filter (the
+ * results and this report are made again) */
+- (void)filterSelected:(BOOL)exclude
+{
+    EeResultsWindow *owner = self.owner;
+    NSMutableData *rows = [self selectedRows];
+    int added;
+    if (owner == nil || rows.length == 0)
+    {
+        return;
+    }
+    added = EeUiResults_TurnoutFilter(owner.res, (const uint32_t *)rows.bytes,
+                                      (uint32_t)(rows.length / sizeof(uint32_t)), exclude ? 1 : 0);
+    if (added < 0)
+    {
+        [self alert:@"Out of memory."];
+    }
+    if (added != 0)
+    {
+        [owner.table deselectAll:nil];
+        [owner rebuildColumns]; /* (this report too) */
+    }
+}
+
+- (void)includeSelected:(id)sender
+{
+    [self filterSelected:NO];
+}
+
+- (void)excludeSelected:(id)sender
+{
+    [self filterSelected:YES];
+}
+
+/* Export Selected... / Export All...: a save sheet with the file type (UTF-8 CSV or TSV) */
+- (void)exportRows:(BOOL)selection
+{
+    NSSavePanel *panel;
+    NSView *extra;
+    NSPopUpButton *type;
+    NSMutableData *rows = nil;
+    char name[512];
+    if (selection)
+    {
+        rows = [self selectedRows];
+        if (rows.length == 0)
+        {
+            return;
+        }
+    }
+    panel = [NSSavePanel savePanel];
+    panel.title = @"Export";
+    EeUiResults_TurnoutExportName(self.owner.res, selection, name, sizeof(name));
+    panel.nameFieldStringValue = ns_utf8(name);
+    extra = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 420, 36)];
+    type = export_type_popup(extra, self);
+    panel.accessoryView = extra;
+    [panel beginSheetModalForWindow:self.window
+                  completionHandler:^(NSModalResponse r) {
+                    NSString *path = panel.URL.path;
+                    char delim, err[256];
+                    if (r != NSModalResponseOK || path == nil || self.owner == nil)
+                    {
+                        return;
+                    }
+                    delim = export_delim(&path, type.indexOfSelectedItem);
+                    if (EeUiResults_TurnoutExport(self.owner.res, path.fileSystemRepresentation,
+                                                  rows != nil ? (const uint32_t *)rows.bytes : NULL,
+                                                  (uint32_t)(rows.length / sizeof(uint32_t)), delim, err,
+                                                  sizeof(err)) < 0)
+                    {
+                        [self alert:ns_utf8(err)];
+                    }
+                  }];
+}
+
+- (void)exportTypeChanged:(NSPopUpButton *)type
+{
+    export_type_changed(type);
+}
+
+- (IBAction)exportSelected:(id)sender
+{
+    [self exportRows:YES];
+}
+
+- (IBAction)exportAll:(id)sender
+{
+    [self exportRows:NO];
+}
+
+/* --export with --turnout: Export All..., as a CSV, without the sheet */
+- (BOOL)exportAllTo:(NSString *)path
+{
+    char err[256];
+    long wrote =
+        EeUiResults_TurnoutExport(self.owner.res, path.fileSystemRepresentation, NULL, 0, ',', err, sizeof(err));
+    if (wrote < 0)
+    {
+        fprintf(stderr, "turnout export: %s\n", err);
+        return NO;
+    }
+    fprintf(stderr, "exported %ld turnout rows\n", wrote);
+    return YES;
+}
+
+/* the right-click menu, as on Windows: Copy; Include / Exclude Precinct "<name>" (or the
+ * Selected Precincts); Export Selected..., Export All... (the row clicked selected first) */
+- (void)menuNeedsUpdate:(NSMenu *)menu
+{
+    NSInteger row = self.table.clickedRow;
+    char text[256];
+    uint32_t n;
+    [menu removeAllItems];
+    if (row < 0 || self.owner == nil)
+    {
+        return;
+    }
+    if (![self.table.selectedRowIndexes containsIndex:(NSUInteger)row])
+    {
+        [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+    }
+    n = (uint32_t)self.table.numberOfSelectedRows;
+    [menu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@""].target = self;
+    [menu addItem:[NSMenuItem separatorItem]];
+    EeUiResults_TurnoutMenuText(self.owner.res, (uint32_t)row, n, 0, text, sizeof(text));
+    [menu addItemWithTitle:ns_utf8(text) action:@selector(includeSelected:) keyEquivalent:@""].target = self;
+    EeUiResults_TurnoutMenuText(self.owner.res, (uint32_t)row, n, 1, text, sizeof(text));
+    [menu addItemWithTitle:ns_utf8(text) action:@selector(excludeSelected:) keyEquivalent:@""].target = self;
+    [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItemWithTitle:@"Export Selected…" action:@selector(exportSelected:) keyEquivalent:@""].target = self;
+    [menu addItemWithTitle:@"Export All…" action:@selector(exportAll:) keyEquivalent:@""].target = self;
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item
+{
+    if (self.owner == nil)
+    {
+        return NO;
+    }
+    if (item.action == @selector(copy:) || item.action == @selector(exportSelected:) ||
+        item.action == @selector(includeSelected:) || item.action == @selector(excludeSelected:))
+    {
+        return self.table.numberOfSelectedRows > 0;
+    }
+    return YES;
+}
+
+@end
+
+/* -------------------------------------------------------------------------- */
 /* The window                                                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -227,6 +606,7 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
     [self showSortArrow];
     [self.table reloadData];
     self.status.stringValue = ns_utf8(EeUiResults_StatusText(self.res));
+    [self.turnout rebuild]; /* (as Windows' Res_Rebuild refreshes the open turnout report) */
 }
 
 /* the heading's arrow where the rows are sorted (none in the loaded order) */
@@ -381,6 +761,7 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
 
 - (void)windowWillClose:(NSNotification *)note
 {
+    [self.turnout close]; /* (as on Windows) */
     dispatch_async(dispatch_get_main_queue(), ^{
       /* (kept until its window has finished closing) */
       [g_results removeObject:self];
@@ -508,6 +889,25 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
               completionHandler:^(NSModalResponse r) {
                 self.summaryAlert = nil;
               }];
+}
+
+/* Reports > Display Turnout Report...: a window of its own (the open one brought forward) */
+- (IBAction)showTurnout:(id)sender
+{
+    char err[256];
+    if (self.turnout != nil)
+    {
+        [self.turnout.window makeKeyAndOrderFront:nil];
+        return;
+    }
+    if (!EeUiResults_OpenTurnout(self.res, err, sizeof(err)))
+    {
+        NSAlert *a = [[NSAlert alloc] init];
+        a.messageText = ns_utf8(err); /* ("These results have no precinct turnout.") */
+        [a beginSheetModalForWindow:self.window completionHandler:nil];
+        return;
+    }
+    self.turnout = [[EeTurnoutWindow alloc] initWithOwner:self];
 }
 
 /* ---- Filter (Windows' results Filter window: the shared Filter sheet) ---- */
@@ -681,6 +1081,10 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
         item.hidden = NO;
         return self.window.attachedSheet == nil;
     }
+    if (item.action == @selector(showTurnout:))
+    {
+        return EeUiResults_HasTurnout(self.res); /* (grayed without precincts, as on Windows) */
+    }
     if (item.action == @selector(showOptions:) || item.action == @selector(showFilter:))
     {
         return self.window.attachedSheet == nil;
@@ -713,7 +1117,7 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
         o.party_first = s.partyFirst >= 0 ? s.partyFirst : EeUiResults_PartyFirst(self.res);
         [self setOptions:o save:NO]; /* (as OK does, without saving) */
     }
-    if (s.sort >= 0 && s.sort < EeUiResults_Columns(self.res))
+    if (s.sort >= 0 && s.sort < EeUiResults_Columns(self.res) && !s.turnout)
     {
         int asc = 1, k;
         for (k = 0; k < 2; k++)
@@ -749,6 +1153,28 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
         }
         [self setRules:(const EeUiRule *)rules.bytes count:rules.length / sizeof(EeUiRule)];
     }
+    if (s.turnout)
+    {
+        /* --turnout: Reports > Display Turnout Report..., then --sort clicks its heading and
+         * --export does its Export All... */
+        [self showTurnout:nil];
+        if (self.turnout != nil && s.sort >= 0 && s.sort < EeUiResults_TurnoutColumns(self.res))
+        {
+            int asc = 1, k;
+            for (k = 0; k < 2; k++)
+            {
+                [self.turnout clickColumn:s.sort];
+                if (EeUiResults_TurnoutSortColumn(self.res, &asc) == s.sort && (asc != 0) == s.ascending)
+                {
+                    break;
+                }
+            }
+        }
+        if (self.turnout != nil && s.exportTo != nil)
+        {
+            [self.turnout exportAllTo:s.exportTo];
+        }
+    }
     if (s.loadSummary && self.summaryAlert == nil)
     {
         [self showLoadSummary:nil];
@@ -773,6 +1199,7 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
       NSWindow *target = s.loadSummary && self.summaryAlert != nil    ? self.summaryAlert.window
                          : s.optionsWindow && self.optionsSheet != nil ? self.optionsSheet.sheet
                          : self.filterSheet != nil                     ? self.filterSheet.sheet
+                         : self.turnout != nil                         ? self.turnout.window
                                                                        : self.window;
       NSView *v = target.contentView.superview ?: target.contentView;
       NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];

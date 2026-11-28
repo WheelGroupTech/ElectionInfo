@@ -228,12 +228,100 @@ extern "C"
                                char *detail,
                                size_t detailcap);
 
+    /* ---------------------------------------------------------------------- */
+    /* Turnout report (Windows' Reports > Display Turnout Report...: a window  */
+    /* of a row per precinct counted)                                          */
+    /* ---------------------------------------------------------------------- */
+
+    /*
+     * Its columns: Precinct, Registered Voters, the ballots cast of each vote type counted
+     * (when the files give them by vote type and Options shows the vote types), Ballots Cast
+     * and Turnout. Its rows are the precincts the filter counts, in file order until a heading
+     * is clicked. They are made again with the results' (EeUiResults_SetView, _SetRules), so
+     * a window shows them again after a filter or Options change, as Windows' report does.
+     */
+
+    /** 1 when the results have precincts (Display Turnout Report... is offered). */
+    int EeUiResults_HasTurnout(const EeUiResults *r);
+
+    /** Open the report: the rows in file order. Returns 0 with Windows' "These results have
+     * no precinct turnout." when there are no precincts. */
+    int EeUiResults_OpenTurnout(EeUiResults *r, char *err, size_t errcap);
+
+    /** "Turnout Report - <election>" (the first file's name when the files name none). */
+    const char *EeUiResults_TurnoutTitle(const EeUiResults *r);
+
+    /** Windows' window width at 100%: wide enough for every column (at least 600). */
+    int EeUiResults_TurnoutWindowWidth(const EeUiResults *r);
+
+    uint32_t EeUiResults_TurnoutRows(const EeUiResults *r);
+    int EeUiResults_TurnoutColumns(const EeUiResults *r);
+    const char *EeUiResults_TurnoutColumnTitle(const EeUiResults *r, int col);
+
+    /** Windows' width of a column, in pixels at 100%. Every column but the first is a count
+     * or a percent (right-aligned; a first heading click sorts it largest first). */
+    int EeUiResults_TurnoutColumnWidth(const EeUiResults *r, int col);
+
+    /** One cell: the precinct, a count (blank when the files do not give it) or the turnout
+     * ("24.00%"). */
+    const char *EeUiResults_TurnoutCell(const EeUiResults *r,
+                                        uint32_t row,
+                                        int col,
+                                        char *buf,
+                                        size_t cap);
+
+    /** Sort by @p col (-1: file order); precincts as numbers when both are whole numbers. */
+    void EeUiResults_TurnoutSort(EeUiResults *r, int col, int ascending);
+
+    /** A heading click, as on Windows: again turns the order around; a new column sorts the
+     * precincts A to Z and the counts largest first. */
+    void EeUiResults_TurnoutClickHeading(EeUiResults *r, int col);
+
+    int EeUiResults_TurnoutSortColumn(const EeUiResults *r, int *ascending);
+
+    /** Windows' status line: the precincts shown ("(filtered)"), registered voters, ballots
+     * cast and turnout (the files' totals when unfiltered), and the right-click hint. */
+    const char *EeUiResults_TurnoutStatusText(EeUiResults *r);
+
+    /** Copy: the rows given (shown positions), every column, tab-separated, a line each. Heap
+     * UTF-8 (free()), or NULL. */
+    char *EeUiResults_TurnoutCopyText(const EeUiResults *r, const uint32_t *rows, uint32_t n);
+
+    /** The right-click menu's Include or Exclude item: Windows' "Include Precinct "<name>""
+     * for one row selected, "Include the Selected Precincts" for more (no "&"). */
+    void EeUiResults_TurnoutMenuText(const EeUiResults *r,
+                                     uint32_t row,
+                                     uint32_t nselected,
+                                     int exclude,
+                                     char *out,
+                                     size_t cap);
+
+    /** Include / Exclude: a rule "Precinct is <name>" for each row given, added to the
+     * results' filter, which then applies (the results and this report are made again).
+     * Returns the rules added, or -1 when out of memory. */
+    int EeUiResults_TurnoutFilter(EeUiResults *r, const uint32_t *rows, uint32_t n, int exclude);
+
+    /** Export Selected... / Export All...: the headings and the rows given (NULL: every row)
+     * to @p path_utf8, a UTF-8 BOM first, @p delim between fields, "\r\n" lines, as Windows
+     * writes it. Returns the rows written, or -1 with a message in @p err. */
+    long EeUiResults_TurnoutExport(const EeUiResults *r,
+                                   const char *path_utf8,
+                                   const uint32_t *rows,
+                                   uint32_t n,
+                                   char delim,
+                                   char *err,
+                                   size_t errcap);
+
+    /** The export's suggested name: "<first file's name>-Selected_Turnout.csv" or "-All_". */
+    void EeUiResults_TurnoutExportName(const EeUiResults *r, int selection, char *out, size_t cap);
+
     /**
      * The windows' `--selftest-results <files...>`: load the files, then print for each
      * election its title, status line, columns, cells, a sort, the By Precinct view, the view
      * without vote types, the other party first, Copy, the filter (its columns and values,
-     * precinct, vote type and contest rules, a saved filter) and the load summary, as the
-     * Election Results window would show them. Returns 0, or 1 when the load fails.
+     * precinct, vote type and contest rules, a saved filter), the turnout report (its columns,
+     * rows, sorts, Copy, an Exclude, the export) and the load summary, as the Election Results
+     * window would show them. Returns 0, or 1 when the load fails.
      */
     int EeUiResults_SelfTest(const char *const *paths_utf8, uint32_t n);
 

@@ -315,13 +315,59 @@ extern "C"
     /** The export's suggested name: "<first file's name>-Selected_Turnout.csv" or "-All_". */
     void EeUiResults_TurnoutExportName(const EeUiResults *r, int selection, char *out, size_t cap);
 
+    /* ---------------------------------------------------------------------- */
+    /* Export (Windows' File > Export Election Results...: Displayed view or   */
+    /* All detail; right-click Export Selected...: the displayed view)        */
+    /* ---------------------------------------------------------------------- */
+
+    /** Windows' "Export the election results as:" layouts. */
+    enum
+    {
+        EE_UI_RESULTS_EXPORT_VIEW = 0, /* "Displayed view: the rows and columns shown (filter,
+                                        * view, sort)" */
+        EE_UI_RESULTS_EXPORT_DETAIL    /* "All detail (reloadable): every precinct and vote type" */
+    };
+
+    /** The layout chosen last in this run (Displayed view at first), as Windows keeps it. */
+    int EeUiResults_ExportLayout(void);
+    void EeUiResults_SetExportLayout(int layout);
+
+    /**
+     * The export's suggested name, Windows': "<first file's name>-Results.csv" (with
+     * "_By_Precinct" in that view; "Filtered_Results" while a rule is on, "Selected_Results"
+     * for Export Selected...), or for All detail "-All_Detail.csv" ("Filtered_Detail").
+     */
+    void EeUiResults_ExportName(const EeUiResults *r,
+                                int layout,
+                                int selection,
+                                char *out,
+                                size_t cap);
+
+    /**
+     * Export to @p path_utf8 (a UTF-8 BOM first, @p delim between fields, "\r\n" lines, as
+     * Windows writes it). The displayed view: the headings and the rows given (shown positions;
+     * NULL: every row). All detail (@p rows NULL): the engine's reloadable file of every
+     * precinct, vote type and turnout figure, limited while a rule is on to the counted
+     * precincts and vote types and the contests with a row shown. Both load back with Open
+     * Election Results.... Returns the rows (records) written, or -1 with Windows' message.
+     */
+    long EeUiResults_Export(const EeUiResults *r,
+                            const char *path_utf8,
+                            int layout,
+                            const uint32_t *rows,
+                            uint32_t n,
+                            char delim,
+                            char *err,
+                            size_t errcap);
+
     /**
      * The windows' `--selftest-results <files...>`: load the files, then print for each
      * election its title, status line, columns, cells, a sort, the By Precinct view, the view
      * without vote types, the other party first, Copy, the filter (its columns and values,
      * precinct, vote type and contest rules, a saved filter), the turnout report (its columns,
-     * rows, sorts, Copy, an Exclude, the export) and the load summary, as the Election Results
-     * window would show them. Returns 0, or 1 when the load fails.
+     * rows, sorts, Copy, an Exclude, the export), the exports (each layout written and loaded
+     * back) and the load summary, as the Election Results window would show them. Returns 0,
+     * or 1 when the load fails.
      */
     int EeUiResults_SelfTest(const char *const *paths_utf8, uint32_t n);
 

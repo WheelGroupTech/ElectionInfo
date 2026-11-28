@@ -74,7 +74,9 @@
  *   `--load-filter` and `--export-filter` work on its Filter sheet as on a list's.
  *   `--turnout` opens its Turnout Report (Reports > Display Turnout Report...) after them and
  *   the PNG is of that window: `--sort` then clicks the report's heading, and `--export
- *   <file>` exports the report (Export All...).
+ *   <file>` exports the report (Export All...). Without --turnout, `--export <file>` does
+ *   Export Election Results... in the displayed view and `--export-detail <file>` in All detail
+ *   (without the save sheet).
  *
  * The menu bar is shared by every window, as AppKit has it: an item's (or a menu's) tag says
  * which windows show it (EE_MENU_*), so a results window has Windows' results menus (View; Filter
@@ -3778,6 +3780,8 @@ static void app_window_closed(EeVoterWindow *w);
     [file addItemWithTitle:@"Open Election Results…" action:@selector(openResults:) keyEquivalent:@""];
     [file addItemWithTitle:@"Export Voter List…" action:@selector(exportVoters:) keyEquivalent:@""].tag =
         EE_MENU_VOTERS;
+    [file addItemWithTitle:@"Export Election Results…" action:@selector(exportResults:) keyEquivalent:@""].tag =
+        EE_MENU_RESULTS;
     [file addItem:[NSMenuItem separatorItem]];
     [file addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
     fileItem.submenu = file;
@@ -4398,6 +4402,10 @@ int main(int argc, const char **argv)
             else if (strcmp(argv[i], "--turnout") == 0)
             {
                 delegate.resultsSnapshot.turnout = YES;
+            }
+            else if (strcmp(argv[i], "--export-detail") == 0 && i + 1 < argc)
+            {
+                delegate.resultsSnapshot.exportDetail = ns_utf8(argv[++i]);
             }
             else if (strcmp(argv[i], "--vote-types") == 0 && i + 1 < argc)
             {

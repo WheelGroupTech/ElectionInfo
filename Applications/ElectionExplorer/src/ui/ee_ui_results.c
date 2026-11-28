@@ -2534,6 +2534,111 @@ static void export_field(CBuf *b, const char *s, char delim)
     cb_cat(b, "\"", 1);
 }
 
+static void set_msg(char *err, size_t errcap, const char *msg)
+{
+    if (err != NULL && errcap > 0)
+    {
+        StringCchCopyA(err, errcap, msg);
+    }
+}
+
+/* the export's bytes to @p path_utf8, a UTF-8 BOM first, with Windows' messages
+ * (App_WriteExportUtf8); 0 on failure */
+static int write_export(const char *path_utf8,
+                        const char *data,
+                        size_t len,
+                        char *err,
+                        size_t errcap)
+{
+    static const unsigned char bom[3] = {0xEF, 0xBB, 0xBF};
+    FILE *f = fopen(path_utf8, "wb");
+    int ok;
+    if (f == NULL)
+    {
+        set_msg(err, errcap, "Could not create the export file.");
+        return 0;
+    }
+    ok = fwrite(bom, 1, sizeof(bom), f) == sizeof(bom) &&
+         (len == 0 || fwrite(data, 1, len, f) == len);
+    if (fclose(f) != 0)
+    {
+        ok = 0;
+    }
+    if (!ok)
+    {
+        set_msg(err, errcap, "Could not write the export file.");
+        remove(path_utf8);
+    }
+    return ok;
+}
+
+typedef const char *(*ExportTitleFn)(const EeUiResults *r, int col);
+typedef const char *(
+    *ExportCellFn)(const EeUiResults *r, uint32_t row, int col, char *buf, size_t cap);
+
+/* a table's headings and the rows given (shown positions; NULL: all @p nrows) to a file, as
+ * Windows' App_ExportReportModel writes it: fields quoted when needed, "\r\n" lines. Returns
+ * the rows written, or -1 with a message. */
+static long export_table(const EeUiResults *r,
+                         const char *path_utf8,
+                         int ncols,
+                         ExportTitleFn title,
+                         ExportCellFn cell_fn,
+                         uint32_t nrows,
+                         const uint32_t *rows,
+                         uint32_t n,
+                         char delim,
+                         char *err,
+                         size_t errcap)
+{
+    CBuf b = {NULL, 0, 0, 0};
+    char cell[4096];
+    uint32_t i, count = rows != NULL ? n : nrows, wrote = 0;
+    int c;
+    set_msg(err, errcap, "");
+    delim = delim == '\t' ? '\t' : ',';
+    for (c = 0; c < ncols; c++)
+    {
+        if (c > 0)
+        {
+            cb_cat(&b, &delim, 1);
+        }
+        export_field(&b, title(r, c), delim);
+    }
+    cb_cat(&b, "\r\n", 2);
+    for (i = 0; i < count; i++)
+    {
+        uint32_t row = rows != NULL ? rows[i] : i;
+        if (row >= nrows)
+        {
+            continue;
+        }
+        for (c = 0; c < ncols; c++)
+        {
+            if (c > 0)
+            {
+                cb_cat(&b, &delim, 1);
+            }
+            export_field(&b, cell_fn(r, row, c, cell, sizeof(cell)), delim);
+        }
+        cb_cat(&b, "\r\n", 2);
+        wrote++;
+    }
+    if (b.failed)
+    {
+        free(b.p);
+        set_msg(err, errcap, "Out of memory building the export.");
+        return -1;
+    }
+    if (!write_export(path_utf8, b.p != NULL ? b.p : "", b.len, err, errcap))
+    {
+        free(b.p);
+        return -1;
+    }
+    free(b.p);
+    return (long)wrote;
+}
+
 /* Windows' App_ExportResTurnout, through App_ExportReportModel and App_WriteExportUtf8 */
 long EeUiResults_TurnoutExport(const EeUiResults *r,
                                const char *path_utf8,
@@ -2543,84 +2648,22 @@ long EeUiResults_TurnoutExport(const EeUiResults *r,
                                char *err,
                                size_t errcap)
 {
-    static const unsigned char bom[3] = {0xEF, 0xBB, 0xBF};
-    CBuf b = {NULL, 0, 0, 0};
-    char cell[1024];
-    uint32_t i, count, wrote = 0;
-    int c, ok;
-    FILE *f;
-    if (err != NULL && errcap > 0)
-    {
-        err[0] = '\0';
-    }
+    set_msg(err, errcap, "");
     if (r == NULL || path_utf8 == NULL)
     {
         return -1;
     }
-    delim = delim == '\t' ? '\t' : ',';
-    count = rows != NULL ? n : r->ntrows;
-    for (c = 0; c < r->tncols; c++)
-    {
-        if (c > 0)
-        {
-            cb_cat(&b, &delim, 1);
-        }
-        export_field(&b, EeUiResults_TurnoutColumnTitle(r, c), delim);
-    }
-    cb_cat(&b, "\r\n", 2);
-    for (i = 0; i < count; i++)
-    {
-        uint32_t row = rows != NULL ? rows[i] : i;
-        if (row >= r->ntrows)
-        {
-            continue;
-        }
-        for (c = 0; c < r->tncols; c++)
-        {
-            if (c > 0)
-            {
-                cb_cat(&b, &delim, 1);
-            }
-            export_field(&b, EeUiResults_TurnoutCell(r, row, c, cell, sizeof(cell)), delim);
-        }
-        cb_cat(&b, "\r\n", 2);
-        wrote++;
-    }
-    if (b.failed)
-    {
-        free(b.p);
-        if (err != NULL && errcap > 0)
-        {
-            StringCchCopyA(err, errcap, "Out of memory building the export.");
-        }
-        return -1;
-    }
-    f = fopen(path_utf8, "wb");
-    if (f == NULL)
-    {
-        free(b.p);
-        if (err != NULL && errcap > 0)
-        {
-            StringCchCopyA(err, errcap, "Could not create the export file.");
-        }
-        return -1;
-    }
-    ok = fwrite(bom, 1, sizeof(bom), f) == sizeof(bom) && fwrite(b.p, 1, b.len, f) == b.len;
-    if (fclose(f) != 0)
-    {
-        ok = 0;
-    }
-    free(b.p);
-    if (!ok)
-    {
-        if (err != NULL && errcap > 0)
-        {
-            StringCchCopyA(err, errcap, "Could not write the export file.");
-        }
-        remove(path_utf8);
-        return -1;
-    }
-    return (long)wrote;
+    return export_table(r,
+                        path_utf8,
+                        r->tncols,
+                        EeUiResults_TurnoutColumnTitle,
+                        EeUiResults_TurnoutCell,
+                        r->ntrows,
+                        rows,
+                        n,
+                        delim,
+                        err,
+                        errcap);
 }
 
 void EeUiResults_TurnoutExportName(const EeUiResults *r, int selection, char *out, size_t cap)
@@ -2634,6 +2677,131 @@ void EeUiResults_TurnoutExportName(const EeUiResults *r, int selection, char *ou
                      "%s-%s_Turnout.csv",
                      r != NULL && r->base != NULL ? r->base : "Election Results",
                      selection ? "Selected" : "All");
+}
+
+/* -------------------------------------------------------------------------- */
+/* Export (Windows' App_ExportResults)                                        */
+/* -------------------------------------------------------------------------- */
+
+static int g_export_layout = EE_UI_RESULTS_EXPORT_VIEW; /* (Windows' s_detail) */
+
+int EeUiResults_ExportLayout(void)
+{
+    return g_export_layout;
+}
+
+void EeUiResults_SetExportLayout(int layout)
+{
+    g_export_layout = layout == EE_UI_RESULTS_EXPORT_DETAIL ? EE_UI_RESULTS_EXPORT_DETAIL
+                                                            : EE_UI_RESULTS_EXPORT_VIEW;
+}
+
+void EeUiResults_ExportName(const EeUiResults *r, int layout, int selection, char *out, size_t cap)
+{
+    const char *base = r != NULL && r->base != NULL ? r->base : "Election Results";
+    int filtered = r != NULL && r->filt_active;
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    if (layout == EE_UI_RESULTS_EXPORT_DETAIL && !selection)
+    {
+        StringCchPrintfA(out, cap, "%s-%s.csv", base, filtered ? "Filtered_Detail" : "All_Detail");
+        return;
+    }
+    StringCchPrintfA(out,
+                     cap,
+                     "%s-%s%s.csv",
+                     base,
+                     selection ? "Selected_Results" : (filtered ? "Filtered_Results" : "Results"),
+                     r != NULL && r->by_precinct ? "_By_Precinct" : "");
+}
+
+/* Windows' App_ExportResults: the displayed view (the rows given, or every row), or All detail
+ * (EeResults_FormatDetailUtf8, limited by the filter to the counted precincts and vote types
+ * and the contests with a row shown) */
+long EeUiResults_Export(const EeUiResults *r,
+                        const char *path_utf8,
+                        int layout,
+                        const uint32_t *rows,
+                        uint32_t n,
+                        char delim,
+                        char *err,
+                        size_t errcap)
+{
+    char *buf = NULL;
+    size_t len = 0, i;
+    uint8_t *cmask = NULL;
+    uint32_t ci;
+    long lines = 0;
+    BOOL ok;
+    set_msg(err, errcap, "");
+    if (r == NULL || path_utf8 == NULL)
+    {
+        return -1;
+    }
+    delim = delim == '\t' ? '\t' : ',';
+    if (layout != EE_UI_RESULTS_EXPORT_DETAIL || rows != NULL)
+    {
+        return export_table(r,
+                            path_utf8,
+                            r->ncols,
+                            EeUiResults_ColumnTitle,
+                            EeUiResults_Cell,
+                            r->nrows,
+                            rows,
+                            n,
+                            delim,
+                            err,
+                            errcap);
+    }
+    if (r->filt_active)
+    {
+        /* the contests with a row the filter shows */
+        cmask = (uint8_t *)calloc((size_t)r->res.ncontests + 1, 1);
+        if (cmask == NULL)
+        {
+            set_msg(err, errcap, "Out of memory building the export.");
+            return -1;
+        }
+        for (ci = 0; ci < r->res.ncontests; ci++)
+        {
+            const EeResultsContest *ct = &r->res.contests[ci];
+            uint32_t k;
+            if (!contest_has_precinct(r, ct))
+            {
+                continue;
+            }
+            for (k = 0; k < ct->nchoices && !cmask[ci]; k++)
+            {
+                cmask[ci] = (uint8_t)row_passes(r, ci, RR_CHOICE, k);
+            }
+            if (ct->has_over_under && !cmask[ci])
+            {
+                cmask[ci] =
+                    (uint8_t)(row_passes(r, ci, RR_OVER, 0) || row_passes(r, ci, RR_UNDER, 0));
+            }
+        }
+    }
+    ok = EeResults_FormatDetailUtf8(&r->res, delim, r->pmask, r->vmask, cmask, &buf, &len);
+    free(cmask);
+    if (!ok)
+    {
+        free(buf);
+        set_msg(err, errcap, "Out of memory building the export.");
+        return -1;
+    }
+    if (!write_export(path_utf8, buf != NULL ? buf : "", len, err, errcap))
+    {
+        free(buf);
+        return -1;
+    }
+    for (i = 0; i < len; i++)
+    {
+        lines += buf[i] == '\n';
+    }
+    free(buf);
+    return lines > 0 ? lines - 1 : 0; /* (the records, without the heading) */
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2892,10 +3060,10 @@ static void st_turnout(EeUiResults *r)
                      sizeof(path),
                      "/tmp/ee_results_selftest_%ld_turnout.csv",
                      (long)getpid());
-    printf("turnout export: %ld rows%s%s\n",
-           EeUiResults_TurnoutExport(r, path, NULL, 0, ',', err, sizeof(err)),
-           err[0] != '\0' ? " " : "",
-           err);
+    {
+        long wrote = EeUiResults_TurnoutExport(r, path, NULL, 0, ',', err, sizeof(err));
+        printf("turnout export: %ld rows%s%s\n", wrote, err[0] != '\0' ? " " : "", err);
+    }
     {
         FILE *f = fopen(path, "rb");
         char line[512];
@@ -2923,6 +3091,196 @@ static void st_turnout(EeUiResults *r)
     st_turnout_rows(r, "excluded");
     EeUiResults_SetRules(r, NULL, 0);
     st_turnout_rows(r, "reset");
+}
+
+/* a file's first lines (the BOM and CRLF shown) */
+static void st_head(const char *what, const char *path, int max)
+{
+    FILE *f = fopen(path, "rb");
+    char line[1024];
+    int i = 0;
+    while (f != NULL && i < max && fgets(line, sizeof(line), f) != NULL)
+    {
+        size_t len = strlen(line);
+        int bom = i == 0 && (unsigned char)line[0] == 0xEF;
+        int crlf = len >= 2 && line[len - 2] == '\r';
+        char *t;
+        line[len - (crlf ? 2 : (len > 0 && line[len - 1] == '\n' ? 1 : 0))] = '\0';
+        for (t = line; *t != '\0'; t++)
+        {
+            if (*t == '\t')
+            {
+                *t = '|'; /* (a tab, shown) */
+            }
+        }
+        printf("%s line: %s%s%s\n",
+               what,
+               bom ? "(BOM) " : "",
+               line + (bom ? 3 : 0),
+               crlf ? " (CRLF)" : "");
+        i++;
+    }
+    if (f != NULL)
+    {
+        fclose(f);
+    }
+}
+
+/* Open Election Results... of one file */
+static EeUiResults *st_reload(const char *path)
+{
+    const char *paths[1];
+    EeUiResults **out = NULL, *r = NULL;
+    uint32_t n = 0, i;
+    char err[600];
+    paths[0] = path;
+    if (EeUiResults_Load(paths, 1, NULL, NULL, NULL, &out, &n, err, sizeof(err)) !=
+            EE_UI_RESULTS_OK ||
+        n == 0)
+    {
+        printf("reload failed: %s\n", err);
+        return NULL;
+    }
+    r = out[0];
+    for (i = 1; i < n; i++)
+    {
+        EeUiResults_Free(out[i]);
+    }
+    free(out);
+    return r;
+}
+
+/* the rows and cells of two views: how many differ */
+static void st_same(const char *what, const EeUiResults *a, const EeUiResults *b)
+{
+    char x[1024], y[1024];
+    uint32_t i, differ = 0;
+    int c, cols_same = EeUiResults_Columns(a) == EeUiResults_Columns(b);
+    for (c = 0; cols_same && c < EeUiResults_Columns(a); c++)
+    {
+        cols_same = strcmp(EeUiResults_ColumnTitle(a, c), EeUiResults_ColumnTitle(b, c)) == 0;
+    }
+    for (i = 0; cols_same && i < EeUiResults_Rows(a) && i < EeUiResults_Rows(b); i++)
+    {
+        for (c = 0; c < EeUiResults_Columns(a); c++)
+        {
+            if (strcmp(EeUiResults_Cell(a, i, c, x, sizeof(x)),
+                       EeUiResults_Cell(b, i, c, y, sizeof(y))) != 0)
+            {
+                if (differ == 0)
+                {
+                    printf("%s: first difference: row %u column %d: \"%s\" / \"%s\"\n",
+                           what,
+                           i,
+                           c,
+                           x,
+                           y);
+                }
+                differ++;
+            }
+        }
+    }
+    printf("%s: rows %u / %u, columns %s, %u cells differ\n",
+           what,
+           EeUiResults_Rows(a),
+           EeUiResults_Rows(b),
+           cols_same ? "the same" : "differ",
+           differ);
+}
+
+/* File > Export Election Results... (each layout) and Export Selected..., each file loaded back */
+static void st_export(EeUiResults *r)
+{
+    char path[256], name[300], err[256] = "";
+    uint32_t sel[2] = {0, 2};
+    EeUiRule rule;
+    EeUiResults *back;
+    int layout;
+    long wrote;
+    for (layout = 0; layout < 2; layout++)
+    {
+        EeUiResults_ExportName(r, layout, 0, name, sizeof(name));
+        printf("export name %d: %s", layout, name);
+        EeUiResults_ExportName(r, layout, 1, name, sizeof(name));
+        printf(" / selected %s\n", name);
+    }
+    printf("export layout: %d\n", EeUiResults_ExportLayout());
+    StringCchPrintfA(path, sizeof(path), "/tmp/ee_results_selftest_%ld_export.csv", (long)getpid());
+    /* the displayed view, Totals: loaded back, the same rows (a Totals file has no precincts) */
+    wrote = EeUiResults_Export(r, path, EE_UI_RESULTS_EXPORT_VIEW, NULL, 0, ',', err, sizeof(err));
+    printf("export view: %ld rows%s%s\n", wrote, err[0] != '\0' ? " " : "", err);
+    st_head("export view", path, 3);
+    back = st_reload(path);
+    if (back != NULL)
+    {
+        printf("view reloaded: precinct detail %d, status: %s\n",
+               EeUiResults_HasPrecinctDetail(back),
+               EeUiResults_StatusText(back));
+        st_same("view reloaded (no vote type detail in a Totals file)", r, back);
+        EeUiResults_Free(back);
+    }
+    /* the displayed view, By Precinct: loaded back, the same in that view */
+    EeUiResults_SetView(r, 1, 1, EE_UI_PARTY_REP);
+    EeUiResults_ExportName(r, EE_UI_RESULTS_EXPORT_VIEW, 0, name, sizeof(name));
+    printf("export view by precinct: %s, %ld rows\n",
+           name,
+           EeUiResults_Export(r, path, EE_UI_RESULTS_EXPORT_VIEW, NULL, 0, ',', err, sizeof(err)));
+    back = st_reload(path);
+    if (back != NULL)
+    {
+        EeUiResults_SetView(back, 1, 1, EE_UI_PARTY_REP);
+        st_same("view by precinct reloaded", r, back);
+        EeUiResults_Free(back);
+    }
+    EeUiResults_SetView(r, 0, 1, EE_UI_PARTY_REP);
+    /* Export Selected..., a TSV */
+    printf("export selected: %ld rows\n",
+           EeUiResults_Export(r, path, EE_UI_RESULTS_EXPORT_VIEW, sel, 2, '\t', err, sizeof(err)));
+    st_head("export selected", path, 3);
+    /* All detail: loaded back, the same results in both views */
+    printf(
+        "export detail: %ld records\n",
+        EeUiResults_Export(r, path, EE_UI_RESULTS_EXPORT_DETAIL, NULL, 0, ',', err, sizeof(err)));
+    st_head("export detail", path, 3);
+    back = st_reload(path);
+    if (back != NULL)
+    {
+        printf("detail reloaded: \"%s\", precinct detail %d\n",
+               EeUiResults_WindowTitle(back),
+               EeUiResults_HasPrecinctDetail(back));
+        st_same("detail reloaded", r, back);
+        EeUiResults_SetView(r, 1, 1, EE_UI_PARTY_REP);
+        EeUiResults_SetView(back, 1, 1, EE_UI_PARTY_REP);
+        st_same("detail reloaded by precinct", r, back);
+        EeUiResults_SetView(r, 0, 1, EE_UI_PARTY_REP);
+        EeUiResults_Free(back);
+    }
+    /* filtered (precinct 102): the detail holds what is counted and shown */
+    st_rule(&rule, EE_UI_RF_PRECINCT, EE_UI_REL_IS, "102", 0);
+    EeUiResults_SetRules(r, &rule, 1);
+    EeUiResults_ExportName(r, EE_UI_RESULTS_EXPORT_DETAIL, 0, name, sizeof(name));
+    printf(
+        "filtered export detail: %s, %ld records\n",
+        name,
+        EeUiResults_Export(r, path, EE_UI_RESULTS_EXPORT_DETAIL, NULL, 0, ',', err, sizeof(err)));
+    back = st_reload(path);
+    if (back != NULL)
+    {
+        printf("filtered detail reloaded: %s\n", EeUiResults_StatusText(back));
+        st_same("filtered detail reloaded", r, back);
+        EeUiResults_Free(back);
+    }
+    EeUiResults_SetRules(r, NULL, 0);
+    remove(path);
+    wrote = EeUiResults_Export(r,
+                               "/nonexistent-ee-folder/x.csv",
+                               EE_UI_RESULTS_EXPORT_VIEW,
+                               NULL,
+                               0,
+                               ',',
+                               err,
+                               sizeof(err));
+    printf("export to a missing folder: %ld %s\n", wrote, err);
 }
 
 static double st_now(void)
@@ -3036,6 +3394,7 @@ int EeUiResults_SelfTest(const char *const *paths_utf8, uint32_t n)
         EeUiResults_SetView(r, 0, 1, EE_UI_PARTY_REP);
         st_filter(r);
         st_turnout(r);
+        st_export(r);
         printf("load summary:\n%s\n", EeUiResults_LoadSummary(r));
         EeUiResults_Free(r);
     }

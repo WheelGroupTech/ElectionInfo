@@ -81,7 +81,11 @@ enum
 @property(copy) NSString *exportFilter; /* --export-filter <file>: then Export Filter... */
 @property(assign) BOOL turnout;         /* --turnout: the PNG is of the Turnout Report (--sort
                                          * clicks its heading instead) */
-@property(copy) NSString *exportTo;     /* --export <file>, with --turnout: its Export All... */
+@property(copy) NSString *exportTo;     /* --export <file>: Export Election Results..., the
+                                         * displayed view (with --turnout: the report's Export
+                                         * All...) */
+@property(copy) NSString *exportDetail; /* --export-detail <file>: Export Election Results...,
+                                         * All detail */
 @end
 
 /* a results window's Turnout Report (results_window.m): the menu bar shows the results menus

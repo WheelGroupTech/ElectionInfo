@@ -77,7 +77,10 @@
  *   `--load-filter` and `--export-filter` work on its Filter window as on a list's.
  *   `--turnout` opens its Turnout Report (Reports > Display Turnout Report...) after them and
  *   the PNG is of that window: `--sort` then clicks the report's heading, and `--export
- *   <file>` exports the report (Export All...).
+ *   <file>` exports the report (Export All...). Without --turnout, `--export <file>` does
+ *   Export Election Results... in the displayed view and `--export-detail <file>` in All detail
+ *   (without the dialogs), and `--export-window` makes the PNG of its Export Election Results
+ *   window.
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -5626,6 +5629,8 @@ typedef struct AppArgs
     int vote_types;            /* --vote-types 0|1, with --results: -1 for none */
     int party_first;           /* --party-first rep|dem, with --results: -1 for none */
     gboolean turnout;          /* --turnout, with --results */
+    const char *export_detail; /* --export-detail <file>, with --results */
+    gboolean export_window;    /* --export-window, with --results */
     struct
     {
         int roster;       /* --compare list|roster <file>: 1 for a roster */
@@ -5659,6 +5664,8 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.export_filter = args->export_filter;
         snap.turnout = args->turnout;
         snap.export_to = args->export_to;
+        snap.export_detail = args->export_detail;
+        snap.export_window = args->export_window;
         gtk_window_present(first->window);
         ee_gtk_open_results(app, first->window, args->files, &snap);
         return;
@@ -5766,6 +5773,8 @@ int main(int argc, char **argv)
                     -1,
                     -1,
                     FALSE,
+                    NULL,
+                    FALSE,
                     {0, NULL, NULL, FALSE}};
     GtkApplication *app;
     int status, i;
@@ -5815,6 +5824,14 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--turnout") == 0)
         {
             args.turnout = TRUE;
+        }
+        else if (strcmp(argv[i], "--export-detail") == 0 && i + 1 < argc)
+        {
+            args.export_detail = argv[++i];
+        }
+        else if (strcmp(argv[i], "--export-window") == 0)
+        {
+            args.export_window = TRUE;
         }
         else if (strcmp(argv[i], "--by-precinct") == 0)
         {

@@ -135,7 +135,11 @@ typedef struct EeGtkResultsSnapshot
     const char *export_filter; /* --export-filter <file>: then Export Filter... */
     gboolean turnout;          /* --turnout: the PNG is of the Turnout Report (--sort clicks
                                 * its heading instead) */
-    const char *export_to;     /* --export <file>, with --turnout: its Export All... */
+    const char *export_to;     /* --export <file>: Export Election Results..., the displayed
+                                * view (with --turnout: the report's Export All...) */
+    const char *export_detail; /* --export-detail <file>: Export Election Results..., All detail */
+    gboolean export_window;    /* --export-window: the PNG is of the Export Election Results
+                                * window */
 } EeGtkResultsSnapshot;
 
 /* File > Open Election Results... (results_window.c): the file dialog over @p parent, then

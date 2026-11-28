@@ -30,6 +30,16 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-11-28 — macOS and Linux: the Election Results Export (step 4)
+- **What:** File > Export Election Results... in the macOS and Linux results window, as on Windows: the Displayed view (the rows and columns shown) or All detail (every precinct, vote type and turnout figure, reloadable; limited by the filter), the last choice kept for the run; right-click Export Selected... (the selected rows as shown). UTF-8 CSV or TSV with a BOM and Windows' names; the files load back as on Windows.
+- **Where:**
+  - `src/ui/ee_ui_results.{h,c}`: `EE_UI_RESULTS_EXPORT_*`, `EeUiResults_ExportLayout` / `SetExportLayout`, `ExportName`, `Export` (Windows' `App_ExportResults`; All detail through the engine's `EeResults_FormatDetailUtf8`); the turnout export now shares `export_table` / `write_export`; the self-test's `st_export` (each layout written, loaded back and compared).
+  - `src/ui/gtk/results_window.c`: `export_results` (Windows' layout window, then the Save dialog), `export_selected`, the File and right-click items, `--export` / `--export-detail` / `--export-window`. `app_main.c` / `app_gtk.h`: the flags.
+  - `src/ui/macos/results_window.m`: `exportRows:` (the layout in the save sheet), `exportResults:`, `exportSelected:`, the snapshot. `app_main.m` / `app_mac.h`: File's Export Election Results... (results windows), `--export-detail`.
+  - `.github/workflows/election-explorer.yml`: nine export lines in the results step on both runners.
+- **Checked:** Linux and Mac, Debug and Release, no warnings; `--selftest-results` and the exported files the same on both; All detail loads back identical (Totals and By Precinct) for the made-up files, Travis G24, Travis G20 and Dallas G24, and so does a By Precinct displayed view; Linux `ctest` and the CI step pass.
+- **Details:** [cross-platform-design.md, "The Election Results window"](docs/cross-platform-design.md#the-election-results-window-2026-11-27).
+
 ### 2026-11-28 — macOS and Linux: the Election Results Turnout Report (step 3)
 - **What:** Reports > Display Turnout Report... in the macOS and Linux results window, as on Windows: a window with a row per precinct counted (registered voters, ballots cast by vote type when the files give them, ballots cast, turnout), sorted by a heading click, with Windows' status line; right-click Copy, Include / Exclude Precinct (rules in the results' filter) and Export Selected... / All.... It follows the filter and Options, and closes with its results window.
 - **Where:**

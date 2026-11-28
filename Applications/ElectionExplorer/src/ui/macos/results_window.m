@@ -5,11 +5,12 @@
  *        Cancel, and each election opens a window of its own: a row per contest and choice
  *        (Over Votes and Under Votes too when the files give them), View > Totals or By
  *        Precinct, Reset View, a heading click to sort (again to reverse; counts largest first),
- *        Copy (Cmd-C, or the right-click menu), Filter... (Cmd-L; the shared Filter sheet,
- *        Windows' results rules) and Reset Filter, Reports > Display Turnout Report... (a window
- *        of a row per precinct counted: sorted by a heading click, with Copy, Include / Exclude
- *        Precinct and Export Selected... / All...) and Display Load Summary... (open by itself
- *        when the files disagree), Settings... (Windows' Options: zoom, a column per vote type,
+ *        Copy (Cmd-C, or the right-click menu), File > Export Election Results... (Displayed view
+ *        or All detail, chosen in the save sheet) and right-click Export Selected..., Filter...
+ *        (Cmd-L; the shared Filter sheet, Windows' results rules) and Reset Filter, Reports >
+ *        Display Turnout Report... (a window of a row per precinct counted: sorted by a heading
+ *        click, with Copy, Include / Exclude Precinct and Export Selected... / All...) and Display
+ *        Load Summary... (open by itself when the files disagree), Settings... (Windows' Options: zoom, a column per vote type,
  *        the party shown first in a primary) and Windows' status line. The rows come from the
  *        engine through ee_ui_results.h (plain C). Compiled with ARC.
  */
@@ -25,6 +26,12 @@
 static NSString *ns_utf8(const char *s)
 {
     return [NSString stringWithUTF8String:s != NULL ? s : ""] ?: @"";
+}
+
+/* --export's field separator: tabs for a .tsv, else commas (as the save sheet's type) */
+static char export_delim_of(NSString *path)
+{
+    return [path.pathExtension caseInsensitiveCompare:@"tsv"] == NSOrderedSame ? '\t' : ',';
 }
 
 static NSButton *sheet_button(NSString *title, id target, SEL action)
@@ -824,6 +831,146 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
     }
 }
 
+/* ---- Export (Windows' File > Export Election Results... and Export Selected...) ---- */
+
+- (void)alert:(NSString *)message
+{
+    NSAlert *a = [[NSAlert alloc] init];
+    a.messageText = message;
+    [a beginSheetModalForWindow:self.window completionHandler:nil];
+}
+
+- (BOOL)exportTo:(NSString *)path layout:(int)layout rows:(NSData *)rows delim:(char)delim
+{
+    char err[256];
+    long wrote = EeUiResults_Export(self.res, path.fileSystemRepresentation, layout,
+                                    rows != nil ? (const uint32_t *)rows.bytes : NULL,
+                                    (uint32_t)(rows.length / sizeof(uint32_t)), delim, err, sizeof(err));
+    if (wrote < 0)
+    {
+        fprintf(stderr, "results export: %s\n", err);
+        [self alert:ns_utf8(err)];
+        return NO;
+    }
+    fprintf(stderr, "exported %ld %s\n", wrote,
+            layout == EE_UI_RESULTS_EXPORT_DETAIL && rows == nil ? "detail records" : "rows");
+    return YES;
+}
+
+/* Export Election Results... (Windows' "Export the election results as:" Displayed view or All
+ * detail, the last choice first, above the file type) or Export Selected... (the displayed
+ * view): a save sheet with Windows' suggested name */
+- (void)exportRows:(BOOL)selection
+{
+    NSSavePanel *panel;
+    NSView *extra;
+    NSPopUpButton *type;
+    NSButton *detail = nil;
+    NSMutableData *rows = nil;
+    char name[512];
+    int layout = selection ? EE_UI_RESULTS_EXPORT_VIEW : EeUiResults_ExportLayout();
+    if (selection)
+    {
+        rows = [NSMutableData data];
+        [self.table.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+          uint32_t r = (uint32_t)i;
+          [rows appendBytes:&r length:sizeof(r)];
+        }];
+        if (rows.length == 0)
+        {
+            return;
+        }
+    }
+    panel = [NSSavePanel savePanel];
+    panel.title = selection ? @"Export" : @"Export Election Results";
+    EeUiResults_ExportName(self.res, layout, selection, name, sizeof(name));
+    panel.nameFieldStringValue = ns_utf8(name);
+    extra = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 500, selection ? 36 : 104)];
+    if (!selection)
+    {
+        NSTextField *prompt = [NSTextField labelWithString:@"Export the election results as:"];
+        NSButton *view =
+            [NSButton radioButtonWithTitle:@"Displayed view: the rows and columns shown (filter, view, sort)"
+                                    target:self
+                                    action:@selector(exportLayoutChosen:)];
+        detail = [NSButton radioButtonWithTitle:@"All detail (reloadable): every precinct and vote type"
+                                         target:self
+                                         action:@selector(exportLayoutChosen:)];
+        prompt.frame = NSMakeRect(20, 78, 460, 18);
+        view.frame = NSMakeRect(28, 54, 460, 20);
+        detail.frame = NSMakeRect(28, 32, 460, 20);
+        view.tag = EE_UI_RESULTS_EXPORT_VIEW;
+        detail.tag = EE_UI_RESULTS_EXPORT_DETAIL;
+        (layout == EE_UI_RESULTS_EXPORT_DETAIL ? detail : view).state = NSControlStateValueOn;
+        [extra addSubview:prompt];
+        [extra addSubview:view];
+        [extra addSubview:detail];
+    }
+    type = export_type_popup(extra, self);
+    panel.accessoryView = extra;
+    [panel beginSheetModalForWindow:self.window
+                  completionHandler:^(NSModalResponse r) {
+                    NSString *path = panel.URL.path;
+                    int chosen = detail != nil && detail.state == NSControlStateValueOn ? EE_UI_RESULTS_EXPORT_DETAIL
+                                                                                        : EE_UI_RESULTS_EXPORT_VIEW;
+                    char delim;
+                    if (r != NSModalResponseOK || path == nil)
+                    {
+                        return;
+                    }
+                    if (!selection)
+                    {
+                        EeUiResults_SetExportLayout(chosen); /* (kept for the next export, as on Windows) */
+                    }
+                    delim = export_delim(&path, type.indexOfSelectedItem);
+                    [self exportTo:path layout:chosen rows:rows delim:delim];
+                  }];
+}
+
+/* a layout chosen: the suggested name follows it (a name the user typed stays) */
+- (void)exportLayoutChosen:(NSButton *)sender
+{
+    NSSavePanel *panel = (NSSavePanel *)sender.window;
+    char other[512], name[512];
+    NSString *ext, *current;
+    if (![panel isKindOfClass:[NSSavePanel class]])
+    {
+        return;
+    }
+    current = panel.nameFieldStringValue;
+    ext = current.pathExtension.length > 0 ? current.pathExtension : @"csv";
+    EeUiResults_ExportName(self.res,
+                           sender.tag == EE_UI_RESULTS_EXPORT_DETAIL ? EE_UI_RESULTS_EXPORT_VIEW
+                                                                     : EE_UI_RESULTS_EXPORT_DETAIL,
+                           0, other, sizeof(other));
+    if ([ns_utf8(other).stringByDeletingPathExtension isEqualToString:current.stringByDeletingPathExtension])
+    {
+        EeUiResults_ExportName(self.res, (int)sender.tag, 0, name, sizeof(name));
+        panel.nameFieldStringValue = [ns_utf8(name).stringByDeletingPathExtension stringByAppendingPathExtension:ext];
+    }
+}
+
+- (void)exportTypeChanged:(NSPopUpButton *)type
+{
+    export_type_changed(type);
+}
+
+- (IBAction)exportResults:(id)sender
+{
+    if (self.window.attachedSheet == nil)
+    {
+        [self exportRows:NO];
+    }
+}
+
+- (IBAction)exportSelected:(id)sender
+{
+    if (self.window.attachedSheet == nil)
+    {
+        [self exportRows:YES];
+    }
+}
+
 /* View > Totals and By Precinct (check marks, as on Windows) */
 - (IBAction)showTotals:(id)sender
 {
@@ -1041,7 +1188,8 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
     [self.window beginSheet:self.optionsSheet.sheet completionHandler:nil];
 }
 
-/* the right-click menu, as on Windows: Copy (the row clicked selected first) */
+/* the right-click menu, as on Windows: Copy, Export Selected... (the row clicked selected
+ * first) */
 - (void)menuNeedsUpdate:(NSMenu *)menu
 {
     NSInteger row = self.table.clickedRow;
@@ -1055,6 +1203,8 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
         [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
     }
     [menu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@""].target = self;
+    [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItemWithTitle:@"Export Selected…" action:@selector(exportSelected:) keyEquivalent:@""].target = self;
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item
@@ -1062,6 +1212,14 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
     if (item.action == @selector(copy:))
     {
         return self.table.numberOfSelectedRows > 0;
+    }
+    if (item.action == @selector(exportSelected:))
+    {
+        return self.table.numberOfSelectedRows > 0 && self.window.attachedSheet == nil;
+    }
+    if (item.action == @selector(exportResults:))
+    {
+        return self.window.attachedSheet == nil;
     }
     if (item.action == @selector(showTotals:))
     {
@@ -1174,6 +1332,16 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
         {
             [self.turnout exportAllTo:s.exportTo];
         }
+    }
+    if (!s.turnout && s.exportTo != nil)
+    {
+        /* --export: Export Election Results..., the displayed view (no sheet) */
+        [self exportTo:s.exportTo layout:EE_UI_RESULTS_EXPORT_VIEW rows:nil delim:export_delim_of(s.exportTo)];
+    }
+    if (s.exportDetail != nil)
+    {
+        /* --export-detail: Export Election Results..., All detail (no sheet) */
+        [self exportTo:s.exportDetail layout:EE_UI_RESULTS_EXPORT_DETAIL rows:nil delim:export_delim_of(s.exportDetail)];
     }
     if (s.loadSummary && self.summaryAlert == nil)
     {

@@ -5,8 +5,10 @@
  *        with Cancel, and each election opens a window of its own: a row per contest and
  *        choice (Over Votes and Under Votes too when the files give them), View > Totals or
  *        By Precinct, Reset View, a heading click to sort (again to reverse; counts largest
- *        first), Copy (Ctrl+C, or the right-click menu), Filter... (Ctrl+L; the shared Filter
- *        window, Windows' results rules) and Reset Filter, Reports > Display Turnout Report...
+ *        first), Copy (Ctrl+C, or the right-click menu), File > Export Election Results...
+ *        (Displayed view or All detail) and right-click Export Selected..., Filter... (Ctrl+L;
+ *        the shared Filter window, Windows' results rules) and Reset Filter, Reports > Display
+ *        Turnout Report...
  *        (a window of a row per precinct counted: sorted by a heading click, with Copy,
  *        Include / Exclude Precinct and Export Selected... / All...) and Display Load Summary...
  *        (open by itself when the files disagree), Edit > Options... (zoom, a column per vote
@@ -37,6 +39,7 @@ struct ResultsWindow
     ResOptions *options;       /* the Options window while it is open */
     FilterDialog *filter;      /* the Filter window while it is open */
     TurnoutWindow *turnout;    /* the Turnout Report while it is open */
+    GtkWindow *export_win;     /* --export-window: the Export Election Results window */
     GtkWidget *menu;           /* the right-click menu while it is open */
     int zoom;                  /* the list's text size (Options) */
     gboolean rebuilding;       /* columns being replaced, or the arrow set: ignore the sorter */
@@ -167,7 +170,8 @@ static void on_menu_closed(GtkPopover *popover, gpointer user)
     g_idle_add(drop_menu, rw); /* (later: the menu's action runs after "closed") */
 }
 
-/* the right-click menu, as on Windows: Copy (the row clicked selected first) */
+/* the right-click menu, as on Windows: Copy, Export Selected... (the row clicked selected
+ * first) */
 static void on_right_click(GtkGestureClick *g, int n_press, double x, double y, gpointer user)
 {
     ResultsWindow *rw = (ResultsWindow *)user;
@@ -188,6 +192,9 @@ static void on_right_click(GtkGestureClick *g, int n_press, double x, double y, 
     menu = g_menu_new();
     section = g_menu_new();
     g_menu_append(section, "Copy", "win.copy");
+    menu_section(menu, section);
+    section = g_menu_new();
+    g_menu_append(section, "Export Selected\xE2\x80\xA6", "win.export-selected");
     menu_section(menu, section);
     if (rw->menu != NULL)
     {
@@ -570,6 +577,202 @@ static void show_options(ResultsWindow *rw)
 }
 
 /* -------------------------------------------------------------------------- */
+/* Export (Windows' File > Export Election Results...: the layout, then where */
+/* to save it; right-click Export Selected...: the displayed view)            */
+/* -------------------------------------------------------------------------- */
+
+static void export_to(ResultsWindow *rw,
+                      const char *path,
+                      int layout,
+                      const uint32_t *rows,
+                      guint n)
+{
+    char err[256];
+    gint64 started = g_get_monotonic_time();
+    long wrote =
+        EeUiResults_Export(rw->res, path, layout, rows, n, export_delim(path), err, sizeof(err));
+    if (wrote < 0)
+    {
+        fprintf(stderr, "results export: %s\n", err);
+        alert(rw->window, err);
+        return;
+    }
+    fprintf(stderr,
+            "exported %ld %s in %.2f s\n",
+            wrote,
+            layout == EE_UI_RESULTS_EXPORT_DETAIL && rows == NULL ? "detail records" : "rows",
+            (g_get_monotonic_time() - started) / 1e6);
+}
+
+typedef struct ResExport
+{
+    ResultsWindow *rw;
+    int layout;
+    uint32_t *rows; /* Export Selected...'s, or NULL */
+    guint n;
+    GtkWindow *win; /* the layout window while it is open */
+    GtkCheckButton *view;
+    GtkCheckButton *detail;
+} ResExport;
+
+static void res_export_free(ResExport *e)
+{
+    results_unref(e->rw);
+    g_free(e->rows);
+    g_free(e);
+}
+
+static void on_export_chosen(GObject *source, GAsyncResult *result, gpointer user)
+{
+    ResExport *e = (ResExport *)user;
+    GFile *file = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(source), result, NULL);
+    if (file != NULL)
+    {
+        char *path = g_file_get_path(file);
+        if (path != NULL && !e->rw->closed)
+        {
+            char *named = export_named(path);
+            export_to(e->rw, named, e->layout, e->rows, e->n);
+            g_free(named);
+        }
+        g_free(path);
+        g_object_unref(file);
+    }
+    res_export_free(e);
+}
+
+/* the Save dialog (UTF-8 CSV or TSV), with Windows' suggested name */
+static void export_choose_file(ResExport *e)
+{
+    GtkFileDialog *d = gtk_file_dialog_new();
+    GListModel *filters = export_filters();
+    char name[512];
+    EeUiResults_ExportName(e->rw->res, e->layout, e->rows != NULL, name, sizeof(name));
+    gtk_file_dialog_set_title(d, "Export");
+    gtk_file_dialog_set_filters(d, filters);
+    gtk_file_dialog_set_initial_name(d, name);
+    gtk_file_dialog_save(d, e->rw->window, NULL, on_export_chosen, e);
+    g_object_unref(filters);
+    g_object_unref(d);
+}
+
+static void on_export_layout_ok(GtkButton *button, gpointer user)
+{
+    ResExport *e = (ResExport *)user;
+    GtkWindow *win = e->win;
+    (void)button;
+    e->layout = gtk_check_button_get_active(e->detail) ? EE_UI_RESULTS_EXPORT_DETAIL
+                                                       : EE_UI_RESULTS_EXPORT_VIEW;
+    EeUiResults_SetExportLayout(e->layout); /* (kept for the next export, as on Windows) */
+    e->win = NULL;                          /* (the export goes on: not freed with the window) */
+    gtk_window_destroy(win);
+    if (e->rw->closed)
+    {
+        res_export_free(e);
+        return;
+    }
+    export_choose_file(e);
+}
+
+static void on_export_layout_cancel(GtkButton *button, gpointer user)
+{
+    (void)button;
+    gtk_window_destroy(((ResExport *)user)->win);
+}
+
+static void on_export_layout_destroy(GtkWidget *widget, gpointer user)
+{
+    ResExport *e = (ResExport *)user;
+    (void)widget;
+    if (e->win != NULL)
+    {
+        res_export_free(e); /* (closed without OK) */
+    }
+}
+
+/* File > Export Election Results...: Windows' "Export Election Results" window (Displayed view
+ * or All detail, the last choice first), then the Save dialog. Returns the layout window. */
+static GtkWindow *export_results(ResultsWindow *rw)
+{
+    ResExport *e = g_new0(ResExport, 1);
+    GtkWidget *box, *label, *bottom, *ok, *cancel;
+    GtkShortcutController *keys;
+    e->rw = rw;
+    rw->refs++; /* (res_export_free) */
+    e->win = GTK_WINDOW(gtk_window_new());
+    gtk_window_set_title(e->win, "Export Election Results");
+    gtk_window_set_transient_for(e->win, rw->window);
+    gtk_window_set_modal(e->win, TRUE);
+    gtk_window_set_resizable(e->win, FALSE);
+    gtk_window_set_destroy_with_parent(e->win, TRUE);
+    box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(box, 16);
+    gtk_widget_set_margin_end(box, 16);
+    gtk_widget_set_margin_top(box, 14);
+    gtk_widget_set_margin_bottom(box, 14);
+    label = gtk_label_new("Export the election results as:");
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+    gtk_box_append(GTK_BOX(box), label);
+    e->view = GTK_CHECK_BUTTON(gtk_check_button_new_with_label(
+        "Displayed view: the rows and columns shown (filter, view, sort)"));
+    e->detail = GTK_CHECK_BUTTON(
+        gtk_check_button_new_with_label("All detail (reloadable): every precinct and vote type"));
+    gtk_check_button_set_group(e->detail, e->view);
+    gtk_check_button_set_active(
+        EeUiResults_ExportLayout() == EE_UI_RESULTS_EXPORT_DETAIL ? e->detail : e->view,
+        TRUE);
+    gtk_widget_set_margin_start(GTK_WIDGET(e->view), 8);
+    gtk_widget_set_margin_start(GTK_WIDGET(e->detail), 8);
+    gtk_box_append(GTK_BOX(box), GTK_WIDGET(e->view));
+    gtk_box_append(GTK_BOX(box), GTK_WIDGET(e->detail));
+    bottom = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_halign(bottom, GTK_ALIGN_END);
+    gtk_widget_set_margin_top(bottom, 10);
+    ok = gtk_button_new_with_mnemonic("_OK");
+    gtk_widget_add_css_class(ok, "suggested-action");
+    g_signal_connect(ok, "clicked", G_CALLBACK(on_export_layout_ok), e);
+    cancel = gtk_button_new_with_mnemonic("_Cancel");
+    g_signal_connect(cancel, "clicked", G_CALLBACK(on_export_layout_cancel), e);
+    gtk_box_append(GTK_BOX(bottom), ok);
+    gtk_box_append(GTK_BOX(bottom), cancel);
+    gtk_box_append(GTK_BOX(box), bottom);
+    gtk_window_set_child(e->win, box);
+    gtk_window_set_default_widget(e->win, ok);
+    keys = GTK_SHORTCUT_CONTROLLER(gtk_shortcut_controller_new());
+    gtk_shortcut_controller_add_shortcut(
+        keys,
+        gtk_shortcut_new(gtk_shortcut_trigger_parse_string("Escape"),
+                         gtk_named_action_new("window.close")));
+    gtk_widget_add_controller(GTK_WIDGET(e->win), GTK_EVENT_CONTROLLER(keys));
+    g_signal_connect(e->win, "destroy", G_CALLBACK(on_export_layout_destroy), e);
+    gtk_window_present(e->win);
+    gtk_widget_grab_focus(EeUiResults_ExportLayout() == EE_UI_RESULTS_EXPORT_DETAIL
+                              ? GTK_WIDGET(e->detail)
+                              : GTK_WIDGET(e->view));
+    return e->win;
+}
+
+/* the right-click menu's Export Selected...: the selected rows in the displayed view */
+static void export_selected(ResultsWindow *rw)
+{
+    ResExport *e;
+    guint n = 0;
+    uint32_t *rows = view_selection(rw->view, rw->rows->count, &n);
+    if (n == 0)
+    {
+        g_free(rows);
+        return;
+    }
+    e = g_new0(ResExport, 1);
+    e->rw = rw;
+    rw->refs++; /* (res_export_free) */
+    e->layout = EE_UI_RESULTS_EXPORT_VIEW;
+    e->rows = rows;
+    e->n = n;
+    export_choose_file(e);
+}
+
+/* -------------------------------------------------------------------------- */
 /* Commands                                                                   */
 /* -------------------------------------------------------------------------- */
 
@@ -616,6 +819,20 @@ static void action_copy(GSimpleAction *action, GVariant *param, gpointer user)
     (void)action;
     (void)param;
     copy_selection((ResultsWindow *)user);
+}
+
+static void action_export(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    export_results((ResultsWindow *)user);
+}
+
+static void action_export_selected(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    export_selected((ResultsWindow *)user);
 }
 
 static void action_options(GSimpleAction *action, GVariant *param, gpointer user)
@@ -1418,6 +1635,20 @@ static gboolean snapshot_actions(gpointer user)
             turnout_export_to(rw->turnout, s->export_to, NULL, 0); /* (Export All..., no dialog) */
         }
     }
+    if (!s->turnout && s->export_to != NULL)
+    {
+        /* --export: Export Election Results..., the displayed view (no dialogs) */
+        export_to(rw, s->export_to, EE_UI_RESULTS_EXPORT_VIEW, NULL, 0);
+    }
+    if (s->export_detail != NULL)
+    {
+        /* --export-detail: Export Election Results..., All detail (no dialogs) */
+        export_to(rw, s->export_detail, EE_UI_RESULTS_EXPORT_DETAIL, NULL, 0);
+    }
+    if (s->export_window)
+    {
+        rw->export_win = export_results(rw);
+    }
     if (s->load_summary)
     {
         show_load_summary(rw);
@@ -1447,6 +1678,7 @@ static gboolean snapshot_png(gpointer user)
     ResultsWindow *rw = (ResultsWindow *)user;
     GtkWindow *target = rw->snap.load_summary && rw->summary != NULL     ? rw->summary
                         : rw->snap.options_window && rw->options != NULL ? rw->options->win
+                        : rw->export_win != NULL                         ? rw->export_win
                         : rw->filter != NULL  ? ee_gtk_filter_window_widget(rw->filter)
                         : rw->turnout != NULL ? rw->turnout->win
                                               : rw->window;
@@ -1476,6 +1708,8 @@ static ResultsWindow *results_window_new(GtkApplication *app,
         {"close", action_close, NULL, NULL, NULL, {0}},
         {"quit", action_quit, NULL, NULL, NULL, {0}},
         {"copy", action_copy, NULL, NULL, NULL, {0}},
+        {"export", action_export, NULL, NULL, NULL, {0}},
+        {"export-selected", action_export_selected, NULL, NULL, NULL, {0}},
         {"options", action_options, NULL, NULL, NULL, {0}},
         {"view-totals", NULL, NULL, "true", action_view, {0}},
         {"view-precinct", NULL, NULL, "false", action_view, {0}},
@@ -1526,12 +1760,12 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     g_simple_action_set_enabled(G_SIMPLE_ACTION(a),
                                 EeUiResults_HasTurnout(res)); /* (as on Windows) */
 
-    /* the menu: Windows' File, Edit, View, Filter and Reports (Export and Compare are still to
-     * come) */
+    /* the menu: Windows' File, Edit, View, Filter and Reports (Compare is still to come) */
     g_menu_append(file, "Open Voter List\xE2\x80\xA6", "win.open");
     g_menu_append(file, "Open Voter Roster\xE2\x80\xA6", "win.open-roster");
     g_menu_append(file, "Open Election Results\xE2\x80\xA6", "win.open-results");
     g_menu_append(file, "Close", "win.close");
+    g_menu_append(file, "Export Election Results\xE2\x80\xA6", "win.export");
     g_menu_append(file, "Quit", "win.quit");
     g_menu_append(edit, "Copy", "win.copy");
     g_menu_append(edit, "Options\xE2\x80\xA6", "win.options");

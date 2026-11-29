@@ -4,7 +4,7 @@
 > Update this at the end of each session; read it at the start of the next.
 > Keep it short and current — git history is the permanent record.
 
-**Last updated:** 2026-11-28. **The Election Results Export (step 4) is in the macOS/Linux port (uncommitted until the user commits it); next: the results Compare.**
+**Last updated:** 2026-11-28. **The Election Results Compare (step 5) is in the macOS/Linux port (uncommitted until the user commits it); the results window is complete; next: the CVR window.**
 - **UI decision (user, 2026-11-22):** AppKit (Objective-C) on macOS and GTK 4 (C) on Linux, not
   wxWidgets. Recorded as X7 in `ElectionExplorer/docs/cross-platform-design.md`.
 - **Voter list window prototype** (`src/ui/`, CMake target `ee_app`):
@@ -90,18 +90,25 @@
   detail, the run's last choice first; GTK asks in Windows' small window, the Mac in the save
   sheet) and right-click Export Selected…. Bridge `EeUiResults_Export*`; `--export`,
   `--export-detail`, `--export-window` (GTK). All detail loads back identical (made-up files,
-  Travis G24 / G20, Dallas G24); Linux and Mac files byte for byte the same. **Not yet tried by
-  hand.** Step to come: Compare (results ↔ results, then CVRs).
+  Travis G24 / G20, Dallas G24); Linux and Mac files byte for byte the same. Tried by hand on
+  Linux and the Mac.
+- **Results Compare, step 5 (2026-11-28):** Compare > Compare with <another results window>
+  (GTK: a menu section; Mac: the menu bar's Compare) opens Windows' Compare window: colored
+  rows, status line, View > Show Differences Only, Copy, File > Export Compare…. Bridge
+  `EeUiResults_Compare*`; Mac menu tags are now bits (`EE_MENU_RESCMP`); `--compare results
+  <file>`, `--compare-diff`. Real elections identical to their All detail loaded back; Linux and
+  Mac exports byte for byte the same. **Not yet tried by hand.** Compare with a CVR window and
+  Check Ballot Counts with an audit log window come with those windows.
 - **CI:** builds and runs `ctest` plus the window's `--selftest` on Ubuntu 24.04 and `macos-14`;
   it now also checks the duplicates, report, options, saved-filter and link lines on
   `sample_duplicates.csv`, and the link count on `sample_links.csv`.
 - **Next steps:**
-  - the results window's Compare; then the CVR and audit log windows
+  - the CVR window (with its Compare with results windows); then the audit log windows
     (their Filter windows: hosts of the shared one);
   - tuning for poor scans (Cameron ERM).
 - **The Mac:** `ssh macmini 'zsh -l -c "..."'`. The clone is `~/dev/WheelGroupTech/ElectionInfo`,
   and `~/ee_check` holds my scripts and a source copy.
-- **Recent commits:** the Election Results Turnout Report (step 3), Filter (step 2) and window (step 1), Show Differences, Compare (menu and window), Show Duplicate Voters Voting, roster Voting Totals and the Voter Roster window (all tried on Linux and the Mac); Open link (tried on Linux and the Mac); Export Filter / Load Filter (tried in the VM and on the Mac); digits of one width (tried on the Mac); Options (tried in the VM and on the Mac); the Precinct and Address reports (tried in the VM and on the Mac); Remove in the Filter window (fixed, tried in the VM); Copy, Export and duplicates; filters and background sorting (d9d1cb7); GTK window checked on Linux;
+- **Recent commits:** the Election Results Export (step 4), Turnout Report (step 3), Filter (step 2) and window (step 1), Show Differences, Compare (menu and window), Show Duplicate Voters Voting, roster Voting Totals and the Voter Roster window (all tried on Linux and the Mac); Open link (tried on Linux and the Mac); Export Filter / Load Filter (tried in the VM and on the Mac); digits of one width (tried on the Mac); Options (tried in the VM and on the Mac); the Precinct and Address reports (tried in the VM and on the Mac); Remove in the Filter window (fixed, tried in the VM); Copy, Export and duplicates; filters and background sorting (d9d1cb7); GTK window checked on Linux;
   voter list window + CI.
 - **Open item:** Henderson's `S21_0928_Canvass Report (PDF)_1.pdf` is still refused. It is a
   court order followed by scanned ES&S reports with an OCR text layer.

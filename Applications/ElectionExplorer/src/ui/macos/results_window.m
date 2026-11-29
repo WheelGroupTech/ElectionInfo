@@ -10,9 +10,12 @@
  *        (Cmd-L; the shared Filter sheet, Windows' results rules) and Reset Filter, Reports >
  *        Display Turnout Report... (a window of a row per precinct counted: sorted by a heading
  *        click, with Copy, Include / Exclude Precinct and Export Selected... / All...) and Display
- *        Load Summary... (open by itself when the files disagree), Settings... (Windows' Options: zoom, a column per vote type,
- *        the party shown first in a primary) and Windows' status line. The rows come from the
- *        engine through ee_ui_results.h (plain C). Compiled with ARC.
+ *        Load Summary... (open by itself when the files disagree), Compare > Compare with
+ *        <another results window> (a window of every figure compared, colored as on Windows,
+ *        with View > Show Differences Only, Copy and File > Export Compare...), Settings...
+ *        (Windows' Options: zoom, a column per vote type, the party shown first in a primary)
+ *        and Windows' status line. The rows come from the engine through ee_ui_results.h (plain
+ *        C). Compiled with ARC.
  */
 
 #import "app_mac.h"
@@ -56,6 +59,7 @@ static NSButton *sheet_button(NSString *title, id target, SEL action)
 @property(strong) EeResultsOptionsSheet *optionsSheet; /* Settings while it is open */
 @property(strong) EeFilterSheet *filterSheet;          /* the Filter sheet while it is open */
 @property(strong) EeTurnoutWindow *turnout;            /* the Turnout Report while it is open */
+@property(strong) EeResCompareWindow *snapCompare;     /* --compare results: its Compare window */
 @property(strong) EeResultsSnapshot *snap;           /* --snapshot (nil: none) */
 - (void)setOptions:(EeUiResultsOptions)o save:(BOOL)save;
 - (NSFont *)listFont;
@@ -562,6 +566,339 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
     }
     if (item.action == @selector(copy:) || item.action == @selector(exportSelected:) ||
         item.action == @selector(includeSelected:) || item.action == @selector(excludeSelected:))
+    {
+        return self.table.numberOfSelectedRows > 0;
+    }
+    return YES;
+}
+
+@end
+
+/* -------------------------------------------------------------------------- */
+/* Compare (Windows' Compare > Compare with... and its Compare window: a      */
+/* window of its own, kept when either results window closes)                 */
+/* -------------------------------------------------------------------------- */
+
+/* the rows' colors, Windows': red differs, yellow only one side has it, grey one side does not
+ * report it (nil: none) */
+static NSColor *rescmp_color(int status)
+{
+    switch (status)
+    {
+    case EE_UI_RESCMP_DIFFERS:
+        return [NSColor colorWithSRGBRed:255 / 255.0 green:222 / 255.0 blue:222 / 255.0 alpha:1];
+    case EE_UI_RESCMP_ONLY_A:
+    case EE_UI_RESCMP_ONLY_B:
+        return [NSColor colorWithSRGBRed:255 / 255.0 green:243 / 255.0 blue:196 / 255.0 alpha:1];
+    case EE_UI_RESCMP_NOT_REPORTED:
+        return [NSColor colorWithSRGBRed:236 / 255.0 green:236 / 255.0 blue:236 / 255.0 alpha:1];
+    default:
+        return nil;
+    }
+}
+
+/* the Compare window's table: each row's color across the whole row (the cells' own backgrounds
+ * leave the gaps between them white), under the grid and the selection */
+@interface EeResCmpTable : NSTableView
+@property(assign) EeUiResultsCompare *compare;
+@end
+
+@implementation EeResCmpTable
+
+- (void)drawBackgroundInClipRect:(NSRect)clip
+{
+    NSRange rows = [self rowsInRect:clip];
+    NSUInteger r;
+    [super drawBackgroundInClipRect:clip];
+    for (r = rows.location; self.compare != NULL && r < NSMaxRange(rows); r++)
+    {
+        NSColor *back = rescmp_color(EeUiResultsCompare_RowStatus(self.compare, (uint32_t)r));
+        if (back != nil && ![self isRowSelected:(NSInteger)r])
+        {
+            [back setFill];
+            NSRectFill(NSIntersectionRect([self rectOfRow:(NSInteger)r], clip));
+        }
+    }
+}
+
+@end
+
+@interface EeResCompareWindow () <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSMenuDelegate,
+                                  NSMenuItemValidation>
+@property(strong) NSWindow *window;
+@property(strong) EeResCmpTable *table;
+@property(strong) NSTextField *status;
+@property(assign) EeUiResultsCompare *compare;
+- (instancetype)initWithCompare:(EeUiResultsCompare *)compare from:(EeResultsWindow *)from;
+- (void)setDiffOnly:(BOOL)on;
+- (BOOL)exportTo:(NSString *)path delim:(char)delim;
+@end
+
+static NSMutableArray<EeResCompareWindow *> *g_rescmps; /* every open Compare window */
+
+@implementation EeResCompareWindow
+
+/* the Compare window (Windows' App_CreateResCompareWindow), taking @p compare over: Windows'
+ * columns and size, at the results list's zoom */
+- (instancetype)initWithCompare:(EeUiResultsCompare *)compare from:(EeResultsWindow *)from
+{
+    NSScrollView *scroll;
+    NSView *content;
+    NSRect frame;
+    NSFont *font = [from listFont];
+    CGFloat width = 20;
+    int c;
+    self = [super init];
+    if (self == nil)
+    {
+        EeUiResultsCompare_Free(compare);
+        return nil;
+    }
+    self.compare = compare;
+    self.table = [[EeResCmpTable alloc] initWithFrame:NSZeroRect];
+    self.table.compare = compare;
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    self.table.allowsColumnReordering = NO;
+    self.table.allowsColumnSelection = NO;
+    self.table.allowsMultipleSelection = YES;
+    self.table.usesAlternatingRowBackgroundColors = NO; /* (the colors are the statuses') */
+    self.table.columnAutoresizingStyle = NSTableViewNoColumnAutoresizing;
+    self.table.gridStyleMask = NSTableViewSolidVerticalGridLineMask | NSTableViewSolidHorizontalGridLineMask;
+    if (@available(macOS 11.0, *))
+    {
+        self.table.style = NSTableViewStylePlain;
+    }
+    self.table.menu = [[NSMenu alloc] initWithTitle:@""];
+    self.table.menu.delegate = self;
+    for (c = 0; c < EE_UI_RESCMP_COLUMNS; c++)
+    {
+        NSTableColumn *col = [[NSTableColumn alloc] initWithIdentifier:[NSString stringWithFormat:@"%d", c]];
+        NSTextFieldCell *cell = [[NSTextFieldCell alloc] initTextCell:@""];
+        NSString *title = ns_utf8(EeUiResultsCompare_ColumnTitle(compare, c));
+        NSTextAlignment align = EeUiResultsCompare_ColumnNumeric(c) ? NSTextAlignmentRight : NSTextAlignmentLeft;
+        CGFloat need = [title sizeWithAttributes:@{NSFontAttributeName : col.headerCell.font}].width + 24;
+        if (c == EE_UI_RESCMP_COLUMNS - 1)
+        {
+            /* (the longest status, which Windows' 160 holds in its font) */
+            need = MAX(need, [@"Only in the other window" sizeWithAttributes:@{NSFontAttributeName : font}].width + 16);
+        }
+        col.title = title;
+        col.headerCell.alignment = align;
+        cell.font = font;
+        cell.lineBreakMode = NSLineBreakByTruncatingTail;
+        cell.alignment = align;
+        col.dataCell = cell;
+        col.minWidth = 30;
+        col.resizingMask = NSTableColumnUserResizingMask;
+        col.width = MAX(need, EeUiResultsCompare_ColumnWidth(c) * from.zoom / 100.0);
+        width += col.width + self.table.intercellSpacing.width;
+        [self.table addTableColumn:col];
+    }
+    self.table.rowHeight = font.boundingRectForFont.size.height + 3;
+    self.window = [[NSWindow alloc]
+        initWithContentRect:NSMakeRect(0, 0, MAX(width, 1200), 600) /* (Windows' size, or the columns') */
+                  styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
+                            NSWindowStyleMaskResizable
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    self.window.title = ns_utf8(EeUiResultsCompare_Title(compare));
+    self.window.delegate = self;
+    self.window.releasedWhenClosed = NO;
+    self.window.tabbingMode = NSWindowTabbingModeDisallowed;
+    /* (below and right of the results window's corner) */
+    frame = from.window.frame;
+    [self.window setFrameTopLeftPoint:NSMakePoint(NSMinX(frame) + 40, NSMaxY(frame) - 40)];
+    content = self.window.contentView;
+    scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+    scroll.documentView = self.table;
+    scroll.hasVerticalScroller = YES;
+    scroll.hasHorizontalScroller = YES;
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    self.status = [NSTextField labelWithString:ns_utf8(EeUiResultsCompare_StatusText(compare))];
+    self.status.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.status.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.status setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                          forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [content addSubview:scroll];
+    [content addSubview:self.status];
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.status.topAnchor constant:-6],
+        [self.status.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:10],
+        [self.status.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor constant:-10],
+        [self.status.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-6],
+    ]];
+    if (g_rescmps == nil)
+    {
+        g_rescmps = [NSMutableArray array];
+    }
+    [g_rescmps addObject:self];
+    [self.window makeKeyAndOrderFront:nil];
+    [self.window makeFirstResponder:self.table];
+    return self;
+}
+
+- (void)dealloc
+{
+    _table.compare = NULL; /* (the table may outlive this) */
+    EeUiResultsCompare_Free(_compare);
+}
+
+- (void)windowWillClose:(NSNotification *)note
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+      /* (kept until its window has finished closing) */
+      [g_rescmps removeObject:self];
+    });
+}
+
+- (void)alert:(NSString *)message
+{
+    NSAlert *a = [[NSAlert alloc] init];
+    a.messageText = message;
+    [a beginSheetModalForWindow:self.window completionHandler:nil];
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView
+{
+    return EeUiResultsCompare_Rows(self.compare);
+}
+
+- (id)tableView:(NSTableView *)tableView objectValueForTableColumn:(NSTableColumn *)column row:(NSInteger)row
+{
+    char cell[1024];
+    return ns_utf8(
+        EeUiResultsCompare_Cell(self.compare, (uint32_t)row, (int)column.identifier.integerValue, cell, sizeof(cell)));
+}
+
+- (BOOL)tableView:(NSTableView *)tableView shouldEditTableColumn:(NSTableColumn *)column row:(NSInteger)row
+{
+    return NO;
+}
+
+/* dark text on a colored row (EeResCmpTable colors it), as in dark mode too; the usual text on a
+ * selected or uncolored one */
+- (void)tableView:(NSTableView *)tableView
+    willDisplayCell:(id)cell
+     forTableColumn:(NSTableColumn *)column
+                row:(NSInteger)row
+{
+    NSTextFieldCell *c = cell;
+    BOOL colored = rescmp_color(EeUiResultsCompare_RowStatus(self.compare, (uint32_t)row)) != nil;
+    c.textColor = colored && ![tableView isRowSelected:row] ? NSColor.blackColor : NSColor.controlTextColor;
+}
+
+/* Copy (Cmd-C, Edit, or the right-click menu): the selected rows, every column */
+- (IBAction)copy:(id)sender
+{
+    NSMutableData *rows = [NSMutableData data];
+    char *text;
+    [self.table.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+      uint32_t r = (uint32_t)i;
+      [rows appendBytes:&r length:sizeof(r)];
+    }];
+    if (rows.length == 0)
+    {
+        return;
+    }
+    text = EeUiResultsCompare_CopyText(self.compare, (const uint32_t *)rows.bytes,
+                                       (uint32_t)(rows.length / sizeof(uint32_t)));
+    if (text != NULL)
+    {
+        [NSPasteboard.generalPasteboard clearContents];
+        [NSPasteboard.generalPasteboard setString:ns_utf8(text) forType:NSPasteboardTypeString];
+        free(text);
+    }
+}
+
+/* View > Show Differences Only (Windows' check mark): the rows and status line again */
+- (void)setDiffOnly:(BOOL)on
+{
+    EeUiResultsCompare_SetDiffOnly(self.compare, on ? 1 : 0);
+    [self.table deselectAll:nil];
+    [self.table reloadData];
+    self.status.stringValue = ns_utf8(EeUiResultsCompare_StatusText(self.compare));
+}
+
+- (IBAction)toggleDiffOnly:(id)sender
+{
+    [self setDiffOnly:!EeUiResultsCompare_DiffOnly(self.compare)];
+}
+
+/* File > Export Compare... to @p path (the rows shown); --export does it as a CSV, without the
+ * sheet */
+- (BOOL)exportTo:(NSString *)path delim:(char)delim
+{
+    char err[256];
+    long wrote = EeUiResultsCompare_Export(self.compare, path.fileSystemRepresentation, delim, err, sizeof(err));
+    if (wrote < 0)
+    {
+        fprintf(stderr, "compare export: %s\n", err);
+        [self alert:ns_utf8(err)];
+        return NO;
+    }
+    fprintf(stderr, "exported %ld compare rows\n", wrote);
+    return YES;
+}
+
+/* File > Export Compare...: a save sheet with the file type (UTF-8 CSV or TSV) */
+- (IBAction)exportCompare:(id)sender
+{
+    NSSavePanel *panel = [NSSavePanel savePanel];
+    NSView *extra = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 420, 36)];
+    NSPopUpButton *type = export_type_popup(extra, self);
+    char name[600];
+    panel.title = @"Export";
+    EeUiResultsCompare_ExportName(self.compare, name, sizeof(name));
+    panel.nameFieldStringValue = ns_utf8(name);
+    panel.accessoryView = extra;
+    [panel beginSheetModalForWindow:self.window
+                  completionHandler:^(NSModalResponse r) {
+                    NSString *path = panel.URL.path;
+                    char delim;
+                    if (r != NSModalResponseOK || path == nil)
+                    {
+                        return;
+                    }
+                    delim = export_delim(&path, type.indexOfSelectedItem);
+                    [self exportTo:path delim:delim];
+                  }];
+}
+
+- (void)exportTypeChanged:(NSPopUpButton *)type
+{
+    export_type_changed(type);
+}
+
+/* the right-click menu, as on Windows: Copy, Export Compare... (the row clicked selected
+ * first) */
+- (void)menuNeedsUpdate:(NSMenu *)menu
+{
+    NSInteger row = self.table.clickedRow;
+    [menu removeAllItems];
+    if (row < 0)
+    {
+        return;
+    }
+    if (![self.table.selectedRowIndexes containsIndex:(NSUInteger)row])
+    {
+        [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+    }
+    [menu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@""].target = self;
+    [menu addItemWithTitle:@"Export Compare…" action:@selector(exportCompare:) keyEquivalent:@""].target = self;
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item
+{
+    if (item.action == @selector(toggleDiffOnly:))
+    {
+        item.state = EeUiResultsCompare_DiffOnly(self.compare) ? NSControlStateValueOn : NSControlStateValueOff;
+        return YES;
+    }
+    if (item.action == @selector(copy:))
     {
         return self.table.numberOfSelectedRows > 0;
     }
@@ -1254,6 +1591,64 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
     return YES;
 }
 
+/* ---- Compare ---- */
+
+/* Compare > Compare with <window> (Windows' App_RunResultsCompare): this window's results with
+ * the other's, each window's filter on its side; the Compare window, or nil */
+- (EeResCompareWindow *)compareWith:(EeResultsWindow *)other
+{
+    char err[256];
+    EeUiResultsCompare *c;
+    CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
+    if (other == nil || other == self)
+    {
+        return nil;
+    }
+    c = EeUiResults_Compare(self.res, other.res, err, sizeof(err));
+    if (c == NULL)
+    {
+        [self alert:ns_utf8(err)];
+        return nil;
+    }
+    fprintf(stderr, "compared: %u rows in %.3f s\n", EeUiResultsCompare_Rows(c), CFAbsoluteTimeGetCurrent() - started);
+    return [[EeResCompareWindow alloc] initWithCompare:c from:self];
+}
+
+- (void)compareFromMenu:(NSMenuItem *)item
+{
+    [self compareWith:item.representedObject];
+}
+
+/* the Compare menu while a results window (or its Turnout Report) is in front: Compare with
+ * each other results window (Windows' Res_FillCompareMenu), or the grayed note */
++ (void)fillCompareMenu:(NSMenu *)menu
+{
+    id d = NSApp.mainWindow.delegate;
+    EeResultsWindow *w = [d isKindOfClass:[EeResultsWindow class]]   ? d
+                         : [d isKindOfClass:[EeTurnoutWindow class]] ? ((EeTurnoutWindow *)d).owner
+                                                                     : nil;
+    char label[600];
+    [menu removeAllItems];
+    for (EeResultsWindow *o in g_results)
+    {
+        NSMenuItem *item;
+        if (o == w || !(o.window.visible || o.window.miniaturized))
+        {
+            continue;
+        }
+        EeUiResults_CompareMenuLabel(o.res, label, sizeof(label));
+        item = [menu addItemWithTitle:ns_utf8(label) action:@selector(compareFromMenu:) keyEquivalent:@""];
+        item.target = w;
+        item.representedObject = o;
+        item.enabled = w != nil;
+    }
+    if (menu.numberOfItems == 0)
+    {
+        EeUiResults_CompareMenuLabel(NULL, label, sizeof(label));
+        [menu addItemWithTitle:ns_utf8(label) action:NULL keyEquivalent:@""].enabled = NO;
+    }
+}
+
 /* ---- --snapshot ---- */
 
 - (void)snapshotActions
@@ -1333,7 +1728,41 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
             [self.turnout exportAllTo:s.exportTo];
         }
     }
-    if (!s.turnout && s.exportTo != nil)
+    if (s.compareWith != nil)
+    {
+        /* --compare results <file>: that file in a window of its own (as Open Election
+         * Results... opens it), then Compare with it; --compare-diff clicks Show Differences
+         * Only and --export does Export Compare... (no sheet); the PNG is of the Compare window */
+        const char *paths[1];
+        EeUiResults **out = NULL;
+        uint32_t nout = 0, k;
+        char err[600];
+        paths[0] = s.compareWith.fileSystemRepresentation;
+        if (EeUiResults_Load(paths, 1, NULL, NULL, NULL, &out, &nout, err, sizeof(err)) == EE_UI_RESULTS_OK &&
+            nout > 0)
+        {
+            EeResultsWindow *other = [[EeResultsWindow alloc] initWithResults:out[0] snapshot:nil];
+            for (k = 1; k < nout; k++)
+            {
+                EeUiResults_Free(out[k]);
+            }
+            self.snapCompare = [self compareWith:other];
+            if (self.snapCompare != nil && s.compareDiff)
+            {
+                [self.snapCompare setDiffOnly:YES];
+            }
+            if (self.snapCompare != nil && s.exportTo != nil)
+            {
+                [self.snapCompare exportTo:s.exportTo delim:export_delim_of(s.exportTo)];
+            }
+        }
+        else
+        {
+            fprintf(stderr, "compare: %s\n", err);
+        }
+        free(out);
+    }
+    if (!s.turnout && s.compareWith == nil && s.exportTo != nil)
     {
         /* --export: Export Election Results..., the displayed view (no sheet) */
         [self exportTo:s.exportTo layout:EE_UI_RESULTS_EXPORT_VIEW rows:nil delim:export_delim_of(s.exportTo)];
@@ -1364,7 +1793,8 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
         }
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-      NSWindow *target = s.loadSummary && self.summaryAlert != nil    ? self.summaryAlert.window
+      NSWindow *target = self.snapCompare != nil                      ? self.snapCompare.window
+                         : s.loadSummary && self.summaryAlert != nil    ? self.summaryAlert.window
                          : s.optionsWindow && self.optionsSheet != nil ? self.optionsSheet.sheet
                          : self.filterSheet != nil                     ? self.filterSheet.sheet
                          : self.turnout != nil                         ? self.turnout.window

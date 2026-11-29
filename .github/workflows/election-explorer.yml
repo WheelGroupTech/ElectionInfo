@@ -119,7 +119,7 @@ jobs:
           grep -qF "compare menu in A: Compare with sample_duplicates.csv (voter list)" compare_mixed.txt
           grep -qF "compare row 5: Identical | 6 | 6" compare_mixed.txt
           grep -qF "differences: No differing voters found." compare_mixed.txt
-      - name: Election Results window, Filter, Turnout Report and Export self-test (made-up Clarity files)
+      - name: Election Results window, Filter, Turnout Report, Export and Compare self-test (made-up Clarity files)
         run: |
           ../Build/linux-x64-release/ElectionExplorer/election-explorer --selftest-results test/sample_results_detail.xml test/sample_results_summary.csv > results.txt
           cat results.txt
@@ -158,6 +158,16 @@ jobs:
           grep -qF "detail reloaded by precinct: rows 20 / 20, columns the same, 0 cells differ" results.txt
           grep -qF "filtered detail reloaded: rows 12 / 12, columns the same, 0 cells differ" results.txt
           grep -qF "export to a missing folder: -1 Could not create the export file." results.txt
+          grep -qF "compare menu: Compare with Sample County Joint Primary Election — Election Results" results.txt
+          grep -qF "compare with its detail status: Identical: 14 figures match" results.txt
+          grep -qF "compare filtered status: 4 match  •  28 differ  •  0 only in this window  •  10 only in the other  •  10 precinct / vote type rows differ  •  results filter applied" results.txt
+          grep -qF "compare filtered differences only: 1, 38 rows" results.txt
+          grep -qF "[3] DEM Governor | Ann Lee | 101 |  |  | 40 |  | Only in the other window |" results.txt
+          grep -qF "compare export: sample_results_detail-Compare_Differences.csv, 38 rows" results.txt
+          grep -qF "compare export line: (election)|Ballots Cast|||90|270|+180|Differs (CRLF)" results.txt
+          grep -qF "compare export to a missing folder: -1 Could not create the export file." results.txt
+          grep -qF "compare with the last file status: 11 match  •  1 differ  •  0 only in this window  •  0 only in the other  •  1 not reported by one side" results.txt
+          grep -qF "[1] DEM Governor | Ben Ortiz |  |  | 45 | 46 | +1 | Differs |" results.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -252,7 +262,7 @@ jobs:
           grep -qF "compare menu in A: Compare with sample_duplicates.csv (voter list)" compare_mixed.txt
           grep -qF "compare row 5: Identical | 6 | 6" compare_mixed.txt
           grep -qF "differences: No differing voters found." compare_mixed.txt
-      - name: Election Results window, Filter, Turnout Report and Export self-test (made-up Clarity files)
+      - name: Election Results window, Filter, Turnout Report, Export and Compare self-test (made-up Clarity files)
         run: |
           "../Build/mac-universal-release/ElectionExplorer/Election Explorer.app/Contents/MacOS/Election Explorer" --selftest-results test/sample_results_detail.xml test/sample_results_summary.csv > results.txt
           cat results.txt
@@ -291,3 +301,13 @@ jobs:
           grep -qF "detail reloaded by precinct: rows 20 / 20, columns the same, 0 cells differ" results.txt
           grep -qF "filtered detail reloaded: rows 12 / 12, columns the same, 0 cells differ" results.txt
           grep -qF "export to a missing folder: -1 Could not create the export file." results.txt
+          grep -qF "compare menu: Compare with Sample County Joint Primary Election — Election Results" results.txt
+          grep -qF "compare with its detail status: Identical: 14 figures match" results.txt
+          grep -qF "compare filtered status: 4 match  •  28 differ  •  0 only in this window  •  10 only in the other  •  10 precinct / vote type rows differ  •  results filter applied" results.txt
+          grep -qF "compare filtered differences only: 1, 38 rows" results.txt
+          grep -qF "[3] DEM Governor | Ann Lee | 101 |  |  | 40 |  | Only in the other window |" results.txt
+          grep -qF "compare export: sample_results_detail-Compare_Differences.csv, 38 rows" results.txt
+          grep -qF "compare export line: (election)|Ballots Cast|||90|270|+180|Differs (CRLF)" results.txt
+          grep -qF "compare export to a missing folder: -1 Could not create the export file." results.txt
+          grep -qF "compare with the last file status: 11 match  •  1 differ  •  0 only in this window  •  0 only in the other  •  1 not reported by one side" results.txt
+          grep -qF "[1] DEM Governor | Ben Ortiz |  |  | 45 | 46 | +1 | Differs |" results.txt

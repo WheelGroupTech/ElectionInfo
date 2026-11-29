@@ -76,12 +76,16 @@
  *   the PNG is of that window: `--sort` then clicks the report's heading, and `--export
  *   <file>` exports the report (Export All...). Without --turnout, `--export <file>` does
  *   Export Election Results... in the displayed view and `--export-detail <file>` in All detail
- *   (without the save sheet).
+ *   (without the save sheet). `--compare results <file>` opens that file in a second results
+ *   window and does Compare > Compare with it: the PNG is of the Compare window,
+ *   `--compare-diff` clicks View > Show Differences Only and `--export <file>` does Export
+ *   Compare... (without the sheet).
  *
  * The menu bar is shared by every window, as AppKit has it: an item's (or a menu's) tag says
  * which windows show it (EE_MENU_*), so a results window has Windows' results menus (View; Filter
- * with Filter... and Reset Filter only; no Compare yet) and a voter window its own. The Filter
- * sheet serves both through its host (EeFilterHost, app_mac.h).
+ * with Filter... and Reset Filter only; Compare with the other results windows), a results
+ * Compare window Windows' File, Edit and View, and a voter window its own. The Filter sheet
+ * serves both through its host (EeFilterHost, app_mac.h).
  */
 
 #import <Cocoa/Cocoa.h>
@@ -3782,20 +3786,31 @@ static void app_window_closed(EeVoterWindow *w);
         EE_MENU_VOTERS;
     [file addItemWithTitle:@"Export Election Results…" action:@selector(exportResults:) keyEquivalent:@""].tag =
         EE_MENU_RESULTS;
+    [file addItemWithTitle:@"Export Compare…" action:@selector(exportCompare:) keyEquivalent:@""].tag = EE_MENU_RESCMP;
     [file addItem:[NSMenuItem separatorItem]];
     [file addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
     fileItem.submenu = file;
     [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
     [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
     editItem.submenu = edit;
-    /* View (Windows' results menu): Totals, By Precinct; Reset View */
-    [view addItemWithTitle:@"Totals" action:@selector(showTotals:) keyEquivalent:@""];
-    [view addItemWithTitle:@"By Precinct" action:@selector(showByPrecinct:) keyEquivalent:@""];
-    [view addItem:[NSMenuItem separatorItem]];
-    [view addItemWithTitle:@"Reset View" action:@selector(resetSort:) keyEquivalent:@""];
+    /* View (Windows' results menu): Totals, By Precinct; Reset View. (A results Compare window's:
+     * Show Differences Only.) */
+    [view addItemWithTitle:@"Totals" action:@selector(showTotals:) keyEquivalent:@""].tag = EE_MENU_RESULTS;
+    [view addItemWithTitle:@"By Precinct" action:@selector(showByPrecinct:) keyEquivalent:@""].tag = EE_MENU_RESULTS;
+    {
+        NSMenuItem *sep = [NSMenuItem separatorItem];
+        sep.tag = EE_MENU_RESULTS;
+        [view addItem:sep];
+    }
+    [view addItemWithTitle:@"Reset View" action:@selector(resetSort:) keyEquivalent:@""].tag = EE_MENU_RESULTS;
+    [view addItemWithTitle:@"Show Differences Only" action:@selector(toggleDiffOnly:) keyEquivalent:@""].tag =
+        EE_MENU_RESCMP;
+    view.delegate = self; /* (menuNeedsUpdate: shows the items of the window in front) */
     viewItem.submenu = view;
-    viewItem.tag = EE_MENU_RESULTS;
-    compareItem.tag = EE_MENU_VOTERS; /* (the results' Compare is still to come) */
+    viewItem.tag = EE_MENU_RESULTS | EE_MENU_RESCMP;
+    compareItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS;
+    filterItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS; /* (a Compare window has none, as on Windows) */
+    reportsItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS;
     /* Filter: Filter... and Reset Filter for every window; the duplicates views and Reset View...
      * for the voter windows (the results' Reset View is in View) */
     [filter addItemWithTitle:@"Filter…" action:@selector(showFilter:) keyEquivalent:@"l"]; /* (Ctrl+L on Windows) */
@@ -3849,10 +3864,14 @@ static void app_window_closed(EeVoterWindow *w);
 }
 
 /* which kind of window is in front: a results window (or a sheet on it, or its Turnout Report),
- * or a voter window */
+ * a results Compare window, or a voter window */
 - (NSInteger)frontKind
 {
     id d = NSApp.mainWindow.delegate;
+    if ([d isKindOfClass:[EeResCompareWindow class]])
+    {
+        return EE_MENU_RESCMP;
+    }
     return [d isKindOfClass:[EeResultsWindow class]] || [d isKindOfClass:[EeTurnoutWindow class]] ? EE_MENU_RESULTS
                                                                                                     : EE_MENU_VOTERS;
 }
@@ -3862,7 +3881,7 @@ static void app_window_closed(EeVoterWindow *w);
 {
     for (NSMenuItem *top in NSApp.mainMenu.itemArray)
     {
-        top.hidden = top.tag != EE_MENU_ALL && top.tag != kind;
+        top.hidden = top.tag != EE_MENU_ALL && (top.tag & kind) == 0;
     }
 }
 
@@ -3892,9 +3911,9 @@ static void app_window_closed(EeVoterWindow *w);
 - (EeVoterWindow *)currentWindow
 {
     id d = (NSApp.keyWindow ?: NSApp.mainWindow).delegate;
-    if ([self frontKind] == EE_MENU_RESULTS)
+    if ([self frontKind] != EE_MENU_VOTERS)
     {
-        return nil; /* (a results window: a list opens in a window of its own) */
+        return nil; /* (a results or Compare window: a list opens in a window of its own) */
     }
     if ([d isKindOfClass:[EeVoterWindow class]])
     {
@@ -3928,8 +3947,13 @@ static void app_window_closed(EeVoterWindow *w);
         NSInteger kind = [self frontKind];
         for (NSMenuItem *item in menu.itemArray)
         {
-            item.hidden = item.tag != EE_MENU_ALL && item.tag != kind;
+            item.hidden = item.tag != EE_MENU_ALL && (item.tag & kind) == 0;
         }
+        return;
+    }
+    if ([self frontKind] == EE_MENU_RESULTS)
+    {
+        [EeResultsWindow fillCompareMenu:menu]; /* (the other results windows, as on Windows) */
         return;
     }
     [menu removeAllItems];
@@ -3987,6 +4011,8 @@ static void app_window_closed(EeVoterWindow *w);
         self.resultsSnapshot.loadFilter = self.snapshotLoadFilter;
         self.resultsSnapshot.exportFilter = self.snapshotExportFilter;
         self.resultsSnapshot.exportTo = self.snapshotExport;
+        self.resultsSnapshot.compareWith = self.compareFile; /* (--compare results <file>) */
+        self.resultsSnapshot.compareDiff = self.compareDiff;
         [EeResultsWindow openPaths:self.pendingFiles
                               over:self.main.window
                           snapshot:self.snapshot != nil ? self.resultsSnapshot : nil];

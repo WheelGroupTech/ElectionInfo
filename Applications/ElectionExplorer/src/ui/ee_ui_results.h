@@ -360,14 +360,106 @@ extern "C"
                             char *err,
                             size_t errcap);
 
+    /* ---------------------------------------------------------------------- */
+    /* Compare (Windows' Compare > Compare with... in the results window:      */
+    /* App_RunResultsCompare and its Compare window, ResCompareWindow)         */
+    /* ---------------------------------------------------------------------- */
+
+    typedef struct EeUiResultsCompare EeUiResultsCompare;
+
+    /** A compared figure's status (EeResultsDiff.status): the row's color on Windows. */
+    enum
+    {
+        EE_UI_RESCMP_MATCH = 0,    /* (no color) */
+        EE_UI_RESCMP_DIFFERS,      /* red */
+        EE_UI_RESCMP_ONLY_A,       /* yellow: only this window has it */
+        EE_UI_RESCMP_ONLY_B,       /* yellow: only the other window has it */
+        EE_UI_RESCMP_NOT_REPORTED, /* grey: one side does not report the figure */
+    };
+
+    /** The Compare window's columns: Contest, Choice, Precinct, Vote Type, the two windows,
+     * Difference and Status. */
+    enum
+    {
+        EE_UI_RESCMP_COLUMNS = 8
+    };
+
+    /**
+     * The Compare menu's item for the window of @p other: "Compare with <its title>"
+     * (Windows' Res_FillCompareMenu); with @p other NULL, the grayed item shown when no other
+     * results window is open.
+     */
+    void EeUiResults_CompareMenuLabel(const EeUiResults *other, char *out, size_t cap);
+
+    /**
+     * Compare @p a (the window whose Compare menu ran it: "this window") with @p b, as Windows'
+     * App_RunResultsCompare does (EeResults_Compare): contests and choices by name, each
+     * choice's total, Over / Under Votes and Ballots Cast, and every precinct (and vote type)
+     * when both have them, only the precincts that differ listed. Each window's filter applies
+     * to its side. The compare keeps what it shows: either window may close. NULL with a
+     * message when out of memory.
+     */
+    EeUiResultsCompare *EeUiResults_Compare(const EeUiResults *a,
+                                            const EeUiResults *b,
+                                            char *err,
+                                            size_t errcap);
+
+    void EeUiResultsCompare_Free(EeUiResultsCompare *c);
+
+    /** "Compare: <A> (results) ↔ <B> (results)". */
+    const char *EeUiResultsCompare_Title(const EeUiResultsCompare *c);
+
+    /** A column's heading (the two windows' are "<title> (results)"), Windows' width at 100%,
+     * and whether it is a count (at the right). */
+    const char *EeUiResultsCompare_ColumnTitle(const EeUiResultsCompare *c, int col);
+    int EeUiResultsCompare_ColumnWidth(int col);
+    int EeUiResultsCompare_ColumnNumeric(int col);
+
+    /** The rows shown: every figure, or the differences only (View > Show Differences Only). */
+    uint32_t EeUiResultsCompare_Rows(const EeUiResultsCompare *c);
+    const char *EeUiResultsCompare_Cell(const EeUiResultsCompare *c,
+                                        uint32_t row,
+                                        int col,
+                                        char *buf,
+                                        size_t cap);
+    /** A shown row's EE_UI_RESCMP_* (its color). */
+    int EeUiResultsCompare_RowStatus(const EeUiResultsCompare *c, uint32_t row);
+
+    void EeUiResultsCompare_SetDiffOnly(EeUiResultsCompare *c, int diff_only);
+    int EeUiResultsCompare_DiffOnly(const EeUiResultsCompare *c);
+
+    /** Windows' status line: "Identical: N figures match", or the counts of each status, the
+     * precinct / vote type rows that differ, and a note ("results filter applied"). */
+    const char *EeUiResultsCompare_StatusText(const EeUiResultsCompare *c);
+
+    /** Copy: the rows given (shown positions), every column, tabs between, "\r\n" lines, no
+     * headings (Windows' ResCmp_CopySelected). malloc'd; NULL when there is nothing. */
+    char *EeUiResultsCompare_CopyText(const EeUiResultsCompare *c,
+                                      const uint32_t *rows,
+                                      uint32_t n);
+
+    /** File > Export Compare...'s suggested name: "<this window's first file>-Compare.csv"
+     * ("-Compare_Differences.csv" while showing the differences only). */
+    void EeUiResultsCompare_ExportName(const EeUiResultsCompare *c, char *out, size_t cap);
+
+    /** Export Compare...: the headings and the rows shown, as Windows' App_ExportResCompare
+     * writes them (a UTF-8 BOM, @p delim, "\r\n" lines). Returns the rows written, or -1 with
+     * Windows' message. */
+    long EeUiResultsCompare_Export(const EeUiResultsCompare *c,
+                                   const char *path_utf8,
+                                   char delim,
+                                   char *err,
+                                   size_t errcap);
+
     /**
      * The windows' `--selftest-results <files...>`: load the files, then print for each
      * election its title, status line, columns, cells, a sort, the By Precinct view, the view
      * without vote types, the other party first, Copy, the filter (its columns and values,
      * precinct, vote type and contest rules, a saved filter), the turnout report (its columns,
      * rows, sorts, Copy, an Exclude, the export), the exports (each layout written and loaded
-     * back) and the load summary, as the Election Results window would show them. Returns 0,
-     * or 1 when the load fails.
+     * back), Compare (with its All detail loaded back, with the last file alone, and filtered;
+     * Show Differences Only, Copy, the export) and the load summary, as the Election Results
+     * window would show them. Returns 0, or 1 when the load fails.
      */
     int EeUiResults_SelfTest(const char *const *paths_utf8, uint32_t n);
 

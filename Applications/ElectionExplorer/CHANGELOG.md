@@ -30,6 +30,16 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-11-28 — macOS and Linux: the Election Results Compare (step 5)
+- **What:** Compare > Compare with <another results window> in the macOS and Linux results window, as on Windows: a Compare window of every figure compared (each choice's total, Over / Under Votes, Ballots Cast, Registered Voters, and the precincts and vote types that differ), each window's filter on its side, rows colored red / yellow / grey as on Windows, Windows' status line, View > Show Differences Only, Copy and File > Export Compare... (CSV or TSV). Comparing with CVR windows and checking ballot counts with audit log windows come with those windows.
+- **Where:**
+  - `src/ui/ee_ui_results.{h,c}`: `EeUiResults_CompareMenuLabel`, `EeUiResults_Compare`, `EeUiResultsCompare_*` (Windows' `App_RunResultsCompare` and `ResCmp_*` over the engine's `EeResults_Compare`); `export_table` now takes any table; the self-test's `st_compare`.
+  - `src/ui/gtk/results_window.c`: the Compare section (`refresh_compare_menus`, `action_compare`), the Compare window (`show_rescmp`, colors by CSS on the cells), `--compare results <file>` / `--compare-diff` in the snapshot. `app_main.c` / `app_gtk.h`: the flags.
+  - `src/ui/macos/results_window.m`: `EeResCompareWindow` (`EeResCmpTable` colors whole rows), `-compareWith:`, `+fillCompareMenu:`, the snapshot. `app_main.m` / `app_mac.h`: `EE_MENU_RESCMP` (menu tags are now bits), File > Export Compare..., View > Show Differences Only, the Compare menu for results windows, the flags.
+  - `.github/workflows/election-explorer.yml`: ten compare lines in the results step on both runners.
+- **Checked:** Linux and Mac, Debug and Release, no warnings; `--selftest-results` and the exported compare the same on both; Travis G24, Travis G20 and Dallas G24 each identical to their All detail loaded back; Linux `ctest` and the CI step pass.
+- **Details:** [cross-platform-design.md, "The Election Results window"](docs/cross-platform-design.md#the-election-results-window-2026-11-27).
+
 ### 2026-11-28 — macOS and Linux: the Election Results Export (step 4)
 - **What:** File > Export Election Results... in the macOS and Linux results window, as on Windows: the Displayed view (the rows and columns shown) or All detail (every precinct, vote type and turnout figure, reloadable; limited by the filter), the last choice kept for the run; right-click Export Selected... (the selected rows as shown). UTF-8 CSV or TSV with a BOM and Windows' names; the files load back as on Windows.
 - **Where:**

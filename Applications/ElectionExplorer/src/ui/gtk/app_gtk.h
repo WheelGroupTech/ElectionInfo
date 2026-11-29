@@ -140,6 +140,9 @@ typedef struct EeGtkResultsSnapshot
     const char *export_detail; /* --export-detail <file>: Export Election Results..., All detail */
     gboolean export_window;    /* --export-window: the PNG is of the Export Election Results
                                 * window */
+    const char *compare_with;  /* --compare results <file>: Compare with that file's window; the
+                                * PNG is of the Compare window (--export: Export Compare...) */
+    gboolean compare_diff;     /* --compare-diff: then View > Show Differences Only */
 } EeGtkResultsSnapshot;
 
 /* File > Open Election Results... (results_window.c): the file dialog over @p parent, then

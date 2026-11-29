@@ -2,8 +2,9 @@
  * @file ee_ui_results.c
  * @brief The Election Results window's data for macOS and Linux (see ee_ui_results.h): rows,
  *        columns, cells, sorting, status line, Copy, the Load Summary, the filter and the Turnout
- *        Report, as Windows' main.c builds them (Res_BuildRows, Res_BuildColumns, Res_CellText,
- *        Res_Sort, Res_ApplyFilter, ResTurnout_*, ...).
+ *        Report, the exports and Compare, as Windows' main.c builds them (Res_BuildRows,
+ *        Res_BuildColumns, Res_CellText, Res_Sort, Res_ApplyFilter, ResTurnout_*,
+ *        App_ExportResults, App_RunResultsCompare, ResCmp_*, ...).
  */
 #include "ee_ui_results.h"
 #include "ee_results.h"
@@ -2572,14 +2573,13 @@ static int write_export(const char *path_utf8,
     return ok;
 }
 
-typedef const char *(*ExportTitleFn)(const EeUiResults *r, int col);
-typedef const char *(
-    *ExportCellFn)(const EeUiResults *r, uint32_t row, int col, char *buf, size_t cap);
+typedef const char *(*ExportTitleFn)(const void *ctx, int col);
+typedef const char *(*ExportCellFn)(const void *ctx, uint32_t row, int col, char *buf, size_t cap);
 
 /* a table's headings and the rows given (shown positions; NULL: all @p nrows) to a file, as
  * Windows' App_ExportReportModel writes it: fields quoted when needed, "\r\n" lines. Returns
  * the rows written, or -1 with a message. */
-static long export_table(const EeUiResults *r,
+static long export_table(const void *ctx,
                          const char *path_utf8,
                          int ncols,
                          ExportTitleFn title,
@@ -2603,7 +2603,7 @@ static long export_table(const EeUiResults *r,
         {
             cb_cat(&b, &delim, 1);
         }
-        export_field(&b, title(r, c), delim);
+        export_field(&b, title(ctx, c), delim);
     }
     cb_cat(&b, "\r\n", 2);
     for (i = 0; i < count; i++)
@@ -2619,7 +2619,7 @@ static long export_table(const EeUiResults *r,
             {
                 cb_cat(&b, &delim, 1);
             }
-            export_field(&b, cell_fn(r, row, c, cell, sizeof(cell)), delim);
+            export_field(&b, cell_fn(ctx, row, c, cell, sizeof(cell)), delim);
         }
         cb_cat(&b, "\r\n", 2);
         wrote++;
@@ -2639,6 +2639,27 @@ static long export_table(const EeUiResults *r,
     return (long)wrote;
 }
 
+/* (export_table's callbacks for the two tables) */
+static const char *turnout_title_of(const void *ctx, int col)
+{
+    return EeUiResults_TurnoutColumnTitle((const EeUiResults *)ctx, col);
+}
+
+static const char *turnout_cell_of(const void *ctx, uint32_t row, int col, char *buf, size_t cap)
+{
+    return EeUiResults_TurnoutCell((const EeUiResults *)ctx, row, col, buf, cap);
+}
+
+static const char *view_title_of(const void *ctx, int col)
+{
+    return EeUiResults_ColumnTitle((const EeUiResults *)ctx, col);
+}
+
+static const char *view_cell_of(const void *ctx, uint32_t row, int col, char *buf, size_t cap)
+{
+    return EeUiResults_Cell((const EeUiResults *)ctx, row, col, buf, cap);
+}
+
 /* Windows' App_ExportResTurnout, through App_ExportReportModel and App_WriteExportUtf8 */
 long EeUiResults_TurnoutExport(const EeUiResults *r,
                                const char *path_utf8,
@@ -2656,8 +2677,8 @@ long EeUiResults_TurnoutExport(const EeUiResults *r,
     return export_table(r,
                         path_utf8,
                         r->tncols,
-                        EeUiResults_TurnoutColumnTitle,
-                        EeUiResults_TurnoutCell,
+                        turnout_title_of,
+                        turnout_cell_of,
                         r->ntrows,
                         rows,
                         n,
@@ -2746,8 +2767,8 @@ long EeUiResults_Export(const EeUiResults *r,
         return export_table(r,
                             path_utf8,
                             r->ncols,
-                            EeUiResults_ColumnTitle,
-                            EeUiResults_Cell,
+                            view_title_of,
+                            view_cell_of,
                             r->nrows,
                             rows,
                             n,
@@ -2802,6 +2823,438 @@ long EeUiResults_Export(const EeUiResults *r,
     }
     free(buf);
     return lines > 0 ? lines - 1 : 0; /* (the records, without the heading) */
+}
+
+/* -------------------------------------------------------------------------- */
+/* Compare (Windows' App_RunResultsCompare and its ResCompareWindow)           */
+/* -------------------------------------------------------------------------- */
+
+/* Kinds of compare column (Windows' CC_*). */
+enum
+{
+    CC_CONTEST = 0,
+    CC_CHOICE,
+    CC_PRECINCT,
+    CC_VOTETYPE,
+    CC_A,
+    CC_B,
+    CC_DIFF,
+    CC_STATUS
+};
+
+struct EeUiResultsCompare
+{
+    EeResultsDiff *d;
+    uint32_t nd;
+    uint32_t *rows; /* shown diff indexes */
+    uint32_t nrows;
+    int diff_only;
+    char *label_a; /* "<title> (results)" */
+    char *label_b;
+    char *title;   /* "Compare: <A> ↔ <B>" */
+    char *base;    /* this window's first file, for the export's name */
+    char note[256];
+    char status[700];
+};
+
+/* @p s cut to at most @p max characters (UTF-8), as Windows' "%.200s" of a wide title */
+static void utf8_prefix(const char *s, size_t max, char *out, size_t cap)
+{
+    size_t i = 0, chars = 0;
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    while (s[i] != '\0' && i + 1 < cap)
+    {
+        if (((unsigned char)s[i] & 0xC0) != 0x80 && chars++ == max)
+        {
+            break;
+        }
+        i++;
+    }
+    while (i > 0 && ((unsigned char)s[i] & 0xC0) == 0x80 && s[i] != '\0')
+    {
+        i--; /* (not inside a character) */
+    }
+    memcpy(out, s, i);
+    out[i] = '\0';
+}
+
+void EeUiResults_CompareMenuLabel(const EeUiResults *other, char *out, size_t cap)
+{
+    char title[1024];
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    if (other == NULL)
+    {
+        /* (Windows' adds "a CVR window or an audit log window", which come later here) */
+        StringCchCopyA(out, cap, "(open another results window to compare)");
+        return;
+    }
+    utf8_prefix(EeUiResults_WindowTitle(other), 200, title, sizeof(title));
+    StringCchPrintfA(out, cap, "Compare with %s", title);
+}
+
+/* the window's title without " — Election Results", then " (results)" (ResCmp_WindowLabel) */
+static char *compare_label(const EeUiResults *r)
+{
+    const char *t = EeUiResults_WindowTitle(r);
+    const char *dash = strstr(t, " \xE2\x80\x94 ");
+    size_t n = dash != NULL ? (size_t)(dash - t) : strlen(t);
+    char *s = (char *)malloc(n + 16);
+    if (s != NULL)
+    {
+        memcpy(s, t, n);
+        StringCchCopyA(s + n, 16, " (results)");
+    }
+    return s;
+}
+
+static void compare_rebuild(EeUiResultsCompare *c)
+{
+    uint32_t i, n = 0, pre_diff = 0;
+    uint32_t cnt[5] = {0, 0, 0, 0, 0};
+    for (i = 0; i < c->nd; i++)
+    {
+        const EeResultsDiff *d = &c->d[i];
+        if (d->status < 5)
+        {
+            cnt[d->status]++;
+        }
+        if (d->precinct != NULL && d->status != EE_DIFF_MATCH)
+        {
+            pre_diff++;
+        }
+        if (!c->diff_only || d->status != EE_DIFF_MATCH)
+        {
+            c->rows[n++] = i;
+        }
+    }
+    c->nrows = n;
+    /* Windows' status line */
+    if (cnt[EE_DIFF_DIFFERS] + cnt[EE_DIFF_ONLY_A] + cnt[EE_DIFF_ONLY_B] == 0)
+    {
+        StringCchPrintfA(c->status,
+                         sizeof(c->status),
+                         "Identical: %u figures match",
+                         cnt[EE_DIFF_MATCH]);
+    }
+    else
+    {
+        StringCchPrintfA(c->status,
+                         sizeof(c->status),
+                         "%u match  \xE2\x80\xA2  %u differ  \xE2\x80\xA2  %u only in this window  "
+                         "\xE2\x80\xA2  %u only in the other",
+                         cnt[EE_DIFF_MATCH],
+                         cnt[EE_DIFF_DIFFERS],
+                         cnt[EE_DIFF_ONLY_A],
+                         cnt[EE_DIFF_ONLY_B]);
+    }
+    if (cnt[EE_DIFF_NOT_REPORTED] > 0)
+    {
+        char part[96];
+        StringCchPrintfA(part,
+                         sizeof(part),
+                         "  \xE2\x80\xA2  %u not reported by one side",
+                         cnt[EE_DIFF_NOT_REPORTED]);
+        StringCchCatA(c->status, sizeof(c->status), part);
+    }
+    if (pre_diff > 0)
+    {
+        char part[96];
+        StringCchPrintfA(part,
+                         sizeof(part),
+                         "  \xE2\x80\xA2  %u precinct / vote type rows differ",
+                         pre_diff);
+        StringCchCatA(c->status, sizeof(c->status), part);
+    }
+    if (c->note[0] != '\0')
+    {
+        StringCchCatA(c->status, sizeof(c->status), "  \xE2\x80\xA2  ");
+        StringCchCatA(c->status, sizeof(c->status), c->note);
+    }
+}
+
+EeUiResultsCompare *EeUiResults_Compare(const EeUiResults *a,
+                                        const EeUiResults *b,
+                                        char *err,
+                                        size_t errcap)
+{
+    EeUiResultsCompare *c;
+    char *title;
+    size_t cap;
+    set_msg(err, errcap, "");
+    if (a == NULL || b == NULL)
+    {
+        return NULL;
+    }
+    c = (EeUiResultsCompare *)calloc(1, sizeof(EeUiResultsCompare));
+    if (c == NULL ||
+        !EeResults_Compare(&a->res, a->pmask, a->vmask, &b->res, b->pmask, b->vmask, &c->d, &c->nd))
+    {
+        free(c);
+        set_msg(err, errcap, "Out of memory while comparing.");
+        return NULL;
+    }
+    c->rows = (uint32_t *)malloc(((size_t)c->nd + 1) * sizeof(uint32_t));
+    c->label_a = compare_label(a);
+    c->label_b = compare_label(b);
+    c->base = (char *)malloc(strlen(a->base != NULL ? a->base : "Compare") + 1);
+    if (c->base != NULL)
+    {
+        StringCchCopyA(c->base,
+                       strlen(a->base != NULL ? a->base : "Compare") + 1,
+                       a->base != NULL ? a->base : "Compare");
+    }
+    if (c->rows == NULL || c->label_a == NULL || c->label_b == NULL || c->base == NULL)
+    {
+        EeUiResultsCompare_Free(c);
+        set_msg(err, errcap, "Out of memory while comparing.");
+        return NULL;
+    }
+    cap = strlen(c->label_a) + strlen(c->label_b) + 32;
+    title = (char *)malloc(cap);
+    if (title == NULL)
+    {
+        EeUiResultsCompare_Free(c);
+        set_msg(err, errcap, "Out of memory while comparing.");
+        return NULL;
+    }
+    StringCchPrintfA(title, cap, "Compare: %s \xE2\x86\x94 %s", c->label_a, c->label_b);
+    c->title = title;
+    if (a->filt_active || b->filt_active)
+    {
+        StringCchCopyA(c->note, sizeof(c->note), "results filter applied");
+    }
+    compare_rebuild(c);
+    return c;
+}
+
+void EeUiResultsCompare_Free(EeUiResultsCompare *c)
+{
+    if (c == NULL)
+    {
+        return;
+    }
+    EeResults_FreeDiff(c->d, c->nd);
+    free(c->rows);
+    free(c->label_a);
+    free(c->label_b);
+    free(c->title);
+    free(c->base);
+    free(c);
+}
+
+const char *EeUiResultsCompare_Title(const EeUiResultsCompare *c)
+{
+    return c != NULL && c->title != NULL ? c->title : "Compare";
+}
+
+const char *EeUiResultsCompare_ColumnTitle(const EeUiResultsCompare *c, int col)
+{
+    static const char *const k_titles[EE_UI_RESCMP_COLUMNS] =
+        {"Contest", "Choice", "Precinct", "Vote Type", "", "", "Difference", "Status"};
+    if (col == CC_A || col == CC_B)
+    {
+        return c == NULL ? "" : col == CC_A ? c->label_a : c->label_b;
+    }
+    return col >= 0 && col < EE_UI_RESCMP_COLUMNS ? k_titles[col] : "";
+}
+
+int EeUiResultsCompare_ColumnWidth(int col)
+{
+    static const int k_widths[EE_UI_RESCMP_COLUMNS] = {260, 200, 80, 90, 130, 130, 80, 160};
+    return col >= 0 && col < EE_UI_RESCMP_COLUMNS ? k_widths[col] : 80;
+}
+
+int EeUiResultsCompare_ColumnNumeric(int col)
+{
+    return col == CC_A || col == CC_B || col == CC_DIFF;
+}
+
+uint32_t EeUiResultsCompare_Rows(const EeUiResultsCompare *c)
+{
+    return c != NULL ? c->nrows : 0;
+}
+
+static const char *compare_status_text(uint8_t st)
+{
+    switch (st)
+    {
+        case EE_DIFF_MATCH:
+            return "Match";
+        case EE_DIFF_DIFFERS:
+            return "Differs";
+        case EE_DIFF_ONLY_A:
+            return "Only in this window";
+        case EE_DIFF_ONLY_B:
+            return "Only in the other window";
+        default:
+            return "Not reported by one side";
+    }
+}
+
+/* Windows' ResCmp_CellText */
+const char *EeUiResultsCompare_Cell(const EeUiResultsCompare *c,
+                                    uint32_t row,
+                                    int col,
+                                    char *buf,
+                                    size_t cap)
+{
+    const EeResultsDiff *d;
+    if (buf == NULL || cap == 0)
+    {
+        return "";
+    }
+    buf[0] = '\0';
+    if (c == NULL || row >= c->nrows)
+    {
+        return buf;
+    }
+    d = &c->d[c->rows[row]];
+    switch (col)
+    {
+        case CC_CONTEST:
+            return utf8_into(d->contest != NULL ? d->contest : L"(election)", buf, cap);
+        case CC_CHOICE:
+            return utf8_into(d->choice, buf, cap);
+        case CC_PRECINCT:
+            return utf8_into(d->precinct, buf, cap);
+        case CC_VOTETYPE:
+            return utf8_into(d->vote_type, buf, cap);
+        case CC_A:
+            if (d->a != EE_RES_UNKNOWN)
+            {
+                StringCchPrintfA(buf, cap, "%lld", (long long)d->a);
+            }
+            break;
+        case CC_B:
+            if (d->b != EE_RES_UNKNOWN)
+            {
+                StringCchPrintfA(buf, cap, "%lld", (long long)d->b);
+            }
+            break;
+        case CC_DIFF:
+            if (d->a != EE_RES_UNKNOWN && d->b != EE_RES_UNKNOWN && d->a != d->b)
+            {
+                StringCchPrintfA(buf, cap, "%+lld", (long long)(d->b - d->a));
+            }
+            break;
+        case CC_STATUS:
+            StringCchCopyA(buf, cap, compare_status_text(d->status));
+            break;
+        default:
+            break;
+    }
+    return buf;
+}
+
+int EeUiResultsCompare_RowStatus(const EeUiResultsCompare *c, uint32_t row)
+{
+    return c != NULL && row < c->nrows ? (int)c->d[c->rows[row]].status : EE_UI_RESCMP_MATCH;
+}
+
+void EeUiResultsCompare_SetDiffOnly(EeUiResultsCompare *c, int diff_only)
+{
+    if (c != NULL)
+    {
+        c->diff_only = diff_only != 0;
+        compare_rebuild(c);
+    }
+}
+
+int EeUiResultsCompare_DiffOnly(const EeUiResultsCompare *c)
+{
+    return c != NULL && c->diff_only;
+}
+
+const char *EeUiResultsCompare_StatusText(const EeUiResultsCompare *c)
+{
+    return c != NULL ? c->status : "";
+}
+
+char *EeUiResultsCompare_CopyText(const EeUiResultsCompare *c, const uint32_t *rows, uint32_t n)
+{
+    CBuf b = {NULL, 0, 0, 0};
+    char cell[4096];
+    uint32_t i;
+    int col;
+    if (c == NULL || rows == NULL)
+    {
+        return NULL;
+    }
+    for (i = 0; i < n; i++)
+    {
+        if (rows[i] >= c->nrows)
+        {
+            continue;
+        }
+        for (col = 0; col < EE_UI_RESCMP_COLUMNS; col++)
+        {
+            const char *t = EeUiResultsCompare_Cell(c, rows[i], col, cell, sizeof(cell));
+            cb_cat(&b, t, strlen(t));
+            cb_cat(&b,
+                   col + 1 < EE_UI_RESCMP_COLUMNS ? "\t" : "\r\n",
+                   col + 1 < EE_UI_RESCMP_COLUMNS ? 1 : 2);
+        }
+    }
+    if (b.failed || b.len == 0)
+    {
+        free(b.p);
+        return NULL;
+    }
+    return b.p;
+}
+
+void EeUiResultsCompare_ExportName(const EeUiResultsCompare *c, char *out, size_t cap)
+{
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    StringCchPrintfA(out,
+                     cap,
+                     "%s-%s.csv",
+                     c != NULL && c->base != NULL ? c->base : "Compare",
+                     c != NULL && c->diff_only ? "Compare_Differences" : "Compare");
+}
+
+static const char *compare_title_of(const void *ctx, int col)
+{
+    return EeUiResultsCompare_ColumnTitle((const EeUiResultsCompare *)ctx, col);
+}
+
+static const char *compare_cell_of(const void *ctx, uint32_t row, int col, char *buf, size_t cap)
+{
+    return EeUiResultsCompare_Cell((const EeUiResultsCompare *)ctx, row, col, buf, cap);
+}
+
+/* Windows' App_ExportResCompare, through App_ExportReportModel */
+long EeUiResultsCompare_Export(const EeUiResultsCompare *c,
+                               const char *path_utf8,
+                               char delim,
+                               char *err,
+                               size_t errcap)
+{
+    set_msg(err, errcap, "");
+    if (c == NULL || path_utf8 == NULL)
+    {
+        return -1;
+    }
+    return export_table(c,
+                        path_utf8,
+                        EE_UI_RESCMP_COLUMNS,
+                        compare_title_of,
+                        compare_cell_of,
+                        c->nrows,
+                        NULL,
+                        0,
+                        delim,
+                        err,
+                        errcap);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -3283,6 +3736,129 @@ static void st_export(EeUiResults *r)
     printf("export to a missing folder: %ld %s\n", wrote, err);
 }
 
+/* the compare's shown rows (up to @p max): its status, then each cell */
+static void st_compare_rows(const EeUiResultsCompare *c, uint32_t max)
+{
+    char cell[1024];
+    uint32_t i;
+    int col;
+    for (i = 0; i < EeUiResultsCompare_Rows(c) && i < max; i++)
+    {
+        printf("  [%d]", EeUiResultsCompare_RowStatus(c, i));
+        for (col = 0; col < EE_UI_RESCMP_COLUMNS; col++)
+        {
+            printf(" %s |", EeUiResultsCompare_Cell(c, i, col, cell, sizeof(cell)));
+        }
+        printf("\n");
+    }
+}
+
+/* Compare with... of @p a and @p b: the title, status line and rows, then Show Differences
+ * Only's; the compare is returned (showing the differences only) */
+static EeUiResultsCompare *st_compare_one(const char *what,
+                                          const EeUiResults *a,
+                                          const EeUiResults *b,
+                                          uint32_t max)
+{
+    char err[256];
+    double t0 = st_now();
+    EeUiResultsCompare *c = EeUiResults_Compare(a, b, err, sizeof(err));
+    fprintf(stderr, "time: %s %.3f s\n", what, st_now() - t0);
+    if (c == NULL)
+    {
+        printf("%s: failed: %s\n", what, err);
+        return NULL;
+    }
+    printf("%s: \"%s\"\n", what, EeUiResultsCompare_Title(c));
+    printf("%s status: %s\n", what, EeUiResultsCompare_StatusText(c));
+    printf("%s rows: %u\n", what, EeUiResultsCompare_Rows(c));
+    st_compare_rows(c, max);
+    EeUiResultsCompare_SetDiffOnly(c, 1);
+    printf("%s differences only: %d, %u rows\n",
+           what,
+           EeUiResultsCompare_DiffOnly(c),
+           EeUiResultsCompare_Rows(c));
+    st_compare_rows(c, max);
+    return c;
+}
+
+/* Compare > Compare with...: the results' All detail loaded back (the same), this window
+ * filtered (Copy, the export), and the last file alone */
+static void st_compare(EeUiResults *r, const char *const *paths, uint32_t n)
+{
+    char path[256], name[300], err[256] = "", label[600];
+    uint32_t sel[2] = {0, 1};
+    EeUiResults *back;
+    EeUiResultsCompare *c;
+    EeUiRule rule;
+    int col;
+    EeUiResults_CompareMenuLabel(r, label, sizeof(label));
+    printf("compare menu: %s\n", label);
+    EeUiResults_CompareMenuLabel(NULL, label, sizeof(label));
+    printf("compare menu, no other window: %s\n", label);
+    StringCchPrintfA(path,
+                     sizeof(path),
+                     "/tmp/ee_results_selftest_%ld_compare.csv",
+                     (long)getpid());
+    EeUiResults_Export(r, path, EE_UI_RESULTS_EXPORT_DETAIL, NULL, 0, ',', err, sizeof(err));
+    back = st_reload(path);
+    if (back != NULL)
+    {
+        c = st_compare_one("compare with its detail", r, back, 4);
+        if (c != NULL)
+        {
+            printf("compare columns:");
+            for (col = 0; col < EE_UI_RESCMP_COLUMNS; col++)
+            {
+                printf(" %s (%d%s) |",
+                       EeUiResultsCompare_ColumnTitle(c, col),
+                       EeUiResultsCompare_ColumnWidth(col),
+                       EeUiResultsCompare_ColumnNumeric(col) ? ", right" : "");
+            }
+            printf("\n");
+            EeUiResultsCompare_Free(c);
+        }
+        /* this window filtered to precinct 102: its side counts that precinct only */
+        st_rule(&rule, EE_UI_RF_PRECINCT, EE_UI_REL_IS, "102", 0);
+        EeUiResults_SetRules(r, &rule, 1);
+        c = st_compare_one("compare filtered", r, back, 12);
+        EeUiResults_SetRules(r, NULL, 0);
+        if (c != NULL)
+        {
+            char *copy = EeUiResultsCompare_CopyText(c, sel, 2);
+            printf("compare copy:\n%s", copy != NULL ? copy : "(none)\n");
+            free(copy);
+            EeUiResultsCompare_ExportName(c, name, sizeof(name));
+            printf("compare export: %s, %ld rows\n",
+                   name,
+                   EeUiResultsCompare_Export(c, path, '\t', err, sizeof(err)));
+            st_head("compare export", path, 3);
+            EeUiResultsCompare_SetDiffOnly(c, 0);
+            EeUiResultsCompare_ExportName(c, name, sizeof(name));
+            printf("compare export all: %s, %ld rows\n",
+                   name,
+                   EeUiResultsCompare_Export(c, path, ',', err, sizeof(err)));
+            printf(
+                "compare export to a missing folder: %ld %s\n",
+                EeUiResultsCompare_Export(c, "/nonexistent-ee-folder/x.csv", ',', err, sizeof(err)),
+                err);
+            EeUiResultsCompare_Free(c);
+        }
+        EeUiResults_Free(back);
+    }
+    remove(path);
+    if (n > 1)
+    {
+        /* the last file alone (the summary of the same election: totals only) */
+        back = st_reload(paths[n - 1]);
+        if (back != NULL)
+        {
+            EeUiResultsCompare_Free(st_compare_one("compare with the last file", r, back, 24));
+            EeUiResults_Free(back);
+        }
+    }
+}
+
 static double st_now(void)
 {
     struct timespec ts;
@@ -3395,6 +3971,7 @@ int EeUiResults_SelfTest(const char *const *paths_utf8, uint32_t n)
         st_filter(r);
         st_turnout(r);
         st_export(r);
+        st_compare(r, paths_utf8, n);
         printf("load summary:\n%s\n", EeUiResults_LoadSummary(r));
         EeUiResults_Free(r);
     }

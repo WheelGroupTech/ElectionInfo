@@ -56,12 +56,13 @@ NSPopUpButton *export_type_popup(NSView *extra, id target);
 void export_type_changed(NSPopUpButton *type);
 
 /* the kinds of window, for the menu bar they share: an item's or a menu's tag says which kinds
- * show it (0: every kind) */
+ * show it (0: every kind; or the kinds' bits) */
 enum
 {
     EE_MENU_ALL = 0,
     EE_MENU_VOTERS = 1,  /* voter list and roster windows */
     EE_MENU_RESULTS = 2, /* Election Results windows */
+    EE_MENU_RESCMP = 4,  /* a results Compare window (Windows' File, Edit and View) */
 };
 
 /* --snapshot of an Election Results window */
@@ -86,11 +87,20 @@ enum
                                          * All...) */
 @property(copy) NSString *exportDetail; /* --export-detail <file>: Export Election Results...,
                                          * All detail */
+@property(copy) NSString *compareWith;  /* --compare results <file>: Compare with that file's
+                                         * window; the PNG is of the Compare window (--export:
+                                         * Export Compare...) */
+@property(assign) BOOL compareDiff;     /* --compare-diff: then View > Show Differences Only */
 @end
 
 /* a results window's Turnout Report (results_window.m): the menu bar shows the results menus
  * while it is in front */
 @interface EeTurnoutWindow : NSObject
+@end
+
+/* a results Compare window (results_window.m): the menu bar shows its File, Edit and View while
+ * it is in front */
+@interface EeResCompareWindow : NSObject
 @end
 
 /* Windows' Election Results window (results_window.m) */
@@ -103,4 +113,8 @@ enum
 
 /* open these files as election results, as the panel would; @p snap (or nil) for --snapshot */
 + (void)openPaths:(NSArray<NSString *> *)paths over:(NSWindow *)parent snapshot:(EeResultsSnapshot *)snap;
+
+/* the Compare menu while a results window (or its Turnout Report) is in front: Compare with each
+ * other results window */
++ (void)fillCompareMenu:(NSMenu *)menu;
 @end

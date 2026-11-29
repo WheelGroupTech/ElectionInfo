@@ -11,9 +11,11 @@
  *        Turnout Report...
  *        (a window of a row per precinct counted: sorted by a heading click, with Copy,
  *        Include / Exclude Precinct and Export Selected... / All...) and Display Load Summary...
- *        (open by itself when the files disagree), Edit > Options... (zoom, a column per vote
- *        type, the party shown first in a primary) and Windows' status line. The rows come
- *        from the engine through ee_ui_results.h (plain C).
+ *        (open by itself when the files disagree), Compare > Compare with <another results
+ *        window> (a window of every figure compared, colored as on Windows, with Show
+ *        Differences Only, Copy and Export Compare...), Edit > Options... (zoom, a column per
+ *        vote type, the party shown first in a primary) and Windows' status line. The rows
+ *        come from the engine through ee_ui_results.h (plain C).
  */
 
 #include "app_gtk.h"
@@ -26,6 +28,7 @@
 typedef struct ResultsWindow ResultsWindow;
 typedef struct ResOptions ResOptions;
 typedef struct TurnoutWindow TurnoutWindow;
+typedef struct ResCmpWindow ResCmpWindow;
 
 struct ResultsWindow
 {
@@ -41,6 +44,9 @@ struct ResultsWindow
     TurnoutWindow *turnout;    /* the Turnout Report while it is open */
     GtkWindow *export_win;     /* --export-window: the Export Election Results window */
     GtkWidget *menu;           /* the right-click menu while it is open */
+    GMenu *compare_menu;       /* the menu's Compare section: the other results windows */
+    guint serial;              /* the Compare menu's name for the window */
+    GtkWindow *snap_compare;   /* --compare results: its Compare window (weak) */
     int zoom;                  /* the list's text size (Options) */
     gboolean rebuilding;       /* columns being replaced, or the arrow set: ignore the sorter */
     gboolean closed;           /* the window is gone (the struct stays while refs remain) */
@@ -58,6 +64,7 @@ static void results_unref(ResultsWindow *rw)
     {
         EeUiResults_Free(rw->res);
         g_clear_object(&rw->rows);
+        g_clear_object(&rw->compare_menu);
         g_free(rw->snap_png);
         g_free(rw);
     }
@@ -1514,6 +1521,498 @@ static void action_turnout(GSimpleAction *action, GVariant *param, gpointer user
 }
 
 /* -------------------------------------------------------------------------- */
+/* Compare (Windows' Compare > Compare with... and its Compare window)        */
+/* -------------------------------------------------------------------------- */
+
+/* a Compare window (Windows' ResCompareWindow): its own window, kept when either results
+ * window closes, as many as are made */
+struct ResCmpWindow
+{
+    GtkWindow *win;
+    EeUiResultsCompare *c;
+    EeRows *rows;
+    GtkColumnView *view;
+    GtkLabel *status;
+    GtkWidget *menu; /* the right-click menu while it is open */
+    gboolean closed;
+    int refs;
+};
+
+static void rescmp_unref(ResCmpWindow *cw)
+{
+    if (--cw->refs == 0)
+    {
+        EeUiResultsCompare_Free(cw->c);
+        g_clear_object(&cw->rows);
+        g_free(cw);
+    }
+}
+
+/* the rows' colors, Windows' (red differs, yellow only one side has it, grey one side does
+ * not report it), in the cells of rows not selected */
+static void add_compare_css(GdkDisplay *display)
+{
+    static GtkCssProvider *css;
+    if (css != NULL)
+    {
+        return;
+    }
+    css = gtk_css_provider_new();
+    gtk_css_provider_load_from_string(
+        css,
+        "columnview.rescmp-list row:not(:selected) cell.rescmp-differs "
+        "{ background-color: rgb(255,222,222); color: black; }\n"
+        "columnview.rescmp-list row:not(:selected) cell.rescmp-only "
+        "{ background-color: rgb(255,243,196); color: black; }\n"
+        "columnview.rescmp-list row:not(:selected) cell.rescmp-unreported "
+        "{ background-color: rgb(236,236,236); color: black; }\n");
+    gtk_style_context_add_provider_for_display(display,
+                                               GTK_STYLE_PROVIDER(css),
+                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+}
+
+/* the rows and status line again (Show Differences Only), as Windows' ResCmp_Rebuild */
+static void rescmp_rebuild(ResCmpWindow *cw)
+{
+    GtkSelectionModel *sel;
+    g_clear_object(&cw->rows);
+    cw->rows = ee_rows_new(EeUiResultsCompare_Rows(cw->c));
+    sel = GTK_SELECTION_MODEL(gtk_multi_selection_new(G_LIST_MODEL(g_object_ref(cw->rows))));
+    gtk_column_view_set_model(cw->view, sel);
+    g_object_unref(sel);
+    gtk_label_set_text(cw->status, EeUiResultsCompare_StatusText(cw->c));
+}
+
+/* Copy (Ctrl+C, Edit, or the right-click menu): the selected rows, every column */
+static void rescmp_copy(ResCmpWindow *cw)
+{
+    guint n = 0;
+    uint32_t *rows = view_selection(cw->view, cw->rows->count, &n);
+    char *text = n > 0 ? EeUiResultsCompare_CopyText(cw->c, rows, n) : NULL;
+    if (text != NULL)
+    {
+        gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(cw->win)), text);
+        free(text);
+    }
+    g_free(rows);
+}
+
+static void rescmp_export_to(ResCmpWindow *cw, const char *path)
+{
+    char err[256];
+    long wrote = EeUiResultsCompare_Export(cw->c, path, export_delim(path), err, sizeof(err));
+    if (wrote < 0)
+    {
+        fprintf(stderr, "compare export: %s\n", err);
+        alert(cw->win, err);
+        return;
+    }
+    fprintf(stderr, "exported %ld compare rows\n", wrote);
+}
+
+static void on_rescmp_export_chosen(GObject *source, GAsyncResult *result, gpointer user)
+{
+    ResCmpWindow *cw = (ResCmpWindow *)user;
+    GFile *file = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(source), result, NULL);
+    if (file != NULL)
+    {
+        char *path = g_file_get_path(file);
+        if (path != NULL && !cw->closed)
+        {
+            char *named = export_named(path);
+            rescmp_export_to(cw, named);
+            g_free(named);
+        }
+        g_free(path);
+        g_object_unref(file);
+    }
+    rescmp_unref(cw);
+}
+
+/* File > Export Compare...: the rows shown (all, or the differences only), CSV or TSV */
+static void rescmp_export(ResCmpWindow *cw)
+{
+    GtkFileDialog *d = gtk_file_dialog_new();
+    GListModel *filters = export_filters();
+    char name[512];
+    cw->refs++; /* (on_rescmp_export_chosen) */
+    EeUiResultsCompare_ExportName(cw->c, name, sizeof(name));
+    gtk_file_dialog_set_title(d, "Export");
+    gtk_file_dialog_set_filters(d, filters);
+    gtk_file_dialog_set_initial_name(d, name);
+    gtk_file_dialog_save(d, cw->win, NULL, on_rescmp_export_chosen, cw);
+    g_object_unref(filters);
+    g_object_unref(d);
+}
+
+static void rescmp_set_diff_only(ResCmpWindow *cw, gboolean on)
+{
+    GAction *a = g_action_map_lookup_action(
+        G_ACTION_MAP(g_object_get_data(G_OBJECT(cw->win), "rescmp-actions")),
+        "diff-only");
+    EeUiResultsCompare_SetDiffOnly(cw->c, on ? 1 : 0);
+    g_simple_action_set_state(G_SIMPLE_ACTION(a), g_variant_new_boolean(on));
+    rescmp_rebuild(cw);
+}
+
+static void rescmp_action(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    ResCmpWindow *cw = (ResCmpWindow *)user;
+    const char *name = g_action_get_name(G_ACTION(action));
+    (void)param;
+    if (cw->closed)
+    {
+        return;
+    }
+    if (strcmp(name, "copy") == 0)
+    {
+        rescmp_copy(cw);
+    }
+    else if (strcmp(name, "export") == 0)
+    {
+        rescmp_export(cw);
+    }
+    else if (strcmp(name, "close") == 0)
+    {
+        gtk_window_destroy(cw->win);
+    }
+}
+
+/* View > Show Differences Only (a check mark, as on Windows) */
+static void rescmp_diff_only(GSimpleAction *action, GVariant *value, gpointer user)
+{
+    ResCmpWindow *cw = (ResCmpWindow *)user;
+    (void)action;
+    if (!cw->closed)
+    {
+        rescmp_set_diff_only(cw, g_variant_get_boolean(value));
+    }
+}
+
+static gboolean rescmp_drop_menu(gpointer user)
+{
+    ResCmpWindow *cw = (ResCmpWindow *)user;
+    if (!cw->closed && cw->menu != NULL && !gtk_widget_get_visible(cw->menu))
+    {
+        gtk_widget_unparent(cw->menu);
+        cw->menu = NULL;
+    }
+    rescmp_unref(cw);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_rescmp_menu_closed(GtkPopover *popover, gpointer user)
+{
+    ResCmpWindow *cw = (ResCmpWindow *)user;
+    (void)popover;
+    cw->refs++;
+    g_idle_add(rescmp_drop_menu, cw); /* (later: the menu's action runs after "closed") */
+}
+
+/* the right-click menu, as on Windows: Copy, Export Compare... */
+static void on_rescmp_right_click(GtkGestureClick *g,
+                                  int n_press,
+                                  double x,
+                                  double y,
+                                  gpointer user)
+{
+    ResCmpWindow *cw = (ResCmpWindow *)user;
+    GtkWidget *label = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(g));
+    GtkSelectionModel *model = gtk_column_view_get_model(cw->view);
+    guint row = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(label), "row"));
+    GMenu *menu;
+    graphene_point_t at;
+    (void)n_press;
+    if (cw->closed || row >= cw->rows->count)
+    {
+        return;
+    }
+    if (!gtk_selection_model_is_selected(model, row))
+    {
+        gtk_selection_model_select_item(model, row, TRUE); /* (as on Windows) */
+    }
+    menu = g_menu_new();
+    g_menu_append(menu, "Copy", "rescmp.copy");
+    g_menu_append(menu, "Export Compare\xE2\x80\xA6", "rescmp.export");
+    if (cw->menu != NULL)
+    {
+        gtk_widget_unparent(cw->menu);
+    }
+    cw->menu = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
+    gtk_widget_set_parent(cw->menu, GTK_WIDGET(cw->view));
+    gtk_popover_set_has_arrow(GTK_POPOVER(cw->menu), FALSE);
+    gtk_widget_set_halign(cw->menu, GTK_ALIGN_START);
+    g_signal_connect(cw->menu, "closed", G_CALLBACK(on_rescmp_menu_closed), cw);
+    g_object_unref(menu);
+    if (gtk_widget_compute_point(label,
+                                 GTK_WIDGET(cw->view),
+                                 &GRAPHENE_POINT_INIT((float)x, (float)y),
+                                 &at))
+    {
+        GdkRectangle r = {(int)at.x, (int)at.y, 1, 1};
+        gtk_popover_set_pointing_to(GTK_POPOVER(cw->menu), &r);
+    }
+    gtk_popover_popup(GTK_POPOVER(cw->menu));
+    gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
+}
+
+static void rescmp_cell_setup(GtkSignalListItemFactory *f, GtkListItem *item, gpointer user)
+{
+    ResCmpWindow *cw = (ResCmpWindow *)user;
+    GtkWidget *label = gtk_label_new(NULL);
+    GtkGesture *click = gtk_gesture_click_new();
+    int c = (int)GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(f), "column"));
+    gtk_label_set_xalign(GTK_LABEL(label), EeUiResultsCompare_ColumnNumeric(c) ? 1.0f : 0.0f);
+    gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+    gtk_label_set_single_line_mode(GTK_LABEL(label), TRUE);
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_SECONDARY);
+    g_signal_connect(click, "pressed", G_CALLBACK(on_rescmp_right_click), cw);
+    gtk_widget_add_controller(label, GTK_EVENT_CONTROLLER(click));
+    gtk_list_item_set_child(item, label);
+}
+
+static void rescmp_cell_bind(GtkSignalListItemFactory *f, GtkListItem *item, gpointer user)
+{
+    static const char *const k_classes[] = {"rescmp-differs", "rescmp-only", "rescmp-unreported"};
+    ResCmpWindow *cw = (ResCmpWindow *)user;
+    EeRow *row = EE_ROW(gtk_list_item_get_item(item));
+    GtkWidget *label = gtk_list_item_get_child(item), *cell = gtk_widget_get_parent(label);
+    int c = (int)GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(f), "column"));
+    int st = EeUiResultsCompare_RowStatus(cw->c, row->index);
+    char text[1024];
+    size_t k;
+    g_object_set_data(G_OBJECT(label), "row", GUINT_TO_POINTER(row->index));
+    gtk_label_set_text(GTK_LABEL(label),
+                       EeUiResultsCompare_Cell(cw->c, row->index, c, text, sizeof(text)));
+    if (cell != NULL)
+    {
+        /* (the cell, not the label: the whole row is colored) */
+        for (k = 0; k < G_N_ELEMENTS(k_classes); k++)
+        {
+            gtk_widget_remove_css_class(cell, k_classes[k]);
+        }
+        if (st == EE_UI_RESCMP_DIFFERS)
+        {
+            gtk_widget_add_css_class(cell, k_classes[0]);
+        }
+        else if (st == EE_UI_RESCMP_ONLY_A || st == EE_UI_RESCMP_ONLY_B)
+        {
+            gtk_widget_add_css_class(cell, k_classes[1]);
+        }
+        else if (st == EE_UI_RESCMP_NOT_REPORTED)
+        {
+            gtk_widget_add_css_class(cell, k_classes[2]);
+        }
+    }
+}
+
+static void on_rescmp_destroy(GtkWidget *widget, gpointer user)
+{
+    ResCmpWindow *cw = (ResCmpWindow *)user;
+    (void)widget;
+    cw->closed = TRUE;
+    if (cw->menu != NULL)
+    {
+        gtk_widget_unparent(cw->menu);
+        cw->menu = NULL;
+    }
+    rescmp_unref(cw);
+}
+
+/* the Compare window (Windows' App_CreateResCompareWindow), taking @p c over: File (Export
+ * Compare..., Close Compare), Edit (Copy), View (Show Differences Only), the colored rows and
+ * the status line; at @p zoom, as the results lists */
+static ResCmpWindow *show_rescmp(GtkApplication *app, EeUiResultsCompare *c, int zoom)
+{
+    static const GActionEntry actions[] = {
+        {"copy", rescmp_action, NULL, NULL, NULL, {0}},
+        {"export", rescmp_action, NULL, NULL, NULL, {0}},
+        {"close", rescmp_action, NULL, NULL, NULL, {0}},
+        {"diff-only", NULL, NULL, "false", rescmp_diff_only, {0}},
+    };
+    ResCmpWindow *cw = g_new0(ResCmpWindow, 1);
+    GSimpleActionGroup *group;
+    GtkEventController *keys;
+    GtkWidget *box, *scroll, *header = gtk_header_bar_new(), *menu_button = gtk_menu_button_new();
+    GMenu *menu = g_menu_new(), *file = g_menu_new(), *edit = g_menu_new(), *view = g_menu_new();
+    int col, total = 0;
+    cw->c = c;
+    cw->refs = 1;
+    cw->win = GTK_WINDOW(gtk_window_new());
+    gtk_window_set_application(cw->win, app); /* (it keeps the application, as on Windows) */
+    gtk_window_set_title(cw->win, EeUiResultsCompare_Title(c));
+    group = g_simple_action_group_new();
+    g_action_map_add_action_entries(G_ACTION_MAP(group), actions, G_N_ELEMENTS(actions), cw);
+    gtk_widget_insert_action_group(GTK_WIDGET(cw->win), "rescmp", G_ACTION_GROUP(group));
+    g_object_set_data_full(G_OBJECT(cw->win), "rescmp-actions", group, g_object_unref);
+    keys = gtk_shortcut_controller_new();
+    gtk_shortcut_controller_add_shortcut(
+        GTK_SHORTCUT_CONTROLLER(keys),
+        gtk_shortcut_new(gtk_keyval_trigger_new(GDK_KEY_c, GDK_CONTROL_MASK),
+                         gtk_named_action_new("rescmp.copy")));
+    gtk_shortcut_controller_set_scope(GTK_SHORTCUT_CONTROLLER(keys), GTK_SHORTCUT_SCOPE_GLOBAL);
+    gtk_widget_add_controller(GTK_WIDGET(cw->win), keys);
+
+    /* Windows' menus: File, Edit, View */
+    g_menu_append(file, "Export Compare\xE2\x80\xA6", "rescmp.export");
+    g_menu_append(file, "Close Compare", "rescmp.close");
+    g_menu_append(edit, "Copy", "rescmp.copy");
+    g_menu_append(view, "Show Differences Only", "rescmp.diff-only");
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(file));
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(edit));
+    g_menu_append_section(menu, "View", G_MENU_MODEL(view));
+    gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
+    gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
+    gtk_header_bar_pack_end(GTK_HEADER_BAR(header), menu_button);
+    gtk_window_set_titlebar(cw->win, header);
+    g_object_unref(menu);
+    g_object_unref(file);
+    g_object_unref(edit);
+    g_object_unref(view);
+
+    /* the list: Windows' columns and widths (wider when the heading needs it), no sorting */
+    cw->view = GTK_COLUMN_VIEW(gtk_column_view_new(NULL));
+    gtk_column_view_set_show_column_separators(cw->view, TRUE);
+    gtk_column_view_set_show_row_separators(cw->view, TRUE); /* (Windows' grid lines) */
+    gtk_column_view_set_reorderable(cw->view, FALSE);
+    gtk_widget_add_css_class(GTK_WIDGET(cw->view), "data-table");
+    gtk_widget_add_css_class(GTK_WIDGET(cw->view), "results-list"); /* (the zoom) */
+    gtk_widget_add_css_class(GTK_WIDGET(cw->view), "rescmp-list");  /* (the colors) */
+    add_table_css(gtk_widget_get_display(GTK_WIDGET(cw->win)));
+    add_compare_css(gtk_widget_get_display(GTK_WIDGET(cw->win)));
+    for (col = 0; col < EE_UI_RESCMP_COLUMNS; col++)
+    {
+        const char *title = EeUiResultsCompare_ColumnTitle(c, col);
+        GtkListItemFactory *f = gtk_signal_list_item_factory_new();
+        GtkColumnViewColumn *column;
+        int width = EeUiResultsCompare_ColumnWidth(col) * zoom / 100;
+        int need = text_width(GTK_WIDGET(cw->win), title) * 11 / 10 * zoom / 100 + 40;
+        if (col == EE_UI_RESCMP_COLUMNS - 1)
+        {
+            /* (the longest status, which Windows' 160 holds in its smaller font) */
+            int longest =
+                text_width(GTK_WIDGET(cw->win), "Only in the other window") * zoom / 100 + 24;
+            need = longest > need ? longest : need;
+        }
+        g_object_set_data(G_OBJECT(f), "column", GUINT_TO_POINTER((guint)col));
+        g_signal_connect(f, "setup", G_CALLBACK(rescmp_cell_setup), cw);
+        g_signal_connect(f, "bind", G_CALLBACK(rescmp_cell_bind), cw);
+        column = gtk_column_view_column_new(title, f);
+        gtk_column_view_column_set_resizable(column, TRUE);
+        gtk_column_view_column_set_fixed_width(column, need > width ? need : width);
+        total += need > width ? need : width;
+        gtk_column_view_append_column(cw->view, column);
+        g_object_unref(column);
+    }
+    scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), GTK_WIDGET(cw->view));
+    gtk_widget_set_vexpand(scroll, TRUE);
+    cw->status = GTK_LABEL(gtk_label_new(NULL));
+    gtk_label_set_xalign(cw->status, 0.0f);
+    gtk_label_set_ellipsize(cw->status, PANGO_ELLIPSIZE_END);
+    gtk_widget_set_margin_start(GTK_WIDGET(cw->status), 8);
+    gtk_widget_set_margin_end(GTK_WIDGET(cw->status), 8);
+    gtk_widget_set_margin_top(GTK_WIDGET(cw->status), 4);
+    gtk_widget_set_margin_bottom(GTK_WIDGET(cw->status), 4);
+    box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_box_append(GTK_BOX(box), scroll);
+    gtk_box_append(GTK_BOX(box), GTK_WIDGET(cw->status));
+    gtk_window_set_child(cw->win, box);
+    rescmp_rebuild(cw);
+    /* Windows' size (1200 x 600), wider when the columns need it */
+    gtk_window_set_default_size(cw->win, total + 24 > 1200 ? total + 24 : 1200, 600);
+    g_signal_connect(cw->win, "destroy", G_CALLBACK(on_rescmp_destroy), cw);
+    gtk_window_present(cw->win);
+    return cw;
+}
+
+/* Compare with <window> (Windows' App_RunResultsCompare): this window's results with the
+ * other's, each window's filter on its side */
+static ResCmpWindow *run_compare(ResultsWindow *rw, ResultsWindow *other)
+{
+    char err[256];
+    gint64 started = g_get_monotonic_time();
+    EeUiResultsCompare *c;
+    if (rw->closed || other->closed || rw == other)
+    {
+        return NULL;
+    }
+    c = EeUiResults_Compare(rw->res, other->res, err, sizeof(err));
+    if (c == NULL)
+    {
+        alert(rw->window, err);
+        return NULL;
+    }
+    fprintf(stderr,
+            "compared: %u rows in %.3f s\n",
+            EeUiResultsCompare_Rows(c),
+            (g_get_monotonic_time() - started) / 1e6);
+    return show_rescmp(rw->app, c, rw->zoom);
+}
+
+/* every results window's Compare section: Compare with each other results window (Windows'
+ * Res_FillCompareMenu), or the grayed note when there is none */
+static void refresh_compare_menus(GtkApplication *app)
+{
+    GList *l, *m;
+    char label[600];
+    for (l = gtk_application_get_windows(app); l != NULL; l = l->next)
+    {
+        ResultsWindow *rw =
+            (ResultsWindow *)g_object_get_data(G_OBJECT(l->data), "ee-results-window");
+        guint items = 0;
+        if (rw == NULL || rw->closed || rw->compare_menu == NULL)
+        {
+            continue;
+        }
+        g_menu_remove_all(rw->compare_menu);
+        for (m = gtk_application_get_windows(app); m != NULL; m = m->next)
+        {
+            ResultsWindow *o =
+                (ResultsWindow *)g_object_get_data(G_OBJECT(m->data), "ee-results-window");
+            GMenuItem *item;
+            if (o == NULL || o == rw || o->closed)
+            {
+                continue;
+            }
+            EeUiResults_CompareMenuLabel(o->res, label, sizeof(label));
+            item = g_menu_item_new(label, NULL);
+            g_menu_item_set_action_and_target_value(item,
+                                                    "win.compare",
+                                                    g_variant_new_uint32(o->serial));
+            g_menu_append_item(rw->compare_menu, item);
+            g_object_unref(item);
+            items++;
+        }
+        if (items == 0)
+        {
+            EeUiResults_CompareMenuLabel(NULL, label, sizeof(label));
+            g_menu_append(rw->compare_menu,
+                          label,
+                          "win.compare-none"); /* (no such action: grayed) */
+        }
+    }
+}
+
+static void action_compare(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    ResultsWindow *rw = (ResultsWindow *)user;
+    guint serial = g_variant_get_uint32(param);
+    GList *l;
+    (void)action;
+    for (l = gtk_application_get_windows(rw->app); l != NULL; l = l->next)
+    {
+        ResultsWindow *o =
+            (ResultsWindow *)g_object_get_data(G_OBJECT(l->data), "ee-results-window");
+        if (o != NULL && !o->closed && o->serial == serial)
+        {
+            run_compare(rw, o);
+            return;
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
 /* The window                                                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -1531,10 +2030,14 @@ static void on_destroy(GtkWidget *widget, gpointer user)
         gtk_widget_unparent(rw->menu);
         rw->menu = NULL;
     }
+    refresh_compare_menus(rw->app); /* (the other windows' Compare menus lose it) */
     results_unref(rw);
 }
 
 static gboolean snapshot_png(gpointer user);
+static ResultsWindow *results_window_new(GtkApplication *app,
+                                         EeUiResults *res,
+                                         const EeGtkResultsSnapshot *snap);
 
 /* --snapshot: what the menus would do (View, Options, a heading click), then the PNG */
 static gboolean snapshot_actions(gpointer user)
@@ -1635,7 +2138,47 @@ static gboolean snapshot_actions(gpointer user)
             turnout_export_to(rw->turnout, s->export_to, NULL, 0); /* (Export All..., no dialog) */
         }
     }
-    if (!s->turnout && s->export_to != NULL)
+    if (s->compare_with != NULL)
+    {
+        /* --compare results <file>: that file in a window of its own (as Open Election
+         * Results... opens it), then Compare with it; --compare-diff clicks Show Differences
+         * Only and --export does Export Compare... (no dialog); the PNG is of the Compare window */
+        const char *paths[1];
+        EeUiResults **out = NULL;
+        uint32_t nout = 0, k;
+        char err[600];
+        paths[0] = s->compare_with;
+        if (EeUiResults_Load(paths, 1, NULL, NULL, NULL, &out, &nout, err, sizeof(err)) ==
+                EE_UI_RESULTS_OK &&
+            nout > 0)
+        {
+            ResultsWindow *other = results_window_new(rw->app, out[0], NULL);
+            ResCmpWindow *cw = run_compare(rw, other);
+            for (k = 1; k < nout; k++)
+            {
+                EeUiResults_Free(out[k]);
+            }
+            if (cw != NULL)
+            {
+                rw->snap_compare = cw->win;
+                g_object_add_weak_pointer(G_OBJECT(cw->win), (gpointer *)&rw->snap_compare);
+                if (s->compare_diff)
+                {
+                    rescmp_set_diff_only(cw, TRUE);
+                }
+                if (s->export_to != NULL)
+                {
+                    rescmp_export_to(cw, s->export_to);
+                }
+            }
+        }
+        else
+        {
+            fprintf(stderr, "compare: %s\n", err);
+        }
+        free(out);
+    }
+    if (!s->turnout && s->compare_with == NULL && s->export_to != NULL)
     {
         /* --export: Export Election Results..., the displayed view (no dialogs) */
         export_to(rw, s->export_to, EE_UI_RESULTS_EXPORT_VIEW, NULL, 0);
@@ -1676,7 +2219,8 @@ static gboolean snapshot_actions(gpointer user)
 static gboolean snapshot_png(gpointer user)
 {
     ResultsWindow *rw = (ResultsWindow *)user;
-    GtkWindow *target = rw->snap.load_summary && rw->summary != NULL     ? rw->summary
+    GtkWindow *target = rw->snap_compare != NULL                         ? rw->snap_compare
+                        : rw->snap.load_summary && rw->summary != NULL   ? rw->summary
                         : rw->snap.options_window && rw->options != NULL ? rw->options->win
                         : rw->export_win != NULL                         ? rw->export_win
                         : rw->filter != NULL  ? ee_gtk_filter_window_widget(rw->filter)
@@ -1690,6 +2234,11 @@ static gboolean snapshot_png(gpointer user)
     if (wrote == 0)
     {
         fprintf(stderr, "nothing to write: the window has not drawn\n");
+    }
+    if (rw->snap_compare != NULL)
+    {
+        g_object_remove_weak_pointer(G_OBJECT(rw->snap_compare), (gpointer *)&rw->snap_compare);
+        rw->snap_compare = NULL;
     }
     g_application_quit(G_APPLICATION(rw->app));
     results_unref(rw);
@@ -1718,6 +2267,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
         {"reset-filter", action_reset_filter, NULL, NULL, NULL, {0}},
         {"report-turnout", action_turnout, NULL, NULL, NULL, {0}},
         {"report-summary", action_summary, NULL, NULL, NULL, {0}},
+        {"compare", action_compare, "u", NULL, NULL, {0}},
         {"about", action_about, NULL, NULL, NULL, {0}},
     };
     const char *open_accels[] = {"<Control>o", NULL}, *close_accels[] = {"<Control>w", NULL},
@@ -1726,7 +2276,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     ResultsWindow *rw = g_new0(ResultsWindow, 1);
     GMenu *menu = g_menu_new(), *file = g_menu_new(), *edit = g_menu_new(), *view = g_menu_new(),
           *reset = g_menu_new(), *filt = g_menu_new(), *reports = g_menu_new(),
-          *summary = g_menu_new(), *help = g_menu_new();
+          *summary = g_menu_new(), *compare = g_menu_new(), *help = g_menu_new();
     GtkWidget *header = gtk_header_bar_new(), *menu_button = gtk_menu_button_new();
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), *scroll = gtk_scrolled_window_new();
     EeUiResultsOptions o;
@@ -1741,6 +2291,10 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     {
         rw->snap = *snap;
         rw->snap_png = g_strdup(snap->png);
+    }
+    {
+        static guint serials;
+        rw->serial = ++serials;
     }
     rw->window = GTK_WINDOW(gtk_application_window_new(app));
     g_object_set_data(G_OBJECT(rw->window), "ee-results-window", rw);
@@ -1760,7 +2314,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     g_simple_action_set_enabled(G_SIMPLE_ACTION(a),
                                 EeUiResults_HasTurnout(res)); /* (as on Windows) */
 
-    /* the menu: Windows' File, Edit, View, Filter and Reports (Compare is still to come) */
+    /* the menu: Windows' File, Edit, View, Filter, Reports and Compare */
     g_menu_append(file, "Open Voter List\xE2\x80\xA6", "win.open");
     g_menu_append(file, "Open Voter Roster\xE2\x80\xA6", "win.open-roster");
     g_menu_append(file, "Open Election Results\xE2\x80\xA6", "win.open-results");
@@ -1783,7 +2337,8 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     g_menu_append_section(menu, NULL, G_MENU_MODEL(reset));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(filt));
     g_menu_append_section(menu, "Reports", G_MENU_MODEL(reports));
-    g_menu_append_section(menu, NULL, G_MENU_MODEL(summary)); /* (Windows' separator) */
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(summary));      /* (Windows' separator) */
+    g_menu_append_section(menu, "Compare", G_MENU_MODEL(compare)); /* (refresh_compare_menus) */
     g_menu_append_section(menu, NULL, G_MENU_MODEL(help));
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
@@ -1798,6 +2353,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     g_object_unref(reports);
     g_object_unref(summary);
     g_object_unref(help);
+    rw->compare_menu = compare; /* (the menu keeps it too) */
 
     /* the table: Windows' list with grid lines */
     rw->view = GTK_COLUMN_VIEW(gtk_column_view_new(NULL));
@@ -1831,6 +2387,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     set_view(rw, FALSE, o.show_vote_types, o.party_first);
     show_filter_state(rw);
     gtk_window_present(rw->window);
+    refresh_compare_menus(app); /* (every results window's Compare menu lists the new one) */
     if (EeUiResults_HasDifferences(res))
     {
         show_load_summary(rw); /* (as on Windows: when the files disagree) */

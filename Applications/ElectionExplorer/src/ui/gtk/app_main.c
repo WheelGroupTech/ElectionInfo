@@ -80,7 +80,9 @@
  *   <file>` exports the report (Export All...). Without --turnout, `--export <file>` does
  *   Export Election Results... in the displayed view and `--export-detail <file>` in All detail
  *   (without the dialogs), and `--export-window` makes the PNG of its Export Election Results
- *   window.
+ *   window. `--compare results <file>` opens that file in a second results window and does
+ *   Compare > Compare with it: the PNG is of the Compare window, `--compare-diff` clicks View >
+ *   Show Differences Only and `--export <file>` does Export Compare... (without the dialog).
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -5666,6 +5668,8 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.export_to = args->export_to;
         snap.export_detail = args->export_detail;
         snap.export_window = args->export_window;
+        snap.compare_with = args->compare.file; /* (--compare results <file>) */
+        snap.compare_diff = args->compare.diff;
         gtk_window_present(first->window);
         ee_gtk_open_results(app, first->window, args->files, &snap);
         return;

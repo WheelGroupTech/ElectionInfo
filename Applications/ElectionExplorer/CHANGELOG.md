@@ -30,6 +30,17 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-11-28 — macOS and Linux: the CVR window (step 1)
+- **What:** File > Open Cast Vote Records... in every macOS and Linux window, as on Windows: one vendor's files (ES&S .xlsx/.csv/.tsv/.txt, Hart .zip/.pdf with OCR of scanned PDFs, Dominion .zip) load behind Windows' progress window (records read, Hart's scan, OCR pages, Cancel) into a window of their own: every column at Windows' widths, a heading click to sort (again to reverse), Copy, Close Cast Vote Records, Windows' status line (ballot records, columns, multi-card ballots and sheets) and the loader's note. Its Filter, Reports, ranked-choice rounds, Export and Compare are the next steps.
+- **Where:**
+  - `src/ui/ee_ui_cvr.{h,c}` (new): the bridge over `ee_cvr.h` (Windows' `CvrLoadThreadProc`, `App_CreateCvrWindow`, `Cvr_UpdateStatus`, `Cvr_CopySelected`) and `--selftest-cvr`.
+  - `src/ui/gtk/cvr_window.c` (new): the GTK window and load; `app_main.c`, `results_window.c`, `app_gtk.h`: File > Open Cast Vote Records..., `--cvr`, `--selftest-cvr`.
+  - `src/ui/macos/cvr_window.m` (new): `EeCvrWindow`; `app_main.m`, `app_mac.h`: the File item, `EE_MENU_CVR`, `--cvr`, `--selftest-cvr`.
+  - `CMakeLists.txt`: the new files. `test/sample_cvr.csv` (new): a made-up ES&S CVR.
+  - `.github/workflows/election-explorer.yml`: a CVR step on both runners.
+- **Checked:** Linux and Mac, Debug and Release, no warnings; `--selftest-cvr` the same on both; Travis G24 and Dallas G24 (multi-card) load with Windows' counts, Hart (Tarrant, Hays) and Dominion (San Francisco) CVRs load and sort; Linux `ctest` and the CI step pass.
+- **Details:** [cross-platform-design.md, "The CVR window"](docs/cross-platform-design.md#the-cvr-window-2026-11-28).
+
 ### 2026-11-28 — macOS and Linux: the Election Results Compare (step 5)
 - **What:** Compare > Compare with <another results window> in the macOS and Linux results window, as on Windows: a Compare window of every figure compared (each choice's total, Over / Under Votes, Ballots Cast, Registered Voters, and the precincts and vote types that differ), each window's filter on its side, rows colored red / yellow / grey as on Windows, Windows' status line, View > Show Differences Only, Copy and File > Export Compare... (CSV or TSV). Comparing with CVR windows and checking ballot counts with audit log windows come with those windows.
 - **Where:**

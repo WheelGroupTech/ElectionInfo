@@ -80,11 +80,16 @@
  *   window and does Compare > Compare with it: the PNG is of the Compare window,
  *   `--compare-diff` clicks View > Show Differences Only and `--export <file>` does Export
  *   Compare... (without the sheet).
+ * - `--selftest-cvr <files...>` loads the files as Cast Vote Records without a window and prints
+ *   what the CVR window would show.
+ * - `--cvr` (with --snapshot) opens the files named as Cast Vote Records (File > Open Cast Vote
+ *   Records..., cvr_window.m); the PNG is of its window, after `--sort <column>[:desc]`.
  *
  * The menu bar is shared by every window, as AppKit has it: an item's (or a menu's) tag says
  * which windows show it (EE_MENU_*), so a results window has Windows' results menus (View; Filter
  * with Filter... and Reset Filter only; Compare with the other results windows), a results
- * Compare window Windows' File, Edit and View, and a voter window its own. The Filter sheet
+ * Compare window Windows' File, Edit and View, a CVR window its File and Edit, and a voter
+ * window its own. The Filter sheet
  * serves both through its host (EeFilterHost, app_mac.h).
  */
 
@@ -94,6 +99,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ee_ui_cvr.h"
 #include "ee_ui_results.h"
 #include "ee_ui_voters.h"
 
@@ -3722,6 +3728,7 @@ static void app_window_closed(EeVoterWindow *w);
 @property(strong) NSMenu *compareMenu;               /* (menuNeedsUpdate: lists the windows) */
 @property(assign) BOOL results;                      /* --results: open the files as election results */
 @property(strong) EeResultsSnapshot *resultsSnapshot; /* --by-precinct, --vote-types, --party-first */
+@property(assign) BOOL cvr;                          /* --cvr: open the files as Cast Vote Records */
 @property(strong) NSMutableArray<EeVoterWindow *> *windows; /* every open window */
 @property(copy) NSString *pending;  /* a file to open once launched */
 @property(strong) NSMutableArray<NSString *> *pendingFiles; /* the files named (a roster's with --roster) */
@@ -3780,6 +3787,7 @@ static void app_window_closed(EeVoterWindow *w);
     [app addItemWithTitle:@"Quit Election Explorer" action:@selector(terminate:) keyEquivalent:@"q"];
     appItem.submenu = app;
     [file addItemWithTitle:@"Open Voter List…" action:@selector(openDocument:) keyEquivalent:@"o"];
+    [file addItemWithTitle:@"Open Cast Vote Records…" action:@selector(openCvr:) keyEquivalent:@""];
     [file addItemWithTitle:@"Open Voter Roster…" action:@selector(openRoster:) keyEquivalent:@""];
     [file addItemWithTitle:@"Open Election Results…" action:@selector(openResults:) keyEquivalent:@""];
     [file addItemWithTitle:@"Export Voter List…" action:@selector(exportVoters:) keyEquivalent:@""].tag =
@@ -3872,6 +3880,10 @@ static void app_window_closed(EeVoterWindow *w);
     {
         return EE_MENU_RESCMP;
     }
+    if ([d isKindOfClass:[EeCvrWindow class]])
+    {
+        return EE_MENU_CVR;
+    }
     return [d isKindOfClass:[EeResultsWindow class]] || [d isKindOfClass:[EeTurnoutWindow class]] ? EE_MENU_RESULTS
                                                                                                     : EE_MENU_VOTERS;
 }
@@ -3913,7 +3925,7 @@ static void app_window_closed(EeVoterWindow *w);
     id d = (NSApp.keyWindow ?: NSApp.mainWindow).delegate;
     if ([self frontKind] != EE_MENU_VOTERS)
     {
-        return nil; /* (a results or Compare window: a list opens in a window of its own) */
+        return nil; /* (a results, Compare or CVR window: a list opens in a window of its own) */
     }
     if ([d isKindOfClass:[EeVoterWindow class]])
     {
@@ -4016,6 +4028,23 @@ static void app_window_closed(EeVoterWindow *w);
         [EeResultsWindow openPaths:self.pendingFiles
                               over:self.main.window
                           snapshot:self.snapshot != nil ? self.resultsSnapshot : nil];
+        return;
+    }
+    if (self.cvr && self.pendingFiles.count > 0)
+    {
+        /* (one window for the files, as Open Cast Vote Records... opens them; the empty voter
+         * list window stays, as on Windows) */
+        EeCvrSnapshot *snap = nil;
+        [self.main.window makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+        if (self.snapshot != nil)
+        {
+            snap = [[EeCvrSnapshot alloc] init];
+            snap.png = self.snapshot;
+            snap.sort = self.snapshotSort;
+            snap.ascending = self.snapshotAscending;
+        }
+        [EeCvrWindow openPaths:self.pendingFiles over:self.main.window snapshot:snap];
         return;
     }
     if (self.roster && self.pendingFiles.count > 0)
@@ -4331,6 +4360,17 @@ static void app_window_closed(EeVoterWindow *w);
     }
 }
 
+/* File > Open Cast Vote Records...: one vendor's files, in a window of their own, as on Windows */
+- (void)openCvr:(id)sender
+{
+    NSWindow *over = NSApp.mainWindow;
+    if (over == nil || !over.visible)
+    {
+        over = self.main.window.visible ? self.main.window : nil;
+    }
+    [EeCvrWindow chooseOver:over];
+}
+
 /* File > Open Election Results...: one or more files; each election in a window of its own, as
  * on Windows */
 - (void)openResults:(id)sender
@@ -4391,6 +4431,10 @@ int main(int argc, const char **argv)
             {
                 return EeUiResults_SelfTest((const char *const *)&argv[i + 1], (uint32_t)(argc - i - 1));
             }
+            if (strcmp(argv[i], "--selftest-cvr") == 0)
+            {
+                return EeUiCvr_SelfTest((const char *const *)&argv[i + 1], (uint32_t)(argc - i - 1));
+            }
         }
         [NSApplication sharedApplication];
         NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
@@ -4420,6 +4464,10 @@ int main(int argc, const char **argv)
             else if (strcmp(argv[i], "--results") == 0)
             {
                 delegate.results = YES;
+            }
+            else if (strcmp(argv[i], "--cvr") == 0)
+            {
+                delegate.cvr = YES;
             }
             else if (strcmp(argv[i], "--by-precinct") == 0)
             {

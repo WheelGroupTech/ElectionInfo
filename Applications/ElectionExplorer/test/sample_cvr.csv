@@ -1,0 +1,13 @@
+Cast Vote Record,Precinct,Ballot Style,Governor,"Council Member, City of Sample",,City of Sample Proposition A,County Judge
+1,101,Ballot Style 1,Ann Lee,Dan Park,Eve Moss,For,Gus Hall
+2,101,Ballot Style 1,Ben Ortiz,Dan Park,Fay Wu,Against,Hal Ito
+3,101,Ballot Style 1,Ann Lee,Eve Moss,undervote,For,Gus Hall
+4,102,Ballot Style 2,Ann Lee,Fay Wu,Dan Park,For,undervote
+5,102,Ballot Style 2,Ben Ortiz,overvote,overvote,Against,Hal Ito
+6,102,Ballot Style 2,undervote,Eve Moss,Fay Wu,For,Gus Hall
+7,103,Ballot Style 3,Ann Lee,,,,Write-in
+8,103,Ballot Style 3,Ben Ortiz,,,,Hal Ito
+9,103,Ballot Style 3,Ann Lee,,,,Gus Hall
+10,101,Ballot Style 1,Write-in,Dan Park,Eve Moss,Against,Gus Hall
+11,102,Ballot Style 2,Ann Lee,Dan Park,undervote,undervote,Hal Ito
+12,103,Ballot Style 3,overvote,,,,Gus Hall

@@ -1,7 +1,7 @@
 /**
  * @file app_mac.h
- * @brief What the AppKit windows share: the voter list and roster windows (app_main.m) and the
- *        Election Results window (results_window.m).
+ * @brief What the AppKit windows share: the voter list and roster windows (app_main.m), the
+ *        Election Results window (results_window.m) and the CVR window (cvr_window.m).
  */
 #import <Cocoa/Cocoa.h>
 
@@ -63,6 +63,7 @@ enum
     EE_MENU_VOTERS = 1,  /* voter list and roster windows */
     EE_MENU_RESULTS = 2, /* Election Results windows */
     EE_MENU_RESCMP = 4,  /* a results Compare window (Windows' File, Edit and View) */
+    EE_MENU_CVR = 8,     /* a CVR window */
 };
 
 /* --snapshot of an Election Results window */
@@ -117,4 +118,23 @@ enum
 /* the Compare menu while a results window (or its Turnout Report) is in front: Compare with each
  * other results window */
 + (void)fillCompareMenu:(NSMenu *)menu;
+@end
+
+/* --snapshot of a CVR window */
+@interface EeCvrSnapshot : NSObject
+@property(copy) NSString *png;
+@property(assign) int sort; /* --sort <column>[:desc]: heading clicks (-1: none) */
+@property(assign) BOOL ascending;
+@end
+
+/* Windows' CVR window (cvr_window.m) */
+@interface EeCvrWindow : NSObject
+@property(strong) NSWindow *window;
+
+/* File > Open Cast Vote Records...: the open panel over @p parent (or on its own), then the
+ * files load behind a progress sheet and open in a window of their own */
++ (void)chooseOver:(NSWindow *)parent;
+
+/* open these files as Cast Vote Records, as the panel would; @p snap (or nil) for --snapshot */
++ (void)openPaths:(NSArray<NSString *> *)paths over:(NSWindow *)parent snapshot:(EeCvrSnapshot *)snap;
 @end

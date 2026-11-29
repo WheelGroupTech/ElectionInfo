@@ -83,6 +83,10 @@
  *   window. `--compare results <file>` opens that file in a second results window and does
  *   Compare > Compare with it: the PNG is of the Compare window, `--compare-diff` clicks View >
  *   Show Differences Only and `--export <file>` does Export Compare... (without the dialog).
+ * - `--selftest-cvr <files...>` loads the files as Cast Vote Records without a window and prints
+ *   what the CVR window would show.
+ * - `--cvr` (with --snapshot) opens the files named as Cast Vote Records (File > Open Cast Vote
+ *   Records..., cvr_window.c); the PNG is of its window, after `--sort <column>[:desc]`.
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -98,6 +102,7 @@
 #include <string.h>
 
 #include "app_gtk.h"
+#include "ee_ui_cvr.h"
 #include "ee_ui_results.h"
 #include "ee_ui_voters.h"
 
@@ -5203,6 +5208,15 @@ void ee_gtk_choose_roster(GtkApplication *app, GtkWindow *parent)
     choose_roster(app, parent, NULL);
 }
 
+/* File > Open Cast Vote Records...: a window of its own, as on Windows */
+static void action_open_cvr(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    VoterWindow *w = (VoterWindow *)user;
+    (void)action;
+    (void)param;
+    ee_gtk_choose_cvr(w->app, w->window);
+}
+
 /* File > Open Election Results...: a window of its own for each election, as on Windows */
 static void action_open_results(GSimpleAction *action, GVariant *param, gpointer user)
 {
@@ -5465,6 +5479,7 @@ static VoterWindow *voter_window_new(GtkApplication *app, gboolean roster)
         {"open-link", action_open_link, NULL, NULL, NULL, {0}},
         {"about", action_about, NULL, NULL, NULL, {0}},
         {"open-results", action_open_results, NULL, NULL, NULL, {0}},
+        {"open-cvr", action_open_cvr, NULL, NULL, NULL, {0}},
     };
     const char *open_accels[] = {"<Control>o", NULL}, *close_accels[] = {"<Control>w", NULL},
                *quit_accels[] = {"<Control>q", NULL}, *filter_accels[] = {"<Control>l", NULL},
@@ -5503,6 +5518,7 @@ static VoterWindow *voter_window_new(GtkApplication *app, gboolean roster)
      * roster window has Windows' roster menus: no duplicate voters or Address report, and the
      * Load Summary. */
     g_menu_append(file, "Open Voter List\xE2\x80\xA6", "win.open");
+    g_menu_append(file, "Open Cast Vote Records\xE2\x80\xA6", "win.open-cvr");
     g_menu_append(file, "Open Voter Roster\xE2\x80\xA6", "win.open-roster");
     g_menu_append(file, "Open Election Results\xE2\x80\xA6", "win.open-results");
     g_menu_append(file,
@@ -5627,6 +5643,7 @@ typedef struct AppArgs
     gboolean voting_totals;    /* --voting-totals, with --snapshot */
     GPtrArray *voting_rosters; /* --voting-roster <file>: each opened as a roster first */
     gboolean results;          /* --results: open the files as election results */
+    gboolean cvr;              /* --cvr: open the files as Cast Vote Records */
     gboolean by_precinct;      /* --by-precinct, with --results */
     int vote_types;            /* --vote-types 0|1, with --results: -1 for none */
     int party_first;           /* --party-first rep|dem, with --results: -1 for none */
@@ -5672,6 +5689,18 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.compare_diff = args->compare.diff;
         gtk_window_present(first->window);
         ee_gtk_open_results(app, first->window, args->files, &snap);
+        return;
+    }
+    if (args->cvr && args->files->len > 0)
+    {
+        /* (one window for the files, as Open Cast Vote Records... opens them; the empty voter
+         * list window stays, as on Windows) */
+        EeGtkCvrSnapshot snap;
+        snap.png = args->snapshot;
+        snap.sort = args->sort_column;
+        snap.ascending = args->sort_ascending;
+        gtk_window_present(first->window);
+        ee_gtk_open_cvr(app, first->window, args->files, &snap);
         return;
     }
     if (args->roster && args->files->len > 0)
@@ -5774,6 +5803,7 @@ int main(int argc, char **argv)
                     NULL,
                     FALSE,
                     FALSE,
+                    FALSE,
                     -1,
                     -1,
                     FALSE,
@@ -5817,6 +5847,10 @@ int main(int argc, char **argv)
             return EeUiResults_SelfTest((const char *const *)&argv[i + 1],
                                         (uint32_t)(argc - i - 1));
         }
+        else if (strcmp(argv[i], "--selftest-cvr") == 0 && i + 1 < argc)
+        {
+            return EeUiCvr_SelfTest((const char *const *)&argv[i + 1], (uint32_t)(argc - i - 1));
+        }
         else if (strcmp(argv[i], "--roster") == 0)
         {
             args.roster = TRUE;
@@ -5824,6 +5858,10 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--results") == 0)
         {
             args.results = TRUE;
+        }
+        else if (strcmp(argv[i], "--cvr") == 0)
+        {
+            args.cvr = TRUE;
         }
         else if (strcmp(argv[i], "--turnout") == 0)
         {

@@ -1,7 +1,7 @@
 /**
  * @file app_gtk.h
- * @brief What the GTK windows share: the voter list and roster windows (app_main.c) and the
- *        Election Results window (results_window.c).
+ * @brief What the GTK windows share: the voter list and roster windows (app_main.c), the
+ *        Election Results window (results_window.c) and the CVR window (cvr_window.c).
  */
 #pragma once
 
@@ -155,3 +155,22 @@ void ee_gtk_open_results(GtkApplication *app,
                          GtkWindow *parent,
                          GPtrArray *paths,
                          const EeGtkResultsSnapshot *snap);
+
+/* --snapshot of a CVR window (cvr_window.c) */
+typedef struct EeGtkCvrSnapshot
+{
+    const char *png; /* NULL: no snapshot */
+    int sort;        /* --sort <column>[:desc]: a heading click (twice for desc) */
+    gboolean ascending;
+} EeGtkCvrSnapshot;
+
+/* File > Open Cast Vote Records... (cvr_window.c): the file dialog over @p parent, then the
+ * files load behind a progress window and open in a window of their own */
+void ee_gtk_choose_cvr(GtkApplication *app, GtkWindow *parent);
+
+/* Open these files (char *, kept by the caller) as Cast Vote Records, as the dialog would;
+ * @p snap (or NULL) for --snapshot */
+void ee_gtk_open_cvr(GtkApplication *app,
+                     GtkWindow *parent,
+                     GPtrArray *paths,
+                     const EeGtkCvrSnapshot *snap);

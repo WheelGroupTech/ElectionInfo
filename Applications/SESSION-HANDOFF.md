@@ -4,7 +4,7 @@
 > Update this at the end of each session; read it at the start of the next.
 > Keep it short and current — git history is the permanent record.
 
-**Last updated:** 2026-11-28. **The Election Results Compare (step 5) is in the macOS/Linux port (uncommitted until the user commits it); the results window is complete; next: the CVR window.**
+**Last updated:** 2026-11-28. **The CVR window's first step is in the macOS/Linux port (uncommitted until the user commits it); next: its Filter.**
 - **UI decision (user, 2026-11-22):** AppKit (Objective-C) on macOS and GTK 4 (C) on Linux, not
   wxWidgets. Recorded as X7 in `ElectionExplorer/docs/cross-platform-design.md`.
 - **Voter list window prototype** (`src/ui/`, CMake target `ee_app`):
@@ -97,18 +97,26 @@
   rows, status line, View > Show Differences Only, Copy, File > Export Compare…. Bridge
   `EeUiResults_Compare*`; Mac menu tags are now bits (`EE_MENU_RESCMP`); `--compare results
   <file>`, `--compare-diff`. Real elections identical to their All detail loaded back; Linux and
-  Mac exports byte for byte the same. **Not yet tried by hand.** Compare with a CVR window and
-  Check Ballot Counts with an audit log window come with those windows.
+  Mac exports byte for byte the same. Tried by hand on Linux and the Mac. Compare with a CVR
+  window and Check Ballot Counts with an audit log window come with those windows.
+- **CVR window, step 1 (2026-11-28):** File > Open Cast Vote Records... (every window) loads one
+  vendor's files behind Windows' progress window into a window of their own: every column,
+  heading-click sort, Copy, Close Cast Vote Records, status line, the load note. Bridge
+  `src/ui/ee_ui_cvr.{h,c}`; `gtk/cvr_window.c`, `macos/cvr_window.m` (`EE_MENU_CVR`);
+  `--selftest-cvr`, `--cvr`; `test/sample_cvr.csv`. **Not yet tried by hand.** Steps to come:
+  2 Filter, 3 Reports (tabulation, Options, value reports), 4 ranked-choice rounds, 5 Export,
+  6 Compare with results windows.
 - **CI:** builds and runs `ctest` plus the window's `--selftest` on Ubuntu 24.04 and `macos-14`;
   it now also checks the duplicates, report, options, saved-filter and link lines on
   `sample_duplicates.csv`, and the link count on `sample_links.csv`.
 - **Next steps:**
-  - the CVR window (with its Compare with results windows); then the audit log windows
+  - the CVR window's Filter, Reports, ranked-choice rounds, Export and Compare; then the audit
+    log windows
     (their Filter windows: hosts of the shared one);
   - tuning for poor scans (Cameron ERM).
 - **The Mac:** `ssh macmini 'zsh -l -c "..."'`. The clone is `~/dev/WheelGroupTech/ElectionInfo`,
   and `~/ee_check` holds my scripts and a source copy.
-- **Recent commits:** the Election Results Export (step 4), Turnout Report (step 3), Filter (step 2) and window (step 1), Show Differences, Compare (menu and window), Show Duplicate Voters Voting, roster Voting Totals and the Voter Roster window (all tried on Linux and the Mac); Open link (tried on Linux and the Mac); Export Filter / Load Filter (tried in the VM and on the Mac); digits of one width (tried on the Mac); Options (tried in the VM and on the Mac); the Precinct and Address reports (tried in the VM and on the Mac); Remove in the Filter window (fixed, tried in the VM); Copy, Export and duplicates; filters and background sorting (d9d1cb7); GTK window checked on Linux;
+- **Recent commits:** the Election Results Compare (step 5), Export (step 4), Turnout Report (step 3), Filter (step 2) and window (step 1), Show Differences, Compare (menu and window), Show Duplicate Voters Voting, roster Voting Totals and the Voter Roster window (all tried on Linux and the Mac); Open link (tried on Linux and the Mac); Export Filter / Load Filter (tried in the VM and on the Mac); digits of one width (tried on the Mac); Options (tried in the VM and on the Mac); the Precinct and Address reports (tried in the VM and on the Mac); Remove in the Filter window (fixed, tried in the VM); Copy, Export and duplicates; filters and background sorting (d9d1cb7); GTK window checked on Linux;
   voter list window + CI.
 - **Open item:** Henderson's `S21_0928_Canvass Report (PDF)_1.pdf` is still refused. It is a
   court order followed by scanned ES&S reports with an OCR text layer.

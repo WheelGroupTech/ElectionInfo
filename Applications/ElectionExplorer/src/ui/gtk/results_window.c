@@ -791,6 +791,14 @@ static void action_open(GSimpleAction *action, GVariant *param, gpointer user)
     ee_gtk_choose_voter_list(rw->app, rw->window);
 }
 
+static void action_open_cvr(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    ResultsWindow *rw = (ResultsWindow *)user;
+    (void)action;
+    (void)param;
+    ee_gtk_choose_cvr(rw->app, rw->window);
+}
+
 static void action_open_roster(GSimpleAction *action, GVariant *param, gpointer user)
 {
     ResultsWindow *rw = (ResultsWindow *)user;
@@ -2252,6 +2260,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
 {
     static const GActionEntry actions[] = {
         {"open", action_open, NULL, NULL, NULL, {0}},
+        {"open-cvr", action_open_cvr, NULL, NULL, NULL, {0}},
         {"open-roster", action_open_roster, NULL, NULL, NULL, {0}},
         {"open-results", action_open_results, NULL, NULL, NULL, {0}},
         {"close", action_close, NULL, NULL, NULL, {0}},
@@ -2316,6 +2325,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
 
     /* the menu: Windows' File, Edit, View, Filter, Reports and Compare */
     g_menu_append(file, "Open Voter List\xE2\x80\xA6", "win.open");
+    g_menu_append(file, "Open Cast Vote Records\xE2\x80\xA6", "win.open-cvr");
     g_menu_append(file, "Open Voter Roster\xE2\x80\xA6", "win.open-roster");
     g_menu_append(file, "Open Election Results\xE2\x80\xA6", "win.open-results");
     g_menu_append(file, "Close", "win.close");

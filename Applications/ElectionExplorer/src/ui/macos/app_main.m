@@ -85,7 +85,11 @@
  * - `--cvr` (with --snapshot) opens the files named as Cast Vote Records (File > Open Cast Vote
  *   Records..., cvr_window.m); the PNG is of its window, after `--sort <column>[:desc]` and
  *   `--include` / `--exclude <column number>=<value>` (rules "is", as the Filter sheet's OK
- *   applies them); `--filter-window`, `--load-filter` and `--export-filter` as for a voter list.
+ *   applies them); `--filter-window`, `--load-filter` and `--export-filter` as for a voter list;
+ *   `--cvr-report tabulate|tabulate-filtered|batch|precinct|ballot-style|polling-place|
+ *   device-serial|voting-type` makes it of that report (then `--sort` clicks its heading);
+ *   `--options-window` of the Settings sheet; `--merge-writeins 0|1` and `--party-first rep|dem`
+ *   set the options, unsaved.
  *
  * The menu bar is shared by every window, as AppKit has it: an item's (or a menu's) tag says
  * which windows show it (EE_MENU_*), so a results window has Windows' results menus (View; Filter
@@ -3731,6 +3735,8 @@ static void app_window_closed(EeVoterWindow *w);
 @property(assign) BOOL results;                      /* --results: open the files as election results */
 @property(strong) EeResultsSnapshot *resultsSnapshot; /* --by-precinct, --vote-types, --party-first */
 @property(assign) BOOL cvr;                          /* --cvr: open the files as Cast Vote Records */
+@property(assign) int cvrReport;       /* --cvr-report <name>: -1 none (EeCvrSnapshot.report) */
+@property(assign) int cvrMergeWriteins; /* --merge-writeins 0|1: -1 none */
 @property(strong) NSMutableArray<EeVoterWindow *> *windows; /* every open window */
 @property(copy) NSString *pending;  /* a file to open once launched */
 @property(strong) NSMutableArray<NSString *> *pendingFiles; /* the files named (a roster's with --roster) */
@@ -3820,7 +3826,7 @@ static void app_window_closed(EeVoterWindow *w);
     viewItem.tag = EE_MENU_RESULTS | EE_MENU_RESCMP;
     compareItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS;
     filterItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR; /* (not a Compare window, as on Windows) */
-    reportsItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS;
+    reportsItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR;
     /* Filter: Filter... and Reset Filter for every window; the duplicates views and Reset View...
      * for the voter windows (the results' Reset View is in View) */
     [filter addItemWithTitle:@"Filter…" action:@selector(showFilter:) keyEquivalent:@"l"]; /* (Ctrl+L on Windows) */
@@ -3854,7 +3860,28 @@ static void app_window_closed(EeVoterWindow *w);
         sep.tag = EE_MENU_RESULTS;
         [reports addItem:sep];
     }
-    [reports addItemWithTitle:@"Display Load Summary…" action:@selector(showLoadSummary:) keyEquivalent:@""];
+    [reports addItemWithTitle:@"Display Load Summary…" action:@selector(showLoadSummary:) keyEquivalent:@""].tag =
+        EE_MENU_VOTERS | EE_MENU_RESULTS;
+    /* (a CVR window's: Windows' tabulations, a separator, the value reports; its ranked-choice
+     * rounds come with their step) */
+    [reports addItemWithTitle:@"Tabulate All CVR Votes…" action:@selector(tabulateAll:) keyEquivalent:@""].tag =
+        EE_MENU_CVR;
+    [reports addItemWithTitle:@"Tabulate Filtered CVR Votes…" action:@selector(tabulateFiltered:) keyEquivalent:@""]
+        .tag = EE_MENU_CVR;
+    {
+        NSMenuItem *sep = [NSMenuItem separatorItem];
+        int k;
+        sep.tag = EE_MENU_CVR;
+        [reports addItem:sep];
+        for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
+        {
+            NSMenuItem *item = [reports addItemWithTitle:ns_utf8(EeUiCvr_ReportMenuText(k))
+                                                  action:@selector(showCvrReport:)
+                                           keyEquivalent:@""];
+            item.tag = EE_MENU_CVR;
+            item.representedObject = @(k);
+        }
+    }
     reportsItem.submenu = reports;
     compare.delegate = self; /* (menuNeedsUpdate: lists the other windows, as on Windows) */
     compare.autoenablesItems = NO;
@@ -3882,7 +3909,7 @@ static void app_window_closed(EeVoterWindow *w);
     {
         return EE_MENU_RESCMP;
     }
-    if ([d isKindOfClass:[EeCvrWindow class]])
+    if ([d isKindOfClass:[EeCvrWindow class]] || [d isKindOfClass:[EeCvrReportWindow class]])
     {
         return EE_MENU_CVR;
     }
@@ -4049,6 +4076,10 @@ static void app_window_closed(EeVoterWindow *w);
             snap.filterWindow = self.snapshotFilterWindow;
             snap.loadFilter = self.snapshotLoadFilter;
             snap.exportFilter = self.snapshotExportFilter;
+            snap.report = self.cvrReport;
+            snap.optionsWindow = self.snapshotOptionsWindow;
+            snap.mergeWriteins = self.cvrMergeWriteins;
+            snap.partyFirst = self.resultsSnapshot.partyFirst;
         }
         [EeCvrWindow openPaths:self.pendingFiles over:self.main.window snapshot:snap];
         return;
@@ -4447,6 +4478,8 @@ int main(int argc, const char **argv)
         delegate = [[EeAppDelegate alloc] init];
         delegate.snapshotSort = -1;
         delegate.snapshotReport = -1;
+        delegate.cvrReport = -1;
+        delegate.cvrMergeWriteins = -1;
         delegate.snapshotNames = -1;
         delegate.snapshotAscending = YES;
         delegate.snapshotQuick = [NSMutableArray array];
@@ -4538,6 +4571,27 @@ int main(int argc, const char **argv)
                 [delegate.snapshotQuick
                     addObject:[NSString stringWithFormat:@"%c%@", argv[i][2] == 'i' ? '+' : '-', ns_utf8(argv[i + 1])]];
                 i++;
+            }
+            else if (strcmp(argv[i], "--cvr-report") == 0 && i + 1 < argc)
+            {
+                /* tabulate, tabulate-filtered, batch, precinct, ballot-style, polling-place,
+                 * device-serial, voting-type */
+                static const char *const names[] = {"batch",         "precinct",      "ballot-style",
+                                                    "polling-place", "device-serial", "voting-type",
+                                                    "tabulate",      "tabulate-filtered"};
+                int k;
+                i++;
+                for (k = 0; k < (int)(sizeof(names) / sizeof(names[0])); k++)
+                {
+                    if (strcmp(argv[i], names[k]) == 0)
+                    {
+                        delegate.cvrReport = k;
+                    }
+                }
+            }
+            else if (strcmp(argv[i], "--merge-writeins") == 0 && i + 1 < argc)
+            {
+                delegate.cvrMergeWriteins = atoi(argv[++i]) != 0;
             }
             else if (strcmp(argv[i], "--filter-window") == 0)
             {

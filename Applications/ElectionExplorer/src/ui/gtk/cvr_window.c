@@ -5,8 +5,10 @@
  *        Dominion) behind a progress window with the ballot records read and Cancel, and opens a
  *        window of its own: every column of the files, a heading click to sort (again to
  *        reverse), Copy (Ctrl+C, or the right-click menu), File > Close Cast Vote Records,
- *        Filter... (Ctrl+L; the shared Filter window, Windows' CVR rules) and Reset Filter, and
- *        Windows' status line. The loader's note (a scanned Hart PDF's OCR) follows in a message.
+ *        Filter... (Ctrl+L; the shared Filter window, Windows' CVR rules) and Reset Filter,
+ *        Reports (Tabulate All / Filtered CVR Votes, the Batch, Precinct, Ballot Style, Polling
+ *        Place, Device Serial and Voting Type reports with Include / Exclude), Edit > Options...
+ *        (CVR Report Options), and Windows' status line. The loader's note (a scanned Hart PDF's OCR) follows in a message.
  *        The rows come from the engine through ee_ui_cvr.h (plain C).
  */
 
@@ -17,6 +19,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct CvrReportWin CvrReportWin;
+typedef struct CvrOptionsWin CvrOptionsWin;
+
 typedef struct CvrWindow
 {
     GtkApplication *app;
@@ -25,8 +30,13 @@ typedef struct CvrWindow
     EeRows *rows;
     GtkColumnView *view;
     GtkLabel *status;
-    GtkWidget *menu;       /* the right-click menu while it is open */
-    FilterDialog *filter;  /* the Filter window while it is open */
+    GtkWidget *menu;                          /* the right-click menu while it is open */
+    FilterDialog *filter;                     /* the Filter window while it is open */
+    CvrReportWin *tab;                        /* the tabulation window while it is open */
+    CvrReportWin *values[EE_UI_CVRREP_COUNT]; /* the value reports' windows */
+    CvrOptionsWin *options;                   /* the Options window while it is open */
+    gboolean opts_set;     /* --merge-writeins / --party-first: opts, not the saved ones */
+    EeUiCvrOptions opts;
     gboolean rebuilding;   /* the arrow being set: ignore the sorter */
     gboolean closed;       /* the window is gone (the struct stays while refs remain) */
     int refs;
@@ -94,6 +104,9 @@ static void rows_changed(CvrWindow *cw)
     cw->rows->count = after;
     g_list_model_items_changed(G_LIST_MODEL(cw->rows), 0, before, after);
     gtk_label_set_text(cw->status, EeUiCvr_StatusText(cw->cvr));
+    g_simple_action_set_enabled(
+        G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(cw->window), "tabulate-filtered")),
+        EeUiCvr_IsFiltered(cw->cvr)); /* (as on Windows: while a filter narrows the view) */
 }
 
 /* a heading clicked: Windows' order (the same column again turns it around; a new one sorts
@@ -481,18 +494,665 @@ static void action_reset_filter(GSimpleAction *action, GVariant *param, gpointer
 }
 
 /* -------------------------------------------------------------------------- */
+/* Reports (Windows' Tabulate All / Filtered CVR Votes and value reports: a   */
+/* window each, closed with the CVR window)                                   */
+/* -------------------------------------------------------------------------- */
+
+struct CvrReportWin
+{
+    CvrWindow *cw;
+    EeUiCvrReport *rep;
+    GtkWindow *win;
+    GtkColumnView *view;
+    GtkLabel *status;
+    GtkWidget *menu;     /* the right-click menu while it is open */
+    EeRows *rows;
+    gboolean rebuilding; /* columns being replaced, or the arrow set: ignore the sorter */
+    gboolean closed;
+    int refs;            /* the window, and each menu still to finish */
+};
+
+static void report_unref(CvrReportWin *rw)
+{
+    if (--rw->refs == 0)
+    {
+        EeUiCvrReport_Free(rw->rep);
+        g_clear_object(&rw->rows);
+        cvr_unref(rw->cw);
+        g_free(rw);
+    }
+}
+
+/* the heading's arrow where a value report is sorted (a tabulation has none) */
+static void report_show_arrow(CvrReportWin *rw)
+{
+    int asc = 1, col = EeUiCvrReport_SortColumn(rw->rep, &asc);
+    GtkColumnViewColumn *c =
+        col >= 0 ? g_list_model_get_item(gtk_column_view_get_columns(rw->view), (guint)col) : NULL;
+    rw->rebuilding = TRUE;
+    gtk_column_view_sort_by_column(rw->view, NULL, GTK_SORT_ASCENDING);
+    if (c != NULL)
+    {
+        gtk_column_view_sort_by_column(rw->view, c, asc ? GTK_SORT_ASCENDING : GTK_SORT_DESCENDING);
+        g_object_unref(c);
+    }
+    rw->rebuilding = FALSE;
+}
+
+/* a value report's heading clicked: Windows' order (again turns it around, a new column A to Z),
+ * one arrow only */
+static void on_report_sorter_changed(GtkSorter *sorter, GtkSorterChange change, gpointer user)
+{
+    CvrReportWin *rw = (CvrReportWin *)user;
+    GtkColumnViewColumn *col;
+    guint n = rw->rows->count;
+    (void)change;
+    if (rw->rebuilding || rw->closed)
+    {
+        return;
+    }
+    col = gtk_column_view_sorter_get_primary_sort_column(GTK_COLUMN_VIEW_SORTER(sorter));
+    if (col == NULL)
+    {
+        return;
+    }
+    EeUiCvrReport_ClickHeading(rw->rep,
+                               (int)GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(col), "column")));
+    report_show_arrow(rw);
+    gtk_selection_model_unselect_all(gtk_column_view_get_model(rw->view));
+    g_list_model_items_changed(G_LIST_MODEL(rw->rows), 0, n, n);
+}
+
+/* Copy (Ctrl+C or the right-click menu): the selected rows, every column, tab-separated */
+static void report_copy(CvrReportWin *rw)
+{
+    guint n = 0;
+    uint32_t *rows = view_selection(rw->view, rw->rows->count, &n);
+    char *text = n > 0 ? EeUiCvrReport_CopyText(rw->rep, rows, n) : NULL;
+    if (text != NULL)
+    {
+        gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(rw->win)), text);
+        free(text);
+    }
+    g_free(rows);
+}
+
+/* Include / Exclude: "<column> is <value>" for each selected row, in the CVR window's filter */
+static void report_filter(CvrReportWin *rw, gboolean exclude)
+{
+    CvrWindow *cw = rw->cw;
+    guint n = 0;
+    uint32_t *rows;
+    int added;
+    if (cw->closed)
+    {
+        return;
+    }
+    rows = view_selection(rw->view, rw->rows->count, &n);
+    added = n > 0 ? EeUiCvr_ReportFilter(cw->cvr, rw->rep, rows, n, exclude ? 1 : 0) : 0;
+    g_free(rows);
+    if (added < 0)
+    {
+        alert(rw->win, "Out of memory.", NULL);
+    }
+    if (added > 0)
+    {
+        rows_changed(cw);
+    }
+}
+
+static void report_action(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    CvrReportWin *rw = (CvrReportWin *)user;
+    const char *name = g_action_get_name(G_ACTION(action));
+    (void)param;
+    if (rw->closed)
+    {
+        return;
+    }
+    if (strcmp(name, "copy") == 0)
+    {
+        report_copy(rw);
+    }
+    else if (strcmp(name, "include") == 0 || strcmp(name, "exclude") == 0)
+    {
+        report_filter(rw, name[0] == 'e');
+    }
+}
+
+static gboolean report_drop_menu(gpointer user)
+{
+    CvrReportWin *rw = (CvrReportWin *)user;
+    if (!rw->closed && rw->menu != NULL && !gtk_widget_get_visible(rw->menu))
+    {
+        gtk_widget_unparent(rw->menu);
+        rw->menu = NULL;
+    }
+    report_unref(rw);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_report_menu_closed(GtkPopover *popover, gpointer user)
+{
+    CvrReportWin *rw = (CvrReportWin *)user;
+    (void)popover;
+    rw->refs++;
+    g_idle_add(report_drop_menu, rw); /* (later: the menu's action runs after "closed") */
+}
+
+/* the right-click menu, as on Windows: Copy; a value report's Include / Exclude "<value>"
+ * (the row clicked selected first; Export Selected... and Export All... come with the export) */
+static void on_report_right_click(GtkGestureClick *g,
+                                  int n_press,
+                                  double x,
+                                  double y,
+                                  gpointer user)
+{
+    CvrReportWin *rw = (CvrReportWin *)user;
+    GtkWidget *label = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(g));
+    GtkSelectionModel *model = gtk_column_view_get_model(rw->view);
+    guint row = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(label), "row"));
+    GMenu *menu, *section;
+    graphene_point_t at;
+    char text[256];
+    (void)n_press;
+    if (rw->closed || row >= rw->rows->count)
+    {
+        return;
+    }
+    if (!gtk_selection_model_is_selected(model, row))
+    {
+        gtk_selection_model_select_item(model, row, TRUE); /* (as on Windows) */
+    }
+    menu = g_menu_new();
+    section = g_menu_new();
+    g_menu_append(section, "Copy", "report.copy");
+    menu_section(menu, section);
+    if (EeUiCvrReport_Sortable(rw->rep))
+    {
+        section = g_menu_new();
+        EeUiCvrReport_MenuText(rw->rep, row, 0, text, sizeof(text));
+        g_menu_append(section, text, "report.include");
+        EeUiCvrReport_MenuText(rw->rep, row, 1, text, sizeof(text));
+        g_menu_append(section, text, "report.exclude");
+        menu_section(menu, section);
+    }
+    if (rw->menu != NULL)
+    {
+        gtk_widget_unparent(rw->menu);
+    }
+    rw->menu = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
+    gtk_widget_set_parent(rw->menu, GTK_WIDGET(rw->view));
+    gtk_popover_set_has_arrow(GTK_POPOVER(rw->menu), FALSE);
+    gtk_widget_set_halign(rw->menu, GTK_ALIGN_START);
+    g_signal_connect(rw->menu, "closed", G_CALLBACK(on_report_menu_closed), rw);
+    g_object_unref(menu);
+    if (gtk_widget_compute_point(label,
+                                 GTK_WIDGET(rw->view),
+                                 &GRAPHENE_POINT_INIT((float)x, (float)y),
+                                 &at))
+    {
+        GdkRectangle r = {(int)at.x, (int)at.y, 1, 1};
+        gtk_popover_set_pointing_to(GTK_POPOVER(rw->menu), &r);
+    }
+    gtk_popover_popup(GTK_POPOVER(rw->menu));
+    gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
+}
+
+static void report_cell_setup(GtkSignalListItemFactory *f, GtkListItem *item, gpointer user)
+{
+    CvrReportWin *rw = (CvrReportWin *)user;
+    GtkWidget *label = gtk_label_new(NULL);
+    GtkGesture *click = gtk_gesture_click_new();
+    gboolean right = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(f), "numeric"));
+    gtk_label_set_xalign(GTK_LABEL(label), right ? 1.0f : 0.0f); /* (the count at the right) */
+    gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+    gtk_label_set_single_line_mode(GTK_LABEL(label), TRUE);
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_SECONDARY);
+    g_signal_connect(click, "pressed", G_CALLBACK(on_report_right_click), rw);
+    gtk_widget_add_controller(label, GTK_EVENT_CONTROLLER(click));
+    gtk_list_item_set_child(item, label);
+}
+
+static void report_cell_bind(GtkSignalListItemFactory *f, GtkListItem *item, gpointer user)
+{
+    CvrReportWin *rw = (CvrReportWin *)user;
+    EeRow *row = EE_ROW(gtk_list_item_get_item(item));
+    GtkWidget *label = gtk_list_item_get_child(item);
+    int c = (int)GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(f), "column"));
+    char cell[1024];
+    g_object_set_data(G_OBJECT(label), "row", GUINT_TO_POINTER(row->index));
+    gtk_label_set_text(GTK_LABEL(label),
+                       EeUiCvrReport_Cell(rw->rep, row->index, c, cell, sizeof(cell)));
+}
+
+/* the report's columns at Windows' widths (the first takes the rest of the window; wider when a
+ * heading needs it), its rows, arrow, title and status line */
+static void report_build(CvrReportWin *rw)
+{
+    GListModel *cols = gtk_column_view_get_columns(rw->view);
+    GtkSelectionModel *sel;
+    int c, nc = EeUiCvrReport_Columns(rw->rep);
+    rw->rebuilding = TRUE;
+    while (g_list_model_get_n_items(cols) > 0)
+    {
+        GtkColumnViewColumn *col = g_list_model_get_item(cols, 0);
+        gtk_column_view_remove_column(rw->view, col);
+        g_object_unref(col);
+    }
+    for (c = 0; c < nc; c++)
+    {
+        const char *title = EeUiCvrReport_ColumnTitle(rw->rep, c);
+        GtkListItemFactory *f = gtk_signal_list_item_factory_new();
+        GtkColumnViewColumn *col;
+        int width = EeUiCvrReport_ColumnWidth(rw->rep, c);
+        int need = text_width(GTK_WIDGET(rw->win), title) * 11 / 10 + 40;
+        g_object_set_data(G_OBJECT(f), "column", GUINT_TO_POINTER((guint)c));
+        g_object_set_data(G_OBJECT(f),
+                          "numeric",
+                          GINT_TO_POINTER(EeUiCvrReport_ColumnNumeric(rw->rep, c)));
+        g_signal_connect(f, "setup", G_CALLBACK(report_cell_setup), rw);
+        g_signal_connect(f, "bind", G_CALLBACK(report_cell_bind), rw);
+        col = gtk_column_view_column_new(title, f);
+        g_object_set_data(G_OBJECT(col), "column", GUINT_TO_POINTER((guint)c));
+        gtk_column_view_column_set_resizable(col, TRUE);
+        gtk_column_view_column_set_fixed_width(col, need > width ? need : width);
+        gtk_column_view_column_set_expand(col, c == 0);
+        if (EeUiCvrReport_Sortable(rw->rep))
+        {
+            GtkSorter *sorter = GTK_SORTER(gtk_custom_sorter_new(no_compare, NULL, NULL));
+            gtk_column_view_column_set_sorter(col, sorter);
+            g_object_unref(sorter);
+        }
+        gtk_column_view_append_column(rw->view, col);
+        g_object_unref(col);
+    }
+    g_clear_object(&rw->rows);
+    rw->rows = ee_rows_new(EeUiCvrReport_Rows(rw->rep));
+    sel = GTK_SELECTION_MODEL(gtk_multi_selection_new(G_LIST_MODEL(g_object_ref(rw->rows))));
+    gtk_column_view_set_model(rw->view, sel);
+    g_object_unref(sel);
+    rw->rebuilding = FALSE;
+    report_show_arrow(rw);
+    gtk_window_set_title(rw->win, EeUiCvrReport_Title(rw->rep));
+    gtk_label_set_text(rw->status, EeUiCvrReport_StatusText(rw->rep));
+}
+
+static void on_report_destroy(GtkWidget *widget, gpointer user)
+{
+    CvrReportWin *rw = (CvrReportWin *)user;
+    CvrWindow *cw = rw->cw;
+    int k;
+    (void)widget;
+    rw->closed = TRUE;
+    if (rw->menu != NULL)
+    {
+        gtk_widget_unparent(rw->menu);
+        rw->menu = NULL;
+    }
+    if (cw->tab == rw)
+    {
+        cw->tab = NULL;
+    }
+    for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
+    {
+        if (cw->values[k] == rw)
+        {
+            cw->values[k] = NULL;
+        }
+    }
+    report_unref(rw);
+}
+
+/* a report's window, taking @p rep over (Windows' size, below and right of the CVR window's
+ * corner, not kept above it) */
+static CvrReportWin *report_window_new(CvrWindow *cw, EeUiCvrReport *rep)
+{
+    static const GActionEntry actions[] = {
+        {"copy", report_action, NULL, NULL, NULL, {0}},
+        {"include", report_action, NULL, NULL, NULL, {0}},
+        {"exclude", report_action, NULL, NULL, NULL, {0}},
+    };
+    CvrReportWin *rw = g_new0(CvrReportWin, 1);
+    GSimpleActionGroup *group;
+    GtkEventController *keys;
+    GtkWidget *box, *scroll;
+    rw->cw = cw;
+    rw->rep = rep;
+    rw->refs = 1;
+    cw->refs++; /* (report_unref) */
+    rw->win = GTK_WINDOW(gtk_window_new());
+    group = g_simple_action_group_new();
+    g_action_map_add_action_entries(G_ACTION_MAP(group), actions, G_N_ELEMENTS(actions), rw);
+    gtk_widget_insert_action_group(GTK_WIDGET(rw->win), "report", G_ACTION_GROUP(group));
+    g_object_unref(group);
+    keys = gtk_shortcut_controller_new();
+    gtk_shortcut_controller_add_shortcut(
+        GTK_SHORTCUT_CONTROLLER(keys),
+        gtk_shortcut_new(gtk_keyval_trigger_new(GDK_KEY_c, GDK_CONTROL_MASK),
+                         gtk_named_action_new("report.copy")));
+    gtk_shortcut_controller_set_scope(GTK_SHORTCUT_CONTROLLER(keys), GTK_SHORTCUT_SCOPE_GLOBAL);
+    gtk_widget_add_controller(GTK_WIDGET(rw->win), keys);
+
+    rw->view = GTK_COLUMN_VIEW(gtk_column_view_new(NULL));
+    gtk_column_view_set_show_column_separators(rw->view, TRUE);
+    gtk_column_view_set_show_row_separators(rw->view, TRUE); /* (Windows' grid lines) */
+    gtk_column_view_set_reorderable(rw->view, FALSE);
+    gtk_widget_add_css_class(GTK_WIDGET(rw->view), "data-table");
+    g_signal_connect(gtk_column_view_get_sorter(rw->view),
+                     "changed",
+                     G_CALLBACK(on_report_sorter_changed),
+                     rw);
+    scroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), GTK_WIDGET(rw->view));
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
+                                   GTK_POLICY_NEVER,
+                                   GTK_POLICY_AUTOMATIC); /* (Windows' columns fit the window) */
+    gtk_widget_set_vexpand(scroll, TRUE);
+    rw->status = GTK_LABEL(gtk_label_new(NULL));
+    gtk_label_set_xalign(rw->status, 0.0f);
+    gtk_label_set_ellipsize(rw->status, PANGO_ELLIPSIZE_END);
+    gtk_widget_set_margin_start(GTK_WIDGET(rw->status), 8);
+    gtk_widget_set_margin_end(GTK_WIDGET(rw->status), 8);
+    gtk_widget_set_margin_top(GTK_WIDGET(rw->status), 4);
+    gtk_widget_set_margin_bottom(GTK_WIDGET(rw->status), 4);
+    box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_box_append(GTK_BOX(box), scroll);
+    gtk_box_append(GTK_BOX(box), GTK_WIDGET(rw->status));
+    gtk_window_set_child(rw->win, box);
+    report_build(rw);
+    gtk_window_set_default_size(rw->win, EeUiCvrReport_WindowWidth(rep), 600); /* (Windows' size) */
+    g_signal_connect(rw->win, "destroy", G_CALLBACK(on_report_destroy), rw);
+    gtk_window_present(rw->win);
+    return rw;
+}
+
+/* the options for a tabulation: as saved (Windows' g_settings), or --merge-writeins and
+ * --party-first's */
+static void current_options(CvrWindow *cw, EeUiCvrOptions *o)
+{
+    if (cw->opts_set)
+    {
+        *o = cw->opts;
+    }
+    else
+    {
+        EeUiCvrOptions_Load(o);
+    }
+}
+
+/* the open tabulation made again (Options, or the other kind asked for), as Windows'
+ * App_RefreshCvrReport: the old one stays when out of memory */
+static void refresh_tabulation(CvrWindow *cw, gboolean filtered)
+{
+    EeUiCvrOptions o;
+    EeUiCvrReport *rep;
+    char err[256];
+    current_options(cw, &o);
+    rep = EeUiCvr_Tabulate(cw->cvr, filtered ? 1 : 0, &o, 1, err, sizeof(err));
+    if (rep == NULL)
+    {
+        return;
+    }
+    EeUiCvrReport_Free(cw->tab->rep);
+    cw->tab->rep = rep;
+    report_build(cw->tab);
+}
+
+/* Reports > Tabulate All / Filtered CVR Votes...: one tabulation window per CVR window; asked
+ * for again, it is made again of that kind and brought forward */
+static void show_tabulation(CvrWindow *cw, gboolean filtered)
+{
+    EeUiCvrOptions o;
+    EeUiCvrReport *rep;
+    char err[256];
+    if (EeUiCvr_Columns(cw->cvr) <= EeUiCvr_KeyColumns(cw->cvr) || EeUiCvr_AllRows(cw->cvr) == 0)
+    {
+        alert(cw->window, "There are no contest columns to tabulate.", NULL);
+        return;
+    }
+    if (cw->tab != NULL)
+    {
+        refresh_tabulation(cw, filtered);
+        gtk_window_present(cw->tab->win);
+        return;
+    }
+    current_options(cw, &o);
+    rep = EeUiCvr_Tabulate(cw->cvr, filtered ? 1 : 0, &o, 0, err, sizeof(err));
+    if (rep == NULL)
+    {
+        alert(cw->window, err, NULL);
+        return;
+    }
+    cw->tab = report_window_new(cw, rep);
+}
+
+/* Reports > Display <value> Report...: one window per report (the open one brought forward) */
+static void show_value_report(CvrWindow *cw, int kind)
+{
+    EeUiCvrReport *rep;
+    char err[256];
+    if (kind < 0 || kind >= EE_UI_CVRREP_COUNT)
+    {
+        return;
+    }
+    if (cw->values[kind] != NULL)
+    {
+        gtk_window_present(cw->values[kind]->win);
+        return;
+    }
+    rep = EeUiCvr_ValueReport(cw->cvr, kind, err, sizeof(err));
+    if (rep == NULL)
+    {
+        if (err[0] != '\0')
+        {
+            alert(cw->window, err, NULL);
+        }
+        return;
+    }
+    cw->values[kind] = report_window_new(cw, rep);
+}
+
+static const char *const k_report_actions[EE_UI_CVRREP_COUNT] = {"report-batch",
+                                                                 "report-precinct",
+                                                                 "report-ballot-style",
+                                                                 "report-polling-place",
+                                                                 "report-device-serial",
+                                                                 "report-voting-type"};
+
+static void action_report(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    CvrWindow *cw = (CvrWindow *)user;
+    const char *name = g_action_get_name(G_ACTION(action));
+    int k;
+    (void)param;
+    if (strcmp(name, "tabulate") == 0 || strcmp(name, "tabulate-filtered") == 0)
+    {
+        show_tabulation(cw, name[8] == '-');
+        return;
+    }
+    for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
+    {
+        if (strcmp(name, k_report_actions[k]) == 0)
+        {
+            show_value_report(cw, k);
+        }
+    }
+}
+
+/* Edit > Options...: Windows' "CVR Report Options" */
+struct CvrOptionsWin
+{
+    CvrWindow *cw;
+    GtkWindow *win;
+    GtkCheckButton *merge;
+    GtkCheckButton *rep;
+    GtkCheckButton *dem;
+};
+
+/* the Options window's OK (and --merge-writeins, --party-first): saved, and an open tabulation
+ * made again, when changed (Windows' App_ShowCvrOptions) */
+static void set_options(CvrWindow *cw, const EeUiCvrOptions *o, gboolean save)
+{
+    EeUiCvrOptions was;
+    current_options(cw, &was);
+    if ((was.merge_writeins != 0) == (o->merge_writeins != 0) && was.party_first == o->party_first)
+    {
+        return;
+    }
+    if (save)
+    {
+        if (!EeUiCvrOptions_Save(o))
+        {
+            fprintf(stderr, "could not save the options\n");
+        }
+        cw->opts_set = FALSE;
+    }
+    else
+    {
+        cw->opts = *o;
+        cw->opts_set = TRUE;
+    }
+    if (cw->tab != NULL)
+    {
+        refresh_tabulation(cw, EeUiCvrReport_IsFiltered(cw->tab->rep));
+    }
+}
+
+static void co_on_ok(GtkButton *button, gpointer user)
+{
+    CvrOptionsWin *d = (CvrOptionsWin *)user;
+    CvrWindow *cw = d->cw;
+    EeUiCvrOptions o;
+    (void)button;
+    o.merge_writeins = gtk_check_button_get_active(d->merge) ? 1 : 0;
+    o.party_first = gtk_check_button_get_active(d->dem) ? EE_UI_PARTY_DEM : EE_UI_PARTY_REP;
+    gtk_window_destroy(d->win);
+    if (!cw->closed)
+    {
+        set_options(cw, &o, TRUE);
+    }
+}
+
+static void co_on_cancel(GtkButton *button, gpointer user)
+{
+    (void)button;
+    gtk_window_destroy(((CvrOptionsWin *)user)->win);
+}
+
+static void co_on_destroy(GtkWidget *widget, gpointer user)
+{
+    CvrOptionsWin *d = (CvrOptionsWin *)user;
+    (void)widget;
+    if (d->cw->options == d)
+    {
+        d->cw->options = NULL;
+    }
+    cvr_unref(d->cw);
+    g_free(d);
+}
+
+static void show_options(CvrWindow *cw)
+{
+    CvrOptionsWin *d;
+    EeUiCvrOptions o;
+    GtkWidget *box, *label, *bottom, *ok, *cancel, *radios;
+    GtkShortcutController *keys;
+    if (cw->options != NULL)
+    {
+        gtk_window_present(cw->options->win);
+        return;
+    }
+    current_options(cw, &o);
+    d = g_new0(CvrOptionsWin, 1);
+    d->cw = cw;
+    cw->refs++;
+    cw->options = d;
+    d->win = GTK_WINDOW(gtk_window_new());
+    gtk_window_set_title(d->win, "CVR Report Options");
+    gtk_window_set_transient_for(d->win, cw->window);
+    gtk_window_set_modal(d->win, TRUE);
+    gtk_window_set_resizable(d->win, FALSE);
+    gtk_window_set_destroy_with_parent(d->win, TRUE);
+    box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_margin_start(box, 16);
+    gtk_widget_set_margin_end(box, 16);
+    gtk_widget_set_margin_top(box, 16);
+    gtk_widget_set_margin_bottom(box, 16);
+    d->merge = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Merge image and text write-ins"));
+    gtk_check_button_set_active(d->merge, o.merge_writeins != 0);
+    gtk_box_append(GTK_BOX(box), GTK_WIDGET(d->merge));
+    label = gtk_label_new("Party to display first for tabulation:");
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+    gtk_box_append(GTK_BOX(box), label);
+    radios = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 18);
+    gtk_widget_set_margin_start(radios, 10);
+    d->rep = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Republican"));
+    d->dem = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Democratic"));
+    gtk_check_button_set_group(d->dem, d->rep);
+    gtk_check_button_set_active(o.party_first == EE_UI_PARTY_DEM ? d->dem : d->rep, TRUE);
+    gtk_box_append(GTK_BOX(radios), GTK_WIDGET(d->rep));
+    gtk_box_append(GTK_BOX(radios), GTK_WIDGET(d->dem));
+    gtk_box_append(GTK_BOX(box), radios);
+    bottom = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_halign(bottom, GTK_ALIGN_END);
+    gtk_widget_set_margin_top(bottom, 8);
+    ok = gtk_button_new_with_mnemonic("_OK");
+    gtk_widget_add_css_class(ok, "suggested-action");
+    g_signal_connect(ok, "clicked", G_CALLBACK(co_on_ok), d);
+    cancel = gtk_button_new_with_mnemonic("_Cancel");
+    g_signal_connect(cancel, "clicked", G_CALLBACK(co_on_cancel), d);
+    gtk_box_append(GTK_BOX(bottom), ok);
+    gtk_box_append(GTK_BOX(bottom), cancel);
+    gtk_box_append(GTK_BOX(box), bottom);
+    /* Enter is OK, Esc is Cancel, as in a Windows dialog */
+    gtk_window_set_default_widget(d->win, ok);
+    keys = GTK_SHORTCUT_CONTROLLER(gtk_shortcut_controller_new());
+    gtk_shortcut_controller_add_shortcut(
+        keys,
+        gtk_shortcut_new(gtk_shortcut_trigger_parse_string("Escape"),
+                         gtk_named_action_new("window.close")));
+    gtk_widget_add_controller(GTK_WIDGET(d->win), GTK_EVENT_CONTROLLER(keys));
+    gtk_window_set_child(d->win, box);
+    g_signal_connect(d->win, "destroy", G_CALLBACK(co_on_destroy), d);
+    gtk_window_present(d->win);
+    gtk_widget_grab_focus(GTK_WIDGET(d->merge));
+}
+
+static void action_options(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    show_options((CvrWindow *)user);
+}
+
+
+/* -------------------------------------------------------------------------- */
 /* The window                                                                 */
 /* -------------------------------------------------------------------------- */
 
 static void on_destroy(GtkWidget *widget, gpointer user)
 {
     CvrWindow *cw = (CvrWindow *)user;
+    int k;
     (void)widget;
     cw->closed = TRUE;
     if (cw->menu != NULL)
     {
         gtk_widget_unparent(cw->menu);
         cw->menu = NULL;
+    }
+    /* (its reports close with it, as on Windows; on_report_destroy clears each) */
+    if (cw->tab != NULL)
+    {
+        gtk_window_destroy(cw->tab->win);
+    }
+    for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
+    {
+        if (cw->values[k] != NULL)
+        {
+            gtk_window_destroy(cw->values[k]->win);
+        }
     }
     cvr_unref(cw);
 }
@@ -511,7 +1171,22 @@ static gboolean snapshot_actions(gpointer user)
         cvr_unref(cw); /* (snapshot_png's too) */
         return G_SOURCE_REMOVE;
     }
-    if (s->sort >= 0 && (uint32_t)s->sort < EeUiCvr_Columns(cw->cvr))
+    if (s->merge_writeins >= 0 || s->party_first >= 0)
+    {
+        /* --merge-writeins / --party-first: as the Options window's OK, unsaved */
+        EeUiCvrOptions o;
+        current_options(cw, &o);
+        if (s->merge_writeins >= 0)
+        {
+            o.merge_writeins = s->merge_writeins;
+        }
+        if (s->party_first >= 0)
+        {
+            o.party_first = s->party_first;
+        }
+        set_options(cw, &o, FALSE);
+    }
+    if (s->report < 0 && s->sort >= 0 && (uint32_t)s->sort < EeUiCvr_Columns(cw->cvr))
     {
         int asc = 1, k;
         for (k = 0; k < 2; k++)
@@ -552,7 +1227,36 @@ static gboolean snapshot_actions(gpointer user)
         set_rules(cw, (const EeUiRule *)(void *)rules->data, rules->len);
         g_array_unref(rules);
     }
-    if (s->filter_window || s->load_filter != NULL || s->export_filter != NULL)
+    if (s->report >= EE_UI_CVRREP_TABULATION)
+    {
+        show_tabulation(cw, s->report > EE_UI_CVRREP_TABULATION);
+    }
+    else if (s->report >= 0)
+    {
+        show_value_report(cw, s->report);
+        if (cw->values[s->report] != NULL && s->sort >= 0)
+        {
+            /* (a heading click; a second when the first sorted the other way) */
+            CvrReportWin *rw = cw->values[s->report];
+            int asc = 1, k;
+            for (k = 0; k < 2; k++)
+            {
+                EeUiCvrReport_ClickHeading(rw->rep, s->sort);
+                if (EeUiCvrReport_SortColumn(rw->rep, &asc) == s->sort &&
+                    (asc != 0) == (s->ascending != 0))
+                {
+                    break;
+                }
+            }
+            report_show_arrow(rw);
+            g_list_model_items_changed(G_LIST_MODEL(rw->rows), 0, rw->rows->count, rw->rows->count);
+        }
+    }
+    if (s->options_window)
+    {
+        show_options(cw);
+    }
+    else if (s->filter_window || s->load_filter != NULL || s->export_filter != NULL)
     {
         show_filter(cw);
         if (cw->filter != NULL && s->load_filter != NULL)
@@ -572,7 +1276,13 @@ static gboolean snapshot_actions(gpointer user)
 static gboolean snapshot_png(gpointer user)
 {
     CvrWindow *cw = (CvrWindow *)user;
-    GtkWindow *target = cw->filter != NULL ? ee_gtk_filter_window_widget(cw->filter) : cw->window;
+    CvrReportWin *report = cw->snap.report >= EE_UI_CVRREP_TABULATION ? cw->tab
+                           : cw->snap.report >= 0                     ? cw->values[cw->snap.report]
+                                                                      : NULL;
+    GtkWindow *target = cw->options != NULL  ? cw->options->win
+                        : cw->filter != NULL ? ee_gtk_filter_window_widget(cw->filter)
+                        : report != NULL     ? report->win
+                                             : cw->window;
     int wrote = cw->closed ? -1 : ee_gtk_window_png(target, cw->snap_png);
     if (wrote == 0 && ++cw->snap_tries < 15)
     {
@@ -601,13 +1311,24 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
         {"about", action_about, NULL, NULL, NULL, {0}},
         {"filter", action_filter, NULL, NULL, NULL, {0}},
         {"reset-filter", action_reset_filter, NULL, NULL, NULL, {0}},
+        {"options", action_options, NULL, NULL, NULL, {0}},
+        {"tabulate", action_report, NULL, NULL, NULL, {0}},
+        {"tabulate-filtered", action_report, NULL, NULL, NULL, {0}},
+        {"report-batch", action_report, NULL, NULL, NULL, {0}},
+        {"report-precinct", action_report, NULL, NULL, NULL, {0}},
+        {"report-ballot-style", action_report, NULL, NULL, NULL, {0}},
+        {"report-polling-place", action_report, NULL, NULL, NULL, {0}},
+        {"report-device-serial", action_report, NULL, NULL, NULL, {0}},
+        {"report-voting-type", action_report, NULL, NULL, NULL, {0}},
     };
     const char *open_accels[] = {"<Control>o", NULL}, *close_accels[] = {"<Control>w", NULL},
                *quit_accels[] = {"<Control>q", NULL}, *copy_accels[] = {"<Control>c", NULL},
                *filter_accels[] = {"<Control>l", NULL};
     CvrWindow *cw = g_new0(CvrWindow, 1);
-    GMenu *menu = g_menu_new(), *file = g_menu_new(), *edit = g_menu_new(), *filt = g_menu_new(),
+    GMenu *menu = g_menu_new(), *file = g_menu_new(), *edit = g_menu_new(), *options = g_menu_new(),
+          *filt = g_menu_new(), *reports = g_menu_new(), *values = g_menu_new(),
           *help = g_menu_new();
+    int k;
     GtkWidget *header = gtk_header_bar_new(), *menu_button = gtk_menu_button_new();
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), *scroll = gtk_scrolled_window_new();
 
@@ -632,8 +1353,8 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
                                           "win.filter",
                                           filter_accels); /* (Ctrl+L, as on Windows) */
 
-    /* the menu: Windows' File, Edit and Filter (its Reports, Compare and Help come with their
-     * steps) */
+    /* the menu: Windows' File, Edit, Filter and Reports (its ranked-choice rounds, Compare and Help
+     * come with their steps) */
     g_menu_append(file, "Open Voter List\xE2\x80\xA6", "win.open");
     g_menu_append(file, "Open Cast Vote Records\xE2\x80\xA6", "win.open-cvr");
     g_menu_append(file, "Open Voter Roster\xE2\x80\xA6", "win.open-roster");
@@ -641,12 +1362,24 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     g_menu_append(file, "Close Cast Vote Records", "win.close");
     g_menu_append(file, "Quit", "win.quit");
     g_menu_append(edit, "Copy", "win.copy");
+    g_menu_append(options, "Options\xE2\x80\xA6", "win.options");
     g_menu_append(filt, "Filter\xE2\x80\xA6", "win.filter");
     g_menu_append(filt, "Reset Filter", "win.reset-filter");
+    g_menu_append(reports, "Tabulate All CVR Votes\xE2\x80\xA6", "win.tabulate");
+    g_menu_append(reports, "Tabulate Filtered CVR Votes\xE2\x80\xA6", "win.tabulate-filtered");
+    for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
+    {
+        char action[64];
+        g_snprintf(action, sizeof(action), "win.%s", k_report_actions[k]);
+        g_menu_append(values, EeUiCvr_ReportMenuText(k), action);
+    }
     g_menu_append(help, "About Election Explorer", "win.about");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(file));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(edit));
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(options)); /* (Windows' separator) */
     g_menu_append_section(menu, NULL, G_MENU_MODEL(filt));
+    g_menu_append_section(menu, "Reports", G_MENU_MODEL(reports));
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(values)); /* (Windows' separator) */
     g_menu_append_section(menu, NULL, G_MENU_MODEL(help));
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
@@ -655,8 +1388,23 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     g_object_unref(menu);
     g_object_unref(file);
     g_object_unref(edit);
+    g_object_unref(options);
     g_object_unref(filt);
+    g_object_unref(reports);
+    g_object_unref(values);
     g_object_unref(help);
+    /* (grayed as on Windows: the value reports whose column the CVR lacks, the filtered
+     * tabulation while no rule narrows the view) */
+    for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
+    {
+        g_simple_action_set_enabled(
+            G_SIMPLE_ACTION(
+                g_action_map_lookup_action(G_ACTION_MAP(cw->window), k_report_actions[k])),
+            EeUiCvr_ReportAvailable(cvr, k));
+    }
+    g_simple_action_set_enabled(
+        G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(cw->window), "tabulate-filtered")),
+        FALSE);
 
     /* the table: Windows' list with grid lines */
     cw->view = GTK_COLUMN_VIEW(gtk_column_view_new(NULL));

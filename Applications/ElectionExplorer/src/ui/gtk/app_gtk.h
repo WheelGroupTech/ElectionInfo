@@ -166,6 +166,12 @@ typedef struct EeGtkCvrSnapshot
     gboolean filter_window;    /* --filter-window: the PNG is of the Filter window */
     const char *load_filter;   /* --load-filter <file>: Load Filter... in the Filter window */
     const char *export_filter; /* --export-filter <file>: then Export Filter... */
+    int report;                /* --cvr-report <name>: -1 none, EE_UI_CVRREP_* (a value report),
+                                * EE_UI_CVRREP_TABULATION, or one more for the filtered one; the
+                                * PNG is of its window, and --sort clicks its heading */
+    gboolean options_window;   /* --options-window: the PNG is of the Options window */
+    int merge_writeins;        /* --merge-writeins 0|1: as the Options window's OK, unsaved; -1 */
+    int party_first;           /* --party-first rep|dem: the same; -1 for none */
 } EeGtkCvrSnapshot;
 
 /* File > Open Cast Vote Records... (cvr_window.c): the file dialog over @p parent, then the

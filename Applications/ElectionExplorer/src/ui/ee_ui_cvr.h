@@ -15,7 +15,8 @@
  */
 #pragma once
 
-#include "ee_ui_voters.h" /* (EeUiRule) */
+#include "ee_ui_results.h" /* (EE_UI_PARTY_*) */
+#include "ee_ui_voters.h"  /* (EeUiRule) */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -171,10 +172,135 @@ extern "C"
                            char *detail,
                            size_t detailcap);
 
+    /* ---------------------------------------------------------------------- */
+    /* Reports (Windows' Reports menu: Tabulate All / Filtered CVR Votes and   */
+    /* the value reports; Edit > Options...)                                   */
+    /* ---------------------------------------------------------------------- */
+
+    /** The reports: the value reports (Windows' EE_CVRREP_*), then the tabulation. */
+    enum
+    {
+        EE_UI_CVRREP_BATCH = 0,
+        EE_UI_CVRREP_PRECINCT,
+        EE_UI_CVRREP_BALLOTSTYLE,
+        EE_UI_CVRREP_POLLINGPLACE,
+        EE_UI_CVRREP_DEVICESERIAL,
+        EE_UI_CVRREP_VOTINGTYPE,
+        EE_UI_CVRREP_COUNT,
+        EE_UI_CVRREP_TABULATION = EE_UI_CVRREP_COUNT
+    };
+
+    /** Windows' CVR Report Options (kept between runs; the party is the results window's
+     * too). */
+    typedef struct EeUiCvrOptions
+    {
+        int merge_writeins; /* image and text write-ins counted as one "write-in" */
+        int party_first;    /* EE_UI_PARTY_*: in a primary, these contests come first */
+    } EeUiCvrOptions;
+
+    /** The options saved last, or Windows' defaults (merged, Republican first). */
+    void EeUiCvrOptions_Load(EeUiCvrOptions *out);
+
+    /** Save the options, keeping the other saved settings. Returns 0 when it fails. */
+    int EeUiCvrOptions_Save(const EeUiCvrOptions *in);
+
+    /** A value report's menu item ("Display Batch Report…", ...). */
+    const char *EeUiCvr_ReportMenuText(int kind);
+
+    /** 1 when a value report's column is in the CVR with data that is not blank or redacted
+     * (otherwise its menu item is grayed, as on Windows). */
+    int EeUiCvr_ReportAvailable(const EeUiCvr *c, int kind);
+
+    /** A report's rows (a tabulation or a value report), made when it is opened. */
+    typedef struct EeUiCvrReport EeUiCvrReport;
+
+    /**
+     * Tabulate All / Filtered CVR Votes (Windows' Cvr_TabulateReport): every contest's
+     * selections and their votes, for every record or (@p filtered, while a rule is on) the
+     * filter's, with @p o's write-ins and party. NULL with Windows' message ("There are no
+     * contest columns to tabulate.", "No selections were found to tabulate." unless
+     * @p refresh, out of memory); Windows' title for the messages is "Tabulate CVR Votes".
+     */
+    EeUiCvrReport *EeUiCvr_Tabulate(const EeUiCvr *c,
+                                    int filtered,
+                                    const EeUiCvrOptions *o,
+                                    int refresh,
+                                    char *err,
+                                    size_t errcap);
+
+    /**
+     * A value report (Windows' App_ShowCvrValueReport): each value of the report's column
+     * with its number of ballot records (every record, not the filter's), "(blank)" for those
+     * with none, sorted by the value. NULL when the report is not available (no message), or
+     * with Windows' message ("No Batch information available.", out of memory); Windows'
+     * title for them is "Report".
+     */
+    EeUiCvrReport *EeUiCvr_ValueReport(const EeUiCvr *c, int kind, char *err, size_t errcap);
+
+    void EeUiCvrReport_Free(EeUiCvrReport *r);
+
+    /** EE_UI_CVRREP_*; a tabulation's filtered flag. */
+    int EeUiCvrReport_Kind(const EeUiCvrReport *r);
+    int EeUiCvrReport_IsFiltered(const EeUiCvrReport *r);
+
+    /** "CVR Tabulation — <the CVR window's title>" ("(Filtered)" after Tabulation),
+     * "Precinct Report - <first file>". */
+    const char *EeUiCvrReport_Title(const EeUiCvrReport *r);
+
+    /** Windows' window width (680 a tabulation, 440 a value report; 600 high). */
+    int EeUiCvrReport_WindowWidth(const EeUiCvrReport *r);
+
+    uint32_t EeUiCvrReport_Rows(const EeUiCvrReport *r);
+    int EeUiCvrReport_Columns(const EeUiCvrReport *r);
+
+    /** Contest, Selection, Votes; or the value's label and "Number of Ballot Records". */
+    const char *EeUiCvrReport_ColumnTitle(const EeUiCvrReport *r, int col);
+
+    /** Windows' widths at the first window width (the first column takes the rest). */
+    int EeUiCvrReport_ColumnWidth(const EeUiCvrReport *r, int col);
+
+    /** 1 for the count (at the right). */
+    int EeUiCvrReport_ColumnNumeric(const EeUiCvrReport *r, int col);
+
+    const char *EeUiCvrReport_Cell(const EeUiCvrReport *r,
+                                   uint32_t row,
+                                   int col,
+                                   char *buf,
+                                   size_t cap);
+
+    /** A value report sorts by a heading click (again turns it around; the values as numbers
+     * when all are); a tabulation keeps the contests' order, as on Windows. */
+    int EeUiCvrReport_Sortable(const EeUiCvrReport *r);
+    void EeUiCvrReport_ClickHeading(EeUiCvrReport *r, int col);
+    int EeUiCvrReport_SortColumn(const EeUiCvrReport *r, int *ascending);
+
+    /** "N rows — right-click to copy" ("... to Copy or Include/Exclude" for a value report). */
+    const char *EeUiCvrReport_StatusText(const EeUiCvrReport *r);
+
+    /** Copy: the rows given, every column, tab-separated, CR LF after each (malloc'd). */
+    char *EeUiCvrReport_CopyText(const EeUiCvrReport *r, const uint32_t *rows, uint32_t n);
+
+    /** A value report's right-click item for @p row: Include "<value>" (Exclude with
+     * @p exclude; a long value cut short, as on Windows). */
+    void EeUiCvrReport_MenuText(const EeUiCvrReport *r,
+                                uint32_t row,
+                                int exclude,
+                                char *out,
+                                size_t cap);
+
+    /** Include / Exclude: "<column> is <value>" for each of a value report's @p rows, added
+     * to the CVR's filter, which is applied again (the CVR window shows the new rows). Returns
+     * the rules added, or -1 when out of memory. */
+    int EeUiCvr_ReportFilter(EeUiCvr *c,
+                             const EeUiCvrReport *r,
+                             const uint32_t *rows,
+                             uint32_t n,
+                             int exclude);
+
     /**
      * --selftest-cvr: load the files as one CVR without a window and print what the CVR window
      * would show (the title, status line, columns, rows, sorts, Copy, filters and saved
-     * filters); times on stderr. Returns
+     * filters, reports); times on stderr. Returns
      * 0 on success.
      */
     int EeUiCvr_SelfTest(const char *const *paths_utf8, uint32_t n);

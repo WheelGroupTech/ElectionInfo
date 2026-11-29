@@ -30,6 +30,16 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-11-30 — macOS and Linux: the CVR window's Reports (step 3)
+- **What:** the macOS and Linux CVR window's Reports menu and Edit > Options..., as on Windows: Tabulate All / Filtered CVR Votes... (a "CVR Tabulation" window: Contest, Selection, Votes; made again when asked for again or when the options change), the Batch, Precinct, Ballot Style, Polling Place, Device Serial and Voting Type reports (each value's number of ballot records, sortable, grayed when the column is missing or redacted; right-click Include / Exclude into the CVR window's filter), Copy in each, and "CVR Report Options" (merge image and text write-ins; the party shown first), kept between runs. The report windows close with the CVR window.
+- **Where:**
+  - `src/ui/ee_ui_cvr.{h,c}`: `EeUiCvrOptions_Load` / `Save`, `EeUiCvr_ReportMenuText`, `ReportAvailable`, `Tabulate`, `ValueReport`, `ReportFilter`, `EeUiCvrReport_*` (Windows' `Cvr_FindReportColumn`, `Cvr_TabulateReport`, `Cvr_ReportTitle`, `App_ShowCvrValueReport`, `cvr_vreport_sort_cmp`, `CvrValueReport_FilterSelected`, the reports' Copy); the self-test's report part.
+  - `src/ui/gtk/cvr_window.c`: `CvrReportWin` (both kinds of report), the Options window, the Reports and Edit menus; `app_gtk.h`, `app_main.c`: `--cvr-report`, `--options-window`, `--merge-writeins`, `--party-first` with `--cvr`.
+  - `src/ui/macos/cvr_window.m`: `EeCvrReportWindow`, `EeCvrOptionsSheet`; `app_main.m`: the Reports items for CVR windows (Display Load Summary... no longer shown for them), the same options; `app_mac.h`: the new interfaces and `EeCvrSnapshot` fields.
+  - `.github/workflows/election-explorer.yml`: the report lines checked on both runners.
+- **Checked:** Linux and Mac, Debug and Release, no warnings; `--selftest-cvr` the same on both; snapshots of the tabulations, a value report and the Options window on both; Travis G24, Hays G25 and San Francisco G24 tabulated in at most 0.2 s and their value reports made in at most 0.06 s; Linux `ctest` and the CI step pass.
+- **Details:** [cross-platform-design.md, "The CVR window"](docs/cross-platform-design.md#the-cvr-window-2026-11-28).
+
 ### 2026-11-29 — macOS and Linux: the CVR window's Filter (step 2)
 - **What:** Filter > Filter... (Ctrl+L / Cmd-L) and Reset Filter in the macOS and Linux CVR window, as on Windows: the shared Filter window as "Election Explorer CVR Filter" ("Display ballot records matching these conditions:"), "is" / "is not" rules on any column with Include or Exclude, the value chosen from the column's values (typed for a column of whole numbers), rules on and off, Export Filter... and Load Filter...; the records shown are the filter's, in the sort order, and the status line reads "K of N ballot records ... filtered".
 - **Where:**

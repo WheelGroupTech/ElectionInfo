@@ -129,6 +129,11 @@ enum
 @property(assign) BOOL filterWindow;          /* --filter-window: the PNG is of the Filter sheet */
 @property(copy) NSString *loadFilter;         /* --load-filter <file>: Load Filter... in the sheet */
 @property(copy) NSString *exportFilter;       /* --export-filter <file>: then Export Filter... */
+@property(assign) int report;                 /* --cvr-report <name>: -1 none, EE_UI_CVRREP_*, or the
+                                               * tabulation (one more: filtered); --sort clicks its heading */
+@property(assign) BOOL optionsWindow;         /* --options-window: the PNG is of the Settings sheet */
+@property(assign) int mergeWriteins;          /* --merge-writeins 0|1: as the sheet's OK, unsaved; -1 */
+@property(assign) int partyFirst;             /* --party-first rep|dem: the same; -1 for none */
 @end
 
 /* Windows' CVR window (cvr_window.m) */
@@ -141,4 +146,15 @@ enum
 
 /* open these files as Cast Vote Records, as the panel would; @p snap (or nil) for --snapshot */
 + (void)openPaths:(NSArray<NSString *> *)paths over:(NSWindow *)parent snapshot:(EeCvrSnapshot *)snap;
+
+/* Reports (the menu bar's items) and Edit > Options... (the Settings item) */
+- (IBAction)tabulateAll:(id)sender;
+- (IBAction)tabulateFiltered:(id)sender;
+- (IBAction)showCvrReport:(NSMenuItem *)sender; /* (representedObject: EE_UI_CVRREP_*) */
+- (IBAction)showOptions:(id)sender;
+@end
+
+/* a CVR window's tabulation or value report (cvr_window.m): its kind of window for the menu bar */
+@interface EeCvrReportWindow : NSObject
+@property(strong) NSWindow *window;
 @end

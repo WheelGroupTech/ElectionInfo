@@ -5,7 +5,10 @@
  *        Dominion) behind a progress sheet with the ballot records read and Cancel, and opens a
  *        window of its own: every column of the files, a heading click to sort (again to
  *        reverse), Copy (Cmd-C, or the right-click menu), Close, Filter... (Cmd-L; the shared
- *        Filter sheet, Windows' CVR rules) and Reset Filter, and Windows' status line. The
+ *        Filter sheet, Windows' CVR rules) and Reset Filter, Reports (Tabulate All / Filtered
+ *        CVR Votes, the Batch, Precinct, Ballot Style, Polling Place, Device Serial and Voting
+ *        Type reports with Include / Exclude), Settings (Windows' CVR Report Options), and
+ *        Windows' status line. The
  *        loader's note (a scanned Hart PDF's OCR) follows in a message. The rows come from the
  *        engine through ee_ui_cvr.h (plain C). Compiled with ARC.
  */
@@ -26,16 +29,407 @@ static NSString *ns_utf8(const char *s)
 @implementation EeCvrSnapshot
 @end
 
+@class EeCvrOptionsSheet;
+
 @interface EeCvrWindow () <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSMenuDelegate,
                            NSMenuItemValidation, EeFilterHost>
 @property(strong) NSTableView *table;
 @property(strong) EeFilterSheet *filterSheet; /* the Filter sheet while it is open */
+@property(strong) EeCvrReportWindow *tab;      /* the tabulation window while it is open */
+@property(strong) NSMutableArray *values;      /* the value reports' windows (NSNull: none) */
+@property(strong) EeCvrOptionsSheet *optionsSheet; /* the Settings sheet while it is open */
+@property(assign) BOOL optsSet; /* --merge-writeins / --party-first: opts, not the saved ones */
+@property(assign) EeUiCvrOptions opts;
+- (void)reportClosed:(EeCvrReportWindow *)report;
+- (void)filterReport:(const EeUiCvrReport *)rep rows:(const uint32_t *)rows count:(uint32_t)n exclude:(BOOL)exclude;
+- (void)setOptions:(EeUiCvrOptions)o save:(BOOL)save;
 @property(strong) NSTextField *status;
 @property(assign) EeUiCvr *cvr;
 @property(strong) EeCvrSnapshot *snap; /* --snapshot (nil: none) */
 @end
 
 static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
+
+/* -------------------------------------------------------------------------- */
+/* Reports (Windows' Tabulate All / Filtered CVR Votes and value reports: a   */
+/* window each, closed with the CVR window)                                   */
+/* -------------------------------------------------------------------------- */
+
+@interface EeCvrReportWindow () <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSMenuDelegate,
+                                 NSMenuItemValidation>
+@property(weak) EeCvrWindow *owner;
+@property(assign) EeUiCvrReport *rep;
+@property(strong) NSTableView *table;
+@property(strong) NSTextField *status;
+@end
+
+@implementation EeCvrReportWindow
+
+/* a report's window, taking @p rep over (Windows' size, below and right of the CVR window's
+ * corner, not kept above it) */
+- (instancetype)initWithOwner:(EeCvrWindow *)owner report:(EeUiCvrReport *)rep
+{
+    NSScrollView *scroll;
+    NSView *content;
+    NSRect frame;
+    self = [super init];
+    if (self == nil)
+    {
+        EeUiCvrReport_Free(rep);
+        return nil;
+    }
+    self.owner = owner;
+    self.rep = rep;
+    self.table = [[NSTableView alloc] initWithFrame:NSZeroRect];
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    self.table.allowsColumnReordering = NO;
+    self.table.allowsColumnSelection = NO;
+    self.table.allowsMultipleSelection = YES;
+    self.table.usesAlternatingRowBackgroundColors = YES;
+    /* (Windows' columns fit the window: the first takes what is left) */
+    self.table.columnAutoresizingStyle = NSTableViewFirstColumnOnlyAutoresizingStyle;
+    self.table.gridStyleMask = NSTableViewSolidVerticalGridLineMask | NSTableViewSolidHorizontalGridLineMask;
+    if (@available(macOS 11.0, *))
+    {
+        self.table.style = NSTableViewStylePlain;
+    }
+    self.table.menu = [[NSMenu alloc] initWithTitle:@""];
+    self.table.menu.delegate = self;
+    self.window = [[NSWindow alloc]
+        initWithContentRect:NSMakeRect(0, 0, EeUiCvrReport_WindowWidth(rep), 600) /* (Windows' size) */
+                  styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
+                            NSWindowStyleMaskResizable
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    self.window.delegate = self;
+    self.window.releasedWhenClosed = NO;
+    self.window.tabbingMode = NSWindowTabbingModeDisallowed;
+    frame = owner.window.frame;
+    [self.window setFrameTopLeftPoint:NSMakePoint(NSMinX(frame) + 48, NSMaxY(frame) - 48)];
+    content = self.window.contentView;
+    scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+    scroll.documentView = self.table;
+    scroll.hasVerticalScroller = YES;
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    self.status = [NSTextField labelWithString:@""];
+    self.status.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.status.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.status setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                          forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [content addSubview:scroll];
+    [content addSubview:self.status];
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [scroll.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.status.topAnchor constant:-6],
+        [self.status.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:10],
+        [self.status.trailingAnchor constraintLessThanOrEqualToAnchor:content.trailingAnchor constant:-10],
+        [self.status.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-6],
+    ]];
+    [self rebuild];
+    [self.window makeKeyAndOrderFront:nil];
+    [self.window makeFirstResponder:self.table];
+    return self;
+}
+
+- (void)dealloc
+{
+    EeUiCvrReport_Free(_rep);
+}
+
+- (void)close
+{
+    [self.window close]; /* (windowWillClose: tells the owner) */
+}
+
+- (void)windowWillClose:(NSNotification *)note
+{
+    EeCvrWindow *owner = self.owner;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      /* (kept until its window has finished closing) */
+      [owner reportClosed:self];
+    });
+}
+
+/* @p rep in place of the report shown (a tabulation made again) */
+- (void)replaceReport:(EeUiCvrReport *)rep
+{
+    EeUiCvrReport_Free(self.rep);
+    self.rep = rep;
+    [self rebuild];
+}
+
+/* the report's columns at Windows' widths (wider when a heading needs it), its rows, arrow,
+ * title and status line */
+- (void)rebuild
+{
+    NSFont *font = [NSFont monospacedDigitSystemFontOfSize:NSFont.smallSystemFontSize weight:NSFontWeightRegular];
+    int c, nc = EeUiCvrReport_Columns(self.rep);
+    while (self.table.tableColumns.count > 0)
+    {
+        [self.table removeTableColumn:self.table.tableColumns.lastObject];
+    }
+    for (c = 0; c < nc; c++)
+    {
+        NSTableColumn *col = [[NSTableColumn alloc] initWithIdentifier:[NSString stringWithFormat:@"%d", c]];
+        NSTextFieldCell *cell = [[NSTextFieldCell alloc] initTextCell:@""];
+        NSString *title = ns_utf8(EeUiCvrReport_ColumnTitle(self.rep, c));
+        CGFloat need = [title sizeWithAttributes:@{NSFontAttributeName : col.headerCell.font}].width + 24;
+        col.title = title;
+        cell.font = font;
+        cell.lineBreakMode = NSLineBreakByTruncatingTail;
+        cell.alignment = EeUiCvrReport_ColumnNumeric(self.rep, c) ? NSTextAlignmentRight : NSTextAlignmentLeft;
+        col.dataCell = cell;
+        col.minWidth = 30;
+        col.resizingMask = c == 0 ? (NSTableColumnAutoresizingMask | NSTableColumnUserResizingMask)
+                                  : NSTableColumnUserResizingMask;
+        col.width = MAX(need, EeUiCvrReport_ColumnWidth(self.rep, c));
+        [self.table addTableColumn:col];
+    }
+    self.table.rowHeight = font.boundingRectForFont.size.height + 3;
+    self.window.title = ns_utf8(EeUiCvrReport_Title(self.rep));
+    [self.table deselectAll:nil];
+    [self showSortArrow];
+    [self.table reloadData];
+    self.status.stringValue = ns_utf8(EeUiCvrReport_StatusText(self.rep));
+}
+
+- (void)showSortArrow
+{
+    int asc = 1, sorted = EeUiCvrReport_SortColumn(self.rep, &asc);
+    self.table.highlightedTableColumn = nil;
+    for (NSTableColumn *col in self.table.tableColumns)
+    {
+        BOOL is = col.identifier.integerValue == sorted;
+        [self.table
+            setIndicatorImage:(is ? [NSImage imageNamed:asc ? @"NSAscendingSortIndicator" : @"NSDescendingSortIndicator"]
+                                  : nil)
+                inTableColumn:col];
+        if (is)
+        {
+            self.table.highlightedTableColumn = col;
+        }
+    }
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView
+{
+    return EeUiCvrReport_Rows(self.rep);
+}
+
+- (id)tableView:(NSTableView *)tableView objectValueForTableColumn:(NSTableColumn *)column row:(NSInteger)row
+{
+    char cell[1024];
+    return ns_utf8(
+        EeUiCvrReport_Cell(self.rep, (uint32_t)row, (int)column.identifier.integerValue, cell, sizeof(cell)));
+}
+
+- (BOOL)tableView:(NSTableView *)tableView shouldEditTableColumn:(NSTableColumn *)column row:(NSInteger)row
+{
+    return NO;
+}
+
+/* a value report's heading click, as on Windows: again turns it around, a new column A to Z (a
+ * tabulation keeps the contests' order) */
+- (void)clickColumn:(int)column
+{
+    if (!EeUiCvrReport_Sortable(self.rep))
+    {
+        return;
+    }
+    EeUiCvrReport_ClickHeading(self.rep, column);
+    [self showSortArrow];
+    [self.table deselectAll:nil];
+    [self.table reloadData];
+}
+
+- (void)tableView:(NSTableView *)tableView didClickTableColumn:(NSTableColumn *)column
+{
+    [self clickColumn:(int)column.identifier.integerValue];
+}
+
+- (NSMutableData *)selectedRows
+{
+    NSMutableData *rows = [NSMutableData data];
+    [self.table.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+      uint32_t r = (uint32_t)i;
+      [rows appendBytes:&r length:sizeof(r)];
+    }];
+    return rows;
+}
+
+/* Copy (Cmd-C or the right-click menu): the selected rows, every column, tab-separated */
+- (IBAction)copy:(id)sender
+{
+    NSMutableData *rows = [self selectedRows];
+    char *text;
+    if (rows.length == 0)
+    {
+        return;
+    }
+    text = EeUiCvrReport_CopyText(self.rep, (const uint32_t *)rows.bytes, (uint32_t)(rows.length / sizeof(uint32_t)));
+    if (text != NULL)
+    {
+        [NSPasteboard.generalPasteboard clearContents];
+        [NSPasteboard.generalPasteboard setString:ns_utf8(text) forType:NSPasteboardTypeString];
+        free(text);
+    }
+}
+
+/* Include / Exclude: "<column> is <value>" for each selected row, in the CVR window's filter */
+- (void)filterSelected:(BOOL)exclude
+{
+    NSMutableData *rows = [self selectedRows];
+    if (self.owner == nil || rows.length == 0)
+    {
+        return;
+    }
+    [self.owner filterReport:self.rep
+                        rows:(const uint32_t *)rows.bytes
+                       count:(uint32_t)(rows.length / sizeof(uint32_t))
+                     exclude:exclude];
+}
+
+- (void)includeSelected:(id)sender
+{
+    [self filterSelected:NO];
+}
+
+- (void)excludeSelected:(id)sender
+{
+    [self filterSelected:YES];
+}
+
+/* the right-click menu, as on Windows: Copy; a value report's Include / Exclude "<value>" (the
+ * row clicked selected first; Export Selected... and Export All... come with the export) */
+- (void)menuNeedsUpdate:(NSMenu *)menu
+{
+    NSInteger row = self.table.clickedRow;
+    char text[256];
+    [menu removeAllItems];
+    if (row < 0)
+    {
+        return;
+    }
+    if (![self.table.selectedRowIndexes containsIndex:(NSUInteger)row])
+    {
+        [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+    }
+    [menu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@""].target = self;
+    if (EeUiCvrReport_Sortable(self.rep))
+    {
+        [menu addItem:[NSMenuItem separatorItem]];
+        EeUiCvrReport_MenuText(self.rep, (uint32_t)row, 0, text, sizeof(text));
+        [menu addItemWithTitle:ns_utf8(text) action:@selector(includeSelected:) keyEquivalent:@""].target = self;
+        EeUiCvrReport_MenuText(self.rep, (uint32_t)row, 1, text, sizeof(text));
+        [menu addItemWithTitle:ns_utf8(text) action:@selector(excludeSelected:) keyEquivalent:@""].target = self;
+    }
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item
+{
+    if (item.action == @selector(copy:) || item.action == @selector(includeSelected:) ||
+        item.action == @selector(excludeSelected:))
+    {
+        return self.table.numberOfSelectedRows > 0 && (item.action == @selector(copy:) || self.owner != nil);
+    }
+    return YES;
+}
+
+@end
+
+/* Edit > Options... (the Settings item, Cmd-,): Windows' "CVR Report Options" */
+@interface EeCvrOptionsSheet : NSObject
+@property(weak) EeCvrWindow *owner;
+@property(strong) NSWindow *sheet;
+@property(strong) NSButton *merge;
+@property(strong) NSButton *rep;
+@property(strong) NSButton *dem;
+@end
+
+@implementation EeCvrOptionsSheet
+
+- (instancetype)initWithOwner:(EeCvrWindow *)owner options:(EeUiCvrOptions)o
+{
+    NSView *v;
+    NSTextField *party;
+    NSButton *ok, *cancel;
+    self = [super init];
+    if (self == nil)
+    {
+        return nil;
+    }
+    self.owner = owner;
+    self.sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 340, 150)
+                                             styleMask:NSWindowStyleMaskTitled
+                                               backing:NSBackingStoreBuffered
+                                                 defer:NO];
+    self.sheet.title = @"CVR Report Options";
+    v = self.sheet.contentView;
+    self.merge = [NSButton checkboxWithTitle:@"Merge image and text write-ins" target:nil action:nil];
+    self.merge.state = o.merge_writeins ? NSControlStateValueOn : NSControlStateValueOff;
+    party = [NSTextField labelWithString:@"Party to display first for tabulation:"];
+    /* (radio buttons with one action are one group) */
+    self.rep = [NSButton radioButtonWithTitle:@"Republican" target:self action:@selector(partyChosen:)];
+    self.dem = [NSButton radioButtonWithTitle:@"Democratic" target:self action:@selector(partyChosen:)];
+    (o.party_first == EE_UI_PARTY_DEM ? self.dem : self.rep).state = NSControlStateValueOn;
+    ok = [NSButton buttonWithTitle:@"OK" target:self action:@selector(ok:)];
+    ok.keyEquivalent = @"\r";
+    cancel = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancel:)];
+    cancel.keyEquivalent = @"\033";
+    for (NSView *sub in @[ self.merge, party, self.rep, self.dem, ok, cancel ])
+    {
+        sub.translatesAutoresizingMaskIntoConstraints = NO;
+        [v addSubview:sub];
+    }
+    [NSLayoutConstraint activateConstraints:@[
+        [self.merge.topAnchor constraintEqualToAnchor:v.topAnchor constant:18],
+        [self.merge.leadingAnchor constraintEqualToAnchor:v.leadingAnchor constant:18],
+        [party.topAnchor constraintEqualToAnchor:self.merge.bottomAnchor constant:14],
+        [party.leadingAnchor constraintEqualToAnchor:self.merge.leadingAnchor],
+        [self.rep.topAnchor constraintEqualToAnchor:party.bottomAnchor constant:8],
+        [self.rep.leadingAnchor constraintEqualToAnchor:self.merge.leadingAnchor constant:10],
+        [self.dem.centerYAnchor constraintEqualToAnchor:self.rep.centerYAnchor],
+        [self.dem.leadingAnchor constraintEqualToAnchor:self.rep.trailingAnchor constant:24],
+        [cancel.topAnchor constraintEqualToAnchor:self.rep.bottomAnchor constant:20],
+        [cancel.bottomAnchor constraintEqualToAnchor:v.bottomAnchor constant:-16],
+        [cancel.trailingAnchor constraintEqualToAnchor:v.trailingAnchor constant:-16],
+        [ok.centerYAnchor constraintEqualToAnchor:cancel.centerYAnchor],
+        [ok.trailingAnchor constraintEqualToAnchor:cancel.leadingAnchor constant:-8],
+        [ok.widthAnchor constraintEqualToAnchor:cancel.widthAnchor],
+    ]];
+    return self;
+}
+
+- (void)partyChosen:(id)sender
+{
+}
+
+- (void)close
+{
+    [self.owner.window endSheet:self.sheet];
+    self.owner.optionsSheet = nil;
+}
+
+- (void)ok:(id)sender
+{
+    EeUiCvrOptions o;
+    EeCvrWindow *owner = self.owner;
+    o.merge_writeins = self.merge.state == NSControlStateValueOn;
+    o.party_first = self.dem.state == NSControlStateValueOn ? EE_UI_PARTY_DEM : EE_UI_PARTY_REP;
+    [self close];
+    [owner setOptions:o save:YES];
+}
+
+- (void)cancel:(id)sender
+{
+    [self close];
+}
+
+@end
+
 
 @implementation EeCvrWindow
 
@@ -83,6 +477,11 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
     }
     self.cvr = cvr;
     self.snap = snap;
+    self.values = [NSMutableArray array];
+    for (int k = 0; k < EE_UI_CVRREP_COUNT; k++)
+    {
+        [self.values addObject:NSNull.null];
+    }
     self.table = [[NSTableView alloc] initWithFrame:NSZeroRect];
     self.table.dataSource = self;
     self.table.delegate = self;
@@ -176,6 +575,15 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
 
 - (void)windowWillClose:(NSNotification *)note
 {
+    /* (its reports close with it, as on Windows) */
+    [self.tab close];
+    for (id report in [self.values copy])
+    {
+        if (report != (id)NSNull.null)
+        {
+            [(EeCvrReportWindow *)report close];
+        }
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
       /* (kept until its window has finished closing) */
       [g_cvrs removeObject:self];
@@ -282,11 +690,194 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
     {
         return self.table.numberOfSelectedRows > 0;
     }
-    if (item.action == @selector(showFilter:) || item.action == @selector(resetFilter:))
+    if (item.action == @selector(showFilter:) || item.action == @selector(resetFilter:) ||
+        item.action == @selector(showOptions:))
     {
         return self.window.attachedSheet == nil; /* (Reset Filter never grayed, as on Windows) */
     }
+    if (item.action == @selector(tabulateFiltered:))
+    {
+        return EeUiCvr_IsFiltered(self.cvr); /* (as on Windows: while a filter narrows the view) */
+    }
+    if (item.action == @selector(showCvrReport:))
+    {
+        return EeUiCvr_ReportAvailable(self.cvr, [item.representedObject intValue]);
+    }
     return YES;
+}
+
+/* ---- Reports (Windows' Reports menu; Edit > Options..., the Settings item) ---- */
+
+/* the options for a tabulation: as saved (Windows' g_settings), or --merge-writeins and
+ * --party-first's */
+- (EeUiCvrOptions)currentOptions
+{
+    EeUiCvrOptions o;
+    if (self.optsSet)
+    {
+        return self.opts;
+    }
+    EeUiCvrOptions_Load(&o);
+    return o;
+}
+
+/* the Settings sheet's OK (and --merge-writeins, --party-first): saved, and an open tabulation
+ * made again, when changed (Windows' App_ShowCvrOptions) */
+- (void)setOptions:(EeUiCvrOptions)o save:(BOOL)save
+{
+    EeUiCvrOptions was = [self currentOptions];
+    if ((was.merge_writeins != 0) == (o.merge_writeins != 0) && was.party_first == o.party_first)
+    {
+        return;
+    }
+    if (save)
+    {
+        if (!EeUiCvrOptions_Save(&o))
+        {
+            fprintf(stderr, "could not save the options\n");
+        }
+        self.optsSet = NO;
+    }
+    else
+    {
+        self.opts = o;
+        self.optsSet = YES;
+    }
+    if (self.tab != nil)
+    {
+        [self refreshTabulation:EeUiCvrReport_IsFiltered(self.tab.rep)];
+    }
+}
+
+- (IBAction)showOptions:(id)sender
+{
+    if (self.optionsSheet != nil || self.window.attachedSheet != nil)
+    {
+        return;
+    }
+    self.optionsSheet = [[EeCvrOptionsSheet alloc] initWithOwner:self options:[self currentOptions]];
+    [self.window beginSheet:self.optionsSheet.sheet completionHandler:nil];
+}
+
+- (void)alert:(NSString *)message
+{
+    NSAlert *a = [[NSAlert alloc] init];
+    a.messageText = message;
+    [a beginSheetModalForWindow:self.window completionHandler:nil];
+}
+
+/* the open tabulation made again (Settings, or the other kind asked for), as Windows'
+ * App_RefreshCvrReport: the old one stays when out of memory */
+- (void)refreshTabulation:(BOOL)filtered
+{
+    EeUiCvrOptions o = [self currentOptions];
+    char err[256];
+    EeUiCvrReport *rep = EeUiCvr_Tabulate(self.cvr, filtered ? 1 : 0, &o, 1, err, sizeof(err));
+    if (rep != NULL)
+    {
+        [self.tab replaceReport:rep];
+    }
+}
+
+/* Reports > Tabulate All / Filtered CVR Votes...: one tabulation window per CVR window; asked for
+ * again, it is made again of that kind and brought forward */
+- (void)showTabulation:(BOOL)filtered
+{
+    EeUiCvrOptions o;
+    EeUiCvrReport *rep;
+    char err[256];
+    if (EeUiCvr_Columns(self.cvr) <= EeUiCvr_KeyColumns(self.cvr) || EeUiCvr_AllRows(self.cvr) == 0)
+    {
+        [self alert:@"There are no contest columns to tabulate."];
+        return;
+    }
+    if (self.tab != nil)
+    {
+        [self refreshTabulation:filtered];
+        [self.tab.window makeKeyAndOrderFront:nil];
+        return;
+    }
+    o = [self currentOptions];
+    rep = EeUiCvr_Tabulate(self.cvr, filtered ? 1 : 0, &o, 0, err, sizeof(err));
+    if (rep == NULL)
+    {
+        [self alert:ns_utf8(err)];
+        return;
+    }
+    self.tab = [[EeCvrReportWindow alloc] initWithOwner:self report:rep];
+}
+
+- (IBAction)tabulateAll:(id)sender
+{
+    [self showTabulation:NO];
+}
+
+- (IBAction)tabulateFiltered:(id)sender
+{
+    [self showTabulation:YES];
+}
+
+/* Reports > Display <value> Report...: one window per report (the open one brought forward) */
+- (void)showValueReport:(int)kind
+{
+    EeUiCvrReport *rep;
+    char err[256];
+    if (kind < 0 || kind >= EE_UI_CVRREP_COUNT)
+    {
+        return;
+    }
+    if (self.values[kind] != (id)NSNull.null)
+    {
+        [((EeCvrReportWindow *)self.values[kind]).window makeKeyAndOrderFront:nil];
+        return;
+    }
+    rep = EeUiCvr_ValueReport(self.cvr, kind, err, sizeof(err));
+    if (rep == NULL)
+    {
+        if (err[0] != '\0')
+        {
+            [self alert:ns_utf8(err)];
+        }
+        return;
+    }
+    self.values[kind] = [[EeCvrReportWindow alloc] initWithOwner:self report:rep];
+}
+
+- (IBAction)showCvrReport:(NSMenuItem *)sender
+{
+    [self showValueReport:[sender.representedObject intValue]];
+}
+
+- (void)reportClosed:(EeCvrReportWindow *)report
+{
+    NSUInteger k;
+    if (self.tab == report)
+    {
+        self.tab = nil;
+    }
+    for (k = 0; k < self.values.count; k++)
+    {
+        if (self.values[k] == report)
+        {
+            self.values[k] = NSNull.null;
+        }
+    }
+}
+
+/* a value report's Include / Exclude: rules in this window's filter */
+- (void)filterReport:(const EeUiCvrReport *)rep rows:(const uint32_t *)rows count:(uint32_t)n exclude:(BOOL)exclude
+{
+    int added = EeUiCvr_ReportFilter(self.cvr, rep, rows, n, exclude ? 1 : 0);
+    if (added < 0)
+    {
+        [self alert:@"Out of memory."];
+    }
+    if (added > 0)
+    {
+        [self.table deselectAll:nil];
+        [self.table reloadData];
+        self.status.stringValue = ns_utf8(EeUiCvr_StatusText(self.cvr));
+    }
 }
 
 /* ---- Filter (Windows' CVR Filter window: the shared Filter sheet) ---- */
@@ -419,7 +1010,22 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
 - (void)snapshotActions
 {
     EeCvrSnapshot *s = self.snap;
-    if (s.sort >= 0 && (uint32_t)s.sort < EeUiCvr_Columns(self.cvr))
+    EeCvrReportWindow *report = nil;
+    if (s.mergeWriteins >= 0 || s.partyFirst >= 0)
+    {
+        /* --merge-writeins / --party-first: as the Settings sheet's OK, unsaved */
+        EeUiCvrOptions o = [self currentOptions];
+        if (s.mergeWriteins >= 0)
+        {
+            o.merge_writeins = s.mergeWriteins;
+        }
+        if (s.partyFirst >= 0)
+        {
+            o.party_first = s.partyFirst;
+        }
+        [self setOptions:o save:NO];
+    }
+    if (s.report < 0 && s.sort >= 0 && (uint32_t)s.sort < EeUiCvr_Columns(self.cvr))
     {
         int asc = 1, k;
         for (k = 0; k < 2; k++)
@@ -455,7 +1061,34 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
         }
         [self setRules:(const EeUiRule *)rules.bytes count:rules.length / sizeof(EeUiRule)];
     }
-    if (s.filterWindow || s.loadFilter != nil || s.exportFilter != nil)
+    if (s.report >= EE_UI_CVRREP_TABULATION)
+    {
+        [self showTabulation:s.report > EE_UI_CVRREP_TABULATION];
+        report = self.tab;
+    }
+    else if (s.report >= 0)
+    {
+        [self showValueReport:s.report];
+        report = self.values[s.report] != (id)NSNull.null ? self.values[s.report] : nil;
+        if (report != nil && s.sort >= 0)
+        {
+            int asc = 1, k;
+            for (k = 0; k < 2; k++)
+            {
+                /* (a heading click; a second when the first sorted the other way) */
+                [report clickColumn:s.sort];
+                if (EeUiCvrReport_SortColumn(report.rep, &asc) == s.sort && (asc != 0) == s.ascending)
+                {
+                    break;
+                }
+            }
+        }
+    }
+    if (s.optionsWindow)
+    {
+        [self showOptions:nil];
+    }
+    else if (s.filterWindow || s.loadFilter != nil || s.exportFilter != nil)
     {
         [self showFilter:nil];
         if (s.loadFilter != nil)
@@ -468,7 +1101,10 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
         }
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-      NSWindow *target = self.filterSheet != nil ? self.filterSheet.sheet : self.window;
+      NSWindow *target = self.optionsSheet != nil  ? self.optionsSheet.sheet
+                         : self.filterSheet != nil ? self.filterSheet.sheet
+                         : report != nil           ? report.window
+                                                   : self.window;
       NSView *v = target.contentView.superview ?: target.contentView;
       NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
       [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
@@ -476,6 +1112,10 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
       if (self.filterSheet != nil)
       {
           [self.filterSheet close]; /* (terminate: does nothing while a sheet is open) */
+      }
+      if (self.optionsSheet != nil)
+      {
+          [self.optionsSheet close];
       }
       if (self.window.attachedSheet != nil)
       {

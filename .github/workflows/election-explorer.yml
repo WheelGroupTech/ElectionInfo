@@ -192,6 +192,17 @@ jobs:
           grep -qF "load filter: 1 , 3 rules" cvr.txt
           grep -qF "load other filter: 1 Loaded 1 rule. 2 rules could not be used here:, 1 rules" cvr.txt
           grep -qF "filter reset: ok 1, filtered 0, 12 rows" cvr.txt
+          grep -qF "report menu: Display Batch Report… (grayed)" cvr.txt
+          grep -qF "report menu: Display Precinct Report… (available)" cvr.txt
+          grep -qF "report: \"CVR Tabulation — sample_cvr.csv — Cast Vote Records\", 680 wide, 17 rows, sortable 0, sorted by -1 ascending 1" cvr.txt
+          grep -qF "report columns: Contest(356) | Selection(213) | Votes(90, right)" cvr.txt
+          grep -qF "report row 5: Council Member, City of Sample | Dan Park | 5" cvr.txt
+          grep -qF "report: \"CVR Tabulation (Filtered) — sample_cvr.csv — Cast Vote Records\", 680 wide, 11 rows, sortable 0, sorted by -1 ascending 1" cvr.txt
+          grep -qF "tabulate write-ins apart, Democratic first: 17 rows" cvr.txt
+          grep -qF "report columns: Precinct(249) | Number of Ballot Records(170, right)" cvr.txt
+          grep -qF "report: \"Precinct Report - sample_cvr.csv\", 440 wide, 3 rows, sortable 1, sorted by 1 ascending 0" cvr.txt
+          grep -qF "report menu: Include \"103\" | Exclude \"103\"" cvr.txt
+          grep -qF "report: \"Ballot Style Report - sample_cvr.csv\", 440 wide, 3 rows, sortable 1, sorted by 0 ascending 1" cvr.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -359,3 +370,14 @@ jobs:
           grep -qF "load filter: 1 , 3 rules" cvr.txt
           grep -qF "load other filter: 1 Loaded 1 rule. 2 rules could not be used here:, 1 rules" cvr.txt
           grep -qF "filter reset: ok 1, filtered 0, 12 rows" cvr.txt
+          grep -qF "report menu: Display Batch Report… (grayed)" cvr.txt
+          grep -qF "report menu: Display Precinct Report… (available)" cvr.txt
+          grep -qF "report: \"CVR Tabulation — sample_cvr.csv — Cast Vote Records\", 680 wide, 17 rows, sortable 0, sorted by -1 ascending 1" cvr.txt
+          grep -qF "report columns: Contest(356) | Selection(213) | Votes(90, right)" cvr.txt
+          grep -qF "report row 5: Council Member, City of Sample | Dan Park | 5" cvr.txt
+          grep -qF "report: \"CVR Tabulation (Filtered) — sample_cvr.csv — Cast Vote Records\", 680 wide, 11 rows, sortable 0, sorted by -1 ascending 1" cvr.txt
+          grep -qF "tabulate write-ins apart, Democratic first: 17 rows" cvr.txt
+          grep -qF "report columns: Precinct(249) | Number of Ballot Records(170, right)" cvr.txt
+          grep -qF "report: \"Precinct Report - sample_cvr.csv\", 440 wide, 3 rows, sortable 1, sorted by 1 ascending 0" cvr.txt
+          grep -qF "report menu: Include \"103\" | Exclude \"103\"" cvr.txt
+          grep -qF "report: \"Ballot Style Report - sample_cvr.csv\", 440 wide, 3 rows, sortable 1, sorted by 0 ascending 1" cvr.txt

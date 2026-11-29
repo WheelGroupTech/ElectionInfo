@@ -8,6 +8,7 @@
 #include "ee_ui_cvr.h"
 #include "ee_cvr.h"
 #include "filter.h"
+#include "settings.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +32,8 @@ struct EeUiCvr
     uint32_t *disp;        /* while filtered: the rows shown (physical rows, sort order) */
     uint32_t disp_count;
     int filt_active;       /* a rule is on (Windows' cw->filt_active) */
+    int rep_avail[EE_UI_CVRREP_COUNT];    /* the value reports offered */
+    uint32_t rep_col[EE_UI_CVRREP_COUNT]; /* and their columns */
     char status[320];
 };
 
@@ -177,6 +180,8 @@ static void cb_cat(CBuf *b, const char *s, size_t n)
 /* -------------------------------------------------------------------------- */
 /* Loading (Windows' CvrLoadThreadProc and App_BeginOpenCvr)                  */
 /* -------------------------------------------------------------------------- */
+
+static void find_reports(EeUiCvr *c); /* (Reports) */
 
 typedef struct ProgressCx
 {
@@ -415,6 +420,7 @@ int EeUiCvr_Load(const char *const *paths_utf8,
         StringCchCopyA(err, errcap, "Out of memory.");
         return EE_UI_CVR_ERROR;
     }
+    find_reports(c);
     *out = c;
     return EE_UI_CVR_OK;
 }
@@ -1087,6 +1093,586 @@ int EeUiCvr_LoadFilter(const EeUiCvr *c,
 }
 
 /* -------------------------------------------------------------------------- */
+/* Reports (Windows' Reports menu: Tabulate All / Filtered CVR Votes, the     */
+/* value reports; Edit > Options...)                                          */
+/* -------------------------------------------------------------------------- */
+
+struct EeUiCvrReport
+{
+    int kind;                /* EE_UI_CVRREP_* */
+    int filtered;            /* a tabulation of the filter's records */
+    char *title;             /* the window's title */
+    char status[160];
+    EeCvrTally *tally;       /* a tabulation's rows */
+    EeCvrValueCount *values; /* a value report's rows, in the sort order */
+    uint32_t count;
+    uint32_t column;         /* a value report's column of the CVR */
+    int numeric;             /* every value a run of digits: sorted as numbers */
+    int sort_col;            /* 0 the value, 1 the count */
+    int sort_asc;
+};
+
+/* (Windows' Cvr_ReportColumnTitle) */
+static const wchar_t *const k_report_labels[EE_UI_CVRREP_COUNT] =
+    {L"Batch", L"Precinct", L"Ballot Style", L"Polling Place", L"Device Serial", L"Voting Type"};
+
+/* (Windows' Reports menu) */
+static const char *const k_report_menu[EE_UI_CVRREP_COUNT] = {
+    "Display Batch Report\xE2\x80\xA6",
+    "Display Precinct Report\xE2\x80\xA6",
+    "Display Ballot Style Report\xE2\x80\xA6",
+    "Display Polling Place Report\xE2\x80\xA6",
+    "Display Device Serial Report\xE2\x80\xA6",
+    "Display Voting Type Report\xE2\x80\xA6"};
+
+/* (Windows' Cvr_FindReportColumn: Hart's "Batch Number"; Dominion's Precinct Portion, Ballot
+ * Type and Counting Group) */
+static int find_report_column(const EeCvrTable *t, int kind, uint32_t *col)
+{
+    if (EeCvr_FindColumnByTitle(t, k_report_labels[kind], col))
+    {
+        return 1;
+    }
+    switch (kind)
+    {
+        case EE_UI_CVRREP_BATCH:
+            return EeCvr_FindColumnByTitle(t, L"Batch Number", col);
+        case EE_UI_CVRREP_PRECINCT:
+            return EeCvr_FindColumnByTitle(t, L"Precinct Portion", col);
+        case EE_UI_CVRREP_BALLOTSTYLE:
+            return EeCvr_FindColumnByTitle(t, L"Ballot Type", col);
+        case EE_UI_CVRREP_VOTINGTYPE:
+            return EeCvr_FindColumnByTitle(t, L"Counting Group", col);
+        default:
+            return 0;
+    }
+}
+
+/* (Windows' App_CreateCvrWindow: which value reports the menu offers, once) */
+static void find_reports(EeUiCvr *c)
+{
+    int k;
+    for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
+    {
+        uint32_t col = 0;
+        c->rep_avail[k] =
+            find_report_column(&c->table, k, &col) && EeCvr_ColumnHasReportableData(&c->table, col);
+        c->rep_col[k] = col;
+    }
+}
+
+void EeUiCvrOptions_Load(EeUiCvrOptions *out)
+{
+    EeSettings s;
+    if (out == NULL)
+    {
+        return;
+    }
+    EeSettings_Load(&s); /* (Windows' defaults for any value never saved) */
+    out->merge_writeins = s.cvr_merge_writeins ? 1 : 0;
+    out->party_first =
+        s.cvr_tab_party_first == EE_TAB_PARTY_DEM ? EE_UI_PARTY_DEM : EE_UI_PARTY_REP;
+}
+
+int EeUiCvrOptions_Save(const EeUiCvrOptions *in)
+{
+    EeSettings s;
+    if (in == NULL)
+    {
+        return 0;
+    }
+    EeSettings_Load(&s); /* (the settings other windows keep stay as they are) */
+    s.cvr_merge_writeins = in->merge_writeins ? TRUE : FALSE;
+    s.cvr_tab_party_first =
+        in->party_first == EE_UI_PARTY_DEM ? EE_TAB_PARTY_DEM : EE_TAB_PARTY_REP;
+    return EeSettings_Save(&s) ? 1 : 0;
+}
+
+const char *EeUiCvr_ReportMenuText(int kind)
+{
+    return kind >= 0 && kind < EE_UI_CVRREP_COUNT ? k_report_menu[kind] : "";
+}
+
+int EeUiCvr_ReportAvailable(const EeUiCvr *c, int kind)
+{
+    return c != NULL && kind >= 0 && kind < EE_UI_CVRREP_COUNT && c->rep_avail[kind];
+}
+
+void EeUiCvrReport_Free(EeUiCvrReport *r)
+{
+    if (r == NULL)
+    {
+        return;
+    }
+    if (r->tally != NULL)
+    {
+        EeCvr_FreeTally(r->tally, r->count);
+    }
+    if (r->values != NULL)
+    {
+        EeCvr_FreeColumnCounts(r->values, r->count);
+    }
+    free(r->title);
+    free(r);
+}
+
+/* (Windows' Cvr_TabulateReport, Cvr_ReportTitle, App_ShowCvrReport and App_RefreshCvrReport) */
+EeUiCvrReport *EeUiCvr_Tabulate(const EeUiCvr *c,
+                                int filtered,
+                                const EeUiCvrOptions *o,
+                                int refresh,
+                                char *err,
+                                size_t errcap)
+{
+    EeUiCvrReport *r;
+    EeCvrTally *items = NULL;
+    uint32_t n = 0;
+    BOOL merge = o == NULL || o->merge_writeins ? TRUE : FALSE, ok;
+    char title[700];
+    if (err != NULL && errcap > 0)
+    {
+        err[0] = '\0';
+    }
+    if (c == NULL || c->table.nrows == 0 || c->table.ncols <= c->table.frozen_count)
+    {
+        StringCchCopyA(err, errcap, "There are no contest columns to tabulate.");
+        return NULL;
+    }
+    if (filtered && c->filt_active)
+    {
+        ok = EeCvr_TabulateRows(&c->table, c->disp, c->disp_count, merge, &items, &n);
+    }
+    else
+    {
+        ok = EeCvr_Tabulate(&c->table, merge, &items, &n);
+    }
+    r = ok ? (EeUiCvrReport *)calloc(1, sizeof(EeUiCvrReport)) : NULL;
+    if (r == NULL)
+    {
+        if (ok)
+        {
+            EeCvr_FreeTally(items, n);
+        }
+        StringCchCopyA(err, errcap, "Out of memory while tabulating the Cast Vote Records.");
+        return NULL;
+    }
+    EeCvr_ReorderTallyByParty(items,
+                              n,
+                              o != NULL && o->party_first == EE_UI_PARTY_DEM ? EE_TAB_PARTY_DEM
+                                                                             : EE_TAB_PARTY_REP);
+    r->kind = EE_UI_CVRREP_TABULATION;
+    r->filtered = filtered != 0;
+    r->tally = items;
+    r->count = n;
+    r->sort_col = -1;
+    r->sort_asc = 1;
+    if (n == 0 && !refresh)
+    {
+        EeUiCvrReport_Free(r);
+        StringCchCopyA(err, errcap, "No selections were found to tabulate.");
+        return NULL;
+    }
+    snprintf(title,
+             sizeof(title),
+             filtered ? "CVR Tabulation (Filtered) \xE2\x80\x94 %s"
+                      : "CVR Tabulation \xE2\x80\x94 %s",
+             c->title != NULL ? c->title : "");
+    r->title = dup_utf8(title);
+    if (r->title == NULL)
+    {
+        EeUiCvrReport_Free(r);
+        StringCchCopyA(err, errcap, "Out of memory while tabulating the Cast Vote Records.");
+        return NULL;
+    }
+    snprintf(r->status, sizeof(r->status), "%u rows \xE2\x80\x94 right-click to copy", n);
+    return r;
+}
+
+/* (Windows' cvr_vreport_sort_cmp; ties by the exact text, so the order is the same on every
+ * platform) */
+static int value_cmp(void *ctx, const void *a, const void *b)
+{
+    const EeUiCvrReport *r = (const EeUiCvrReport *)ctx;
+    const EeCvrValueCount *pa = (const EeCvrValueCount *)a;
+    const EeCvrValueCount *pb = (const EeCvrValueCount *)b;
+    const wchar_t *va = pa->value != NULL ? pa->value : L"";
+    const wchar_t *vb = pb->value != NULL ? pb->value : L"";
+    int c;
+    if (r->sort_col == 1)
+    {
+        c = pa->count < pb->count ? -1 : pa->count > pb->count ? 1 : 0;
+    }
+    else if (r->numeric)
+    {
+        unsigned long na = wcstoul(va, NULL, 10), nb = wcstoul(vb, NULL, 10);
+        c = na < nb ? -1 : na > nb ? 1 : 0;
+    }
+    else
+    {
+        c = 0;
+    }
+    if (c == 0)
+    {
+        c = _wcsicmp(va, vb);
+    }
+    if (c == 0)
+    {
+        c = wcscmp(va, vb);
+    }
+    return r->sort_asc ? c : -c;
+}
+
+static void sort_values(EeUiCvrReport *r)
+{
+    if (r->values != NULL && r->count > 1)
+    {
+        qsort_s(r->values, r->count, sizeof(EeCvrValueCount), value_cmp, r);
+    }
+}
+
+/* (Windows' App_ShowCvrValueReport) */
+EeUiCvrReport *EeUiCvr_ValueReport(const EeUiCvr *c, int kind, char *err, size_t errcap)
+{
+    EeUiCvrReport *r;
+    EeCvrValueCount *items = NULL;
+    uint32_t count = 0, blank = 0, i;
+    char label[64], base[600], title[700], *suffix;
+    int numeric;
+    if (err != NULL && errcap > 0)
+    {
+        err[0] = '\0';
+    }
+    if (!EeUiCvr_ReportAvailable(c, kind))
+    {
+        return NULL; /* (the menu item is grayed) */
+    }
+    utf8_into(k_report_labels[kind], label, sizeof(label));
+    if (!EeCvr_CollectColumnCounts(&c->table, c->rep_col[kind], &items, &count, &blank))
+    {
+        StringCchCopyA(err, errcap, "Out of memory while building the report.");
+        return NULL;
+    }
+    if (count == 0)
+    {
+        EeCvr_FreeColumnCounts(items, count);
+        StringCchPrintfA(err, errcap, "No %s information available.", label);
+        return NULL;
+    }
+    if (blank > 0)
+    {
+        /* a "(blank)" row for the records with no value in the column */
+        EeCvrValueCount *grown =
+            (EeCvrValueCount *)realloc(items, ((size_t)count + 1) * sizeof(EeCvrValueCount));
+        wchar_t *empty = grown != NULL ? (wchar_t *)calloc(1, sizeof(wchar_t)) : NULL;
+        if (grown != NULL)
+        {
+            items = grown;
+        }
+        if (empty != NULL)
+        {
+            items[count].value = empty;
+            items[count].count = blank;
+            count++;
+        }
+    }
+    numeric = 1; /* (every non-blank value a run of digits) */
+    for (i = 0; i < count && numeric; i++)
+    {
+        const wchar_t *v = items[i].value;
+        for (; v != NULL && *v != L'\0' && numeric; v++)
+        {
+            numeric = *v >= L'0' && *v <= L'9';
+        }
+    }
+    r = (EeUiCvrReport *)calloc(1, sizeof(EeUiCvrReport));
+    if (r == NULL)
+    {
+        EeCvr_FreeColumnCounts(items, count);
+        StringCchCopyA(err, errcap, "Out of memory while building the report.");
+        return NULL;
+    }
+    r->kind = kind;
+    r->values = items;
+    r->count = count;
+    r->column = c->rep_col[kind];
+    r->numeric = numeric;
+    r->sort_col = 0;
+    r->sort_asc = 1;
+    sort_values(r); /* (by the value, A to Z) */
+    /* "<label> Report - <the CVR window's title without " — Cast Vote Records">" */
+    StringCchCopyA(base, sizeof(base), c->title != NULL ? c->title : "");
+    suffix = strstr(base, " \xE2\x80\x94 Cast Vote Records");
+    if (suffix != NULL)
+    {
+        *suffix = '\0';
+    }
+    if (base[0] != '\0')
+    {
+        snprintf(title, sizeof(title), "%s Report - %s", label, base);
+    }
+    else
+    {
+        snprintf(title, sizeof(title), "%s Report", label);
+    }
+    r->title = dup_utf8(title);
+    if (r->title == NULL)
+    {
+        EeUiCvrReport_Free(r);
+        StringCchCopyA(err, errcap, "Out of memory while building the report.");
+        return NULL;
+    }
+    snprintf(r->status,
+             sizeof(r->status),
+             "%u rows \xE2\x80\x94 right-click to Copy or Include/Exclude",
+             count);
+    return r;
+}
+
+int EeUiCvrReport_Kind(const EeUiCvrReport *r)
+{
+    return r != NULL ? r->kind : -1;
+}
+
+int EeUiCvrReport_IsFiltered(const EeUiCvrReport *r)
+{
+    return r != NULL && r->filtered;
+}
+
+const char *EeUiCvrReport_Title(const EeUiCvrReport *r)
+{
+    return r != NULL && r->title != NULL ? r->title : "";
+}
+
+int EeUiCvrReport_WindowWidth(const EeUiCvrReport *r)
+{
+    return r != NULL && r->kind == EE_UI_CVRREP_TABULATION ? 680 : 440; /* (Windows' sizes) */
+}
+
+uint32_t EeUiCvrReport_Rows(const EeUiCvrReport *r)
+{
+    return r != NULL ? r->count : 0;
+}
+
+int EeUiCvrReport_Columns(const EeUiCvrReport *r)
+{
+    return r == NULL ? 0 : r->kind == EE_UI_CVRREP_TABULATION ? 3 : 2;
+}
+
+const char *EeUiCvrReport_ColumnTitle(const EeUiCvrReport *r, int col)
+{
+    static const char *const tab[3] = {"Contest", "Selection", "Votes"};
+    static const char *const labels[EE_UI_CVRREP_COUNT] =
+        {"Batch", "Precinct", "Ballot Style", "Polling Place", "Device Serial", "Voting Type"};
+    if (r == NULL || col < 0 || col >= EeUiCvrReport_Columns(r))
+    {
+        return "";
+    }
+    if (r->kind == EE_UI_CVRREP_TABULATION)
+    {
+        return tab[col];
+    }
+    return col == 0 ? labels[r->kind] : "Number of Ballot Records";
+}
+
+/* (Windows' CvrReport_Layout and CvrValueReport_Layout at the window's first width: the first
+ * column takes what is left) */
+int EeUiCvrReport_ColumnWidth(const EeUiCvrReport *r, int col)
+{
+    static const int tab[3] = {356, 213, 90};
+    static const int value[2] = {249, 170};
+    if (r == NULL || col < 0 || col >= EeUiCvrReport_Columns(r))
+    {
+        return 0;
+    }
+    return r->kind == EE_UI_CVRREP_TABULATION ? tab[col] : value[col];
+}
+
+int EeUiCvrReport_ColumnNumeric(const EeUiCvrReport *r, int col)
+{
+    return col == EeUiCvrReport_Columns(r) - 1; /* (the count, at the right) */
+}
+
+const char *EeUiCvrReport_Cell(const EeUiCvrReport *r, uint32_t row, int col, char *buf, size_t cap)
+{
+    if (buf == NULL || cap == 0)
+    {
+        return "";
+    }
+    buf[0] = '\0';
+    if (r == NULL || row >= r->count || col < 0 || col >= EeUiCvrReport_Columns(r))
+    {
+        return buf;
+    }
+    if (r->kind == EE_UI_CVRREP_TABULATION)
+    {
+        if (col == 2)
+        {
+            snprintf(buf, cap, "%u", r->tally[row].count);
+            return buf;
+        }
+        return utf8_into(col == 0 ? r->tally[row].contest : r->tally[row].selection, buf, cap);
+    }
+    if (col == 1)
+    {
+        snprintf(buf, cap, "%u", r->values[row].count);
+        return buf;
+    }
+    /* (Windows' report_display_value) */
+    if (r->values[row].value == NULL || r->values[row].value[0] == L'\0')
+    {
+        StringCchCopyA(buf, cap, "(blank)");
+        return buf;
+    }
+    return utf8_into(r->values[row].value, buf, cap);
+}
+
+int EeUiCvrReport_Sortable(const EeUiCvrReport *r)
+{
+    return r != NULL && r->kind != EE_UI_CVRREP_TABULATION;
+}
+
+/* (Windows' value report LVN_COLUMNCLICK: again turns it around, a new column A to Z) */
+void EeUiCvrReport_ClickHeading(EeUiCvrReport *r, int col)
+{
+    if (!EeUiCvrReport_Sortable(r) || col < 0 || col > 1)
+    {
+        return;
+    }
+    if (col == r->sort_col)
+    {
+        r->sort_asc = !r->sort_asc;
+    }
+    else
+    {
+        r->sort_col = col;
+        r->sort_asc = 1;
+    }
+    sort_values(r);
+}
+
+int EeUiCvrReport_SortColumn(const EeUiCvrReport *r, int *ascending)
+{
+    if (ascending != NULL)
+    {
+        *ascending = r != NULL ? r->sort_asc : 1;
+    }
+    return r != NULL ? r->sort_col : -1;
+}
+
+const char *EeUiCvrReport_StatusText(const EeUiCvrReport *r)
+{
+    return r != NULL ? r->status : "";
+}
+
+/* (Windows' CvrReport_CopySelected and CvrValueReport_CopySelected) */
+char *EeUiCvrReport_CopyText(const EeUiCvrReport *r, const uint32_t *rows, uint32_t n)
+{
+    CBuf b = {NULL, 0, 0, 0};
+    char cell[4096];
+    uint32_t i;
+    int col, nc = EeUiCvrReport_Columns(r);
+    if (r == NULL || rows == NULL || n == 0)
+    {
+        return NULL;
+    }
+    for (i = 0; i < n; i++)
+    {
+        if (rows[i] >= r->count)
+        {
+            continue;
+        }
+        for (col = 0; col < nc; col++)
+        {
+            const char *s = EeUiCvrReport_Cell(r, rows[i], col, cell, sizeof(cell));
+            cb_cat(&b, s, strlen(s));
+            cb_cat(&b, col + 1 < nc ? "\t" : "\r\n", col + 1 < nc ? 1 : 2);
+        }
+    }
+    if (b.failed)
+    {
+        free(b.p);
+        return NULL;
+    }
+    return b.p;
+}
+
+/* (Windows' CvrValueReport_OnContextMenu: Include "<value>", at most 39 characters shown) */
+void EeUiCvrReport_MenuText(const EeUiCvrReport *r,
+                            uint32_t row,
+                            int exclude,
+                            char *out,
+                            size_t cap)
+{
+    wchar_t shown[48];
+    const wchar_t *v;
+    char text[200];
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    out[0] = '\0';
+    if (!EeUiCvrReport_Sortable(r) || row >= r->count)
+    {
+        return;
+    }
+    v = r->values[row].value != NULL && r->values[row].value[0] != L'\0' ? r->values[row].value
+                                                                         : L"(blank)";
+    StringCchCopyW(shown, 48, v); /* (cut short to fit) */
+    if (wcslen(v) >= 40)
+    {
+        shown[36] = L'.';
+        shown[37] = L'.';
+        shown[38] = L'.';
+        shown[39] = L'\0';
+    }
+    utf8_into(shown, text, sizeof(text));
+    snprintf(out, cap, exclude ? "Exclude \"%s\"" : "Include \"%s\"", text);
+}
+
+/* (Windows' CvrValueReport_FilterSelected: "<column> is <value>" for each row, a blank one
+ * "is" nothing, in the CVR's filter, which is applied again) */
+int EeUiCvr_ReportFilter(EeUiCvr *c,
+                         const EeUiCvrReport *r,
+                         const uint32_t *rows,
+                         uint32_t n,
+                         int exclude)
+{
+    uint32_t i;
+    int added = 0, failed = 0;
+    if (c == NULL || !EeUiCvrReport_Sortable(r) || rows == NULL)
+    {
+        return 0;
+    }
+    for (i = 0; i < n; i++)
+    {
+        EeFilterRule e;
+        if (rows[i] >= r->count || r->values[rows[i]].value == NULL)
+        {
+            continue;
+        }
+        memset(&e, 0, sizeof(e));
+        e.column = r->column;
+        e.relation = EeRel_Is;
+        e.action = exclude ? EeFilt_Exclude : EeFilt_Include;
+        e.enabled = TRUE;
+        StringCchCopyW(e.value, EE_FILTER_VALUE_CCH, r->values[rows[i]].value);
+        if (EeFilter_Add(&c->filters, &e))
+        {
+            added++;
+        }
+        else
+        {
+            failed = 1;
+        }
+    }
+    if (added > 0)
+    {
+        apply_filter(c);
+    }
+    return failed && added == 0 ? -1 : added;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Self-test (--selftest-cvr)                                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -1302,6 +1888,153 @@ static void st_filter(EeUiCvr *c)
     st_set(c, "reset", NULL, 0, 0);
 }
 
+static void st_report(EeUiCvrReport *r, uint32_t rows)
+{
+    char cell[512];
+    uint32_t i;
+    int c, asc, col = EeUiCvrReport_SortColumn(r, &asc);
+    printf("report: \"%s\", %d wide, %u rows, sortable %d, sorted by %d ascending %d\n",
+           EeUiCvrReport_Title(r),
+           EeUiCvrReport_WindowWidth(r),
+           EeUiCvrReport_Rows(r),
+           EeUiCvrReport_Sortable(r),
+           col,
+           asc);
+    printf("report status: %s\n", EeUiCvrReport_StatusText(r));
+    printf("report columns:");
+    for (c = 0; c < EeUiCvrReport_Columns(r); c++)
+    {
+        printf(" %s(%d%s)%s",
+               EeUiCvrReport_ColumnTitle(r, c),
+               EeUiCvrReport_ColumnWidth(r, c),
+               EeUiCvrReport_ColumnNumeric(r, c) ? ", right" : "",
+               c + 1 < EeUiCvrReport_Columns(r) ? " |" : "");
+    }
+    printf("\n");
+    for (i = 0; i < EeUiCvrReport_Rows(r) && i < rows; i++)
+    {
+        printf("report row %u:", i);
+        for (c = 0; c < EeUiCvrReport_Columns(r); c++)
+        {
+            printf(" %s%s",
+                   EeUiCvrReport_Cell(r, i, c, cell, sizeof(cell)),
+                   c + 1 < EeUiCvrReport_Columns(r) ? " |" : "");
+        }
+        printf("\n");
+    }
+    if (EeUiCvrReport_Rows(r) > rows)
+    {
+        printf("report rows: ... (%u)\n", EeUiCvrReport_Rows(r));
+    }
+}
+
+/* Reports: the menu, the tabulations (all, filtered, write-ins apart, Democratic first), the
+ * value reports (sorts, Copy, the right-click words, Include / Exclude into the filter) */
+static void st_reports(EeUiCvr *c)
+{
+    EeUiCvrOptions o;
+    EeUiCvrReport *r;
+    EeUiRule rule;
+    char err[256], text[256];
+    uint32_t rows[2];
+    char *copy;
+    double t0;
+    int k;
+    for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
+    {
+        printf("report menu: %s %s\n",
+               EeUiCvr_ReportMenuText(k),
+               EeUiCvr_ReportAvailable(c, k) ? "(available)" : "(grayed)");
+    }
+    o.merge_writeins = 1;
+    o.party_first = EE_UI_PARTY_REP;
+    t0 = st_now();
+    r = EeUiCvr_Tabulate(c, 0, &o, 0, err, sizeof(err));
+    fprintf(stderr, "time: tabulate all %.3f s\n", st_now() - t0);
+    if (r == NULL)
+    {
+        printf("tabulate all: %s\n", err);
+    }
+    else
+    {
+        st_report(r, 40);
+        rows[0] = 0;
+        rows[1] = EeUiCvrReport_Rows(r) - 1;
+        copy = EeUiCvrReport_CopyText(r, rows, 2);
+        for (char *p = copy; p != NULL && *p; p++)
+        {
+            if (*p == '\r')
+            {
+                *p = '~';
+            }
+        }
+        printf("report copy:\n%s", copy != NULL ? copy : "(none)\n");
+        free(copy);
+        EeUiCvrReport_ClickHeading(r, 1); /* (not sortable: nothing happens) */
+        printf("tabulation heading click: sorted by %d\n", EeUiCvrReport_SortColumn(r, NULL));
+        EeUiCvrReport_Free(r);
+    }
+    /* filtered: the filter's records (Ballot Style 1's first value, or the sample's precinct) */
+    st_rule(&rule, 1, EE_UI_REL_IS, "101", 0);
+    EeUiCvr_SetRules(c, &rule, 1);
+    t0 = st_now();
+    r = EeUiCvr_Tabulate(c, 1, &o, 0, err, sizeof(err));
+    fprintf(stderr, "time: tabulate filtered %.3f s\n", st_now() - t0);
+    if (r == NULL)
+    {
+        printf("tabulate filtered: %s\n", err);
+    }
+    else
+    {
+        st_report(r, 40);
+        EeUiCvrReport_Free(r);
+    }
+    EeUiCvr_SetRules(c, NULL, 0);
+    o.merge_writeins = 0;
+    o.party_first = EE_UI_PARTY_DEM;
+    r = EeUiCvr_Tabulate(c, 0, &o, 0, err, sizeof(err));
+    printf("tabulate write-ins apart, Democratic first: %u rows\n", EeUiCvrReport_Rows(r));
+    EeUiCvrReport_Free(r);
+    for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
+    {
+        t0 = st_now();
+        r = EeUiCvr_ValueReport(c, k, err, sizeof(err));
+        fprintf(stderr, "time: %s %.3f s\n", EeUiCvr_ReportMenuText(k), st_now() - t0);
+        if (r == NULL)
+        {
+            printf("value report %d: none (%s)\n", k, err[0] != '\0' ? err : "grayed");
+            continue;
+        }
+        st_report(r, 12);
+        EeUiCvrReport_ClickHeading(r, 1);
+        st_report(r, 3);
+        EeUiCvrReport_ClickHeading(r, 1);
+        st_report(r, 3);
+        rows[0] = 0;
+        rows[1] = EeUiCvrReport_Rows(r) - 1;
+        copy = EeUiCvrReport_CopyText(r, rows, 2);
+        for (char *p = copy; p != NULL && *p; p++)
+        {
+            if (*p == '\r')
+            {
+                *p = '~';
+            }
+        }
+        printf("report copy:\n%s", copy != NULL ? copy : "(none)\n");
+        free(copy);
+        EeUiCvrReport_MenuText(r, 0, 0, text, sizeof(text));
+        printf("report menu: %s", text);
+        EeUiCvrReport_MenuText(r, 0, 1, text, sizeof(text));
+        printf(" | %s\n", text);
+        /* Include the first row, Exclude the last: rules in the CVR's filter */
+        printf("include: %d\n", EeUiCvr_ReportFilter(c, r, rows, 1, 0));
+        printf("exclude: %d\n", EeUiCvr_ReportFilter(c, r, rows + 1, 1, 1));
+        printf("status: %s\n", EeUiCvr_StatusText(c));
+        EeUiCvr_SetRules(c, NULL, 0);
+        EeUiCvrReport_Free(r);
+    }
+}
+
 int EeUiCvr_SelfTest(const char *const *paths_utf8, uint32_t n)
 {
     EeUiCvr *c = NULL;
@@ -1394,6 +2127,7 @@ int EeUiCvr_SelfTest(const char *const *paths_utf8, uint32_t n)
     }
     free(copy);
     st_filter(c);
+    st_reports(c);
     EeUiCvr_Free(c);
     return 0;
 }

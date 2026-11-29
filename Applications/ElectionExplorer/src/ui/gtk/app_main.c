@@ -88,7 +88,11 @@
  * - `--cvr` (with --snapshot) opens the files named as Cast Vote Records (File > Open Cast Vote
  *   Records..., cvr_window.c); the PNG is of its window, after `--sort <column>[:desc]` and
  *   `--include` / `--exclude <column number>=<value>` (rules "is", as the Filter window's OK
- *   applies them); `--filter-window`, `--load-filter` and `--export-filter` as for a voter list.
+ *   applies them); `--filter-window`, `--load-filter` and `--export-filter` as for a voter list;
+ *   `--cvr-report tabulate|tabulate-filtered|batch|precinct|ballot-style|polling-place|
+ *   device-serial|voting-type` makes it of that report (then `--sort` clicks its heading);
+ *   `--options-window` of the Options window; `--merge-writeins 0|1` and `--party-first rep|dem`
+ *   set the options, unsaved.
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -5659,6 +5663,8 @@ typedef struct AppArgs
         const char *show; /* --compare-show <row>[:b] */
         gboolean diff;    /* --compare-diff */
     } compare;
+    int cvr_report;     /* --cvr-report <name>, with --cvr: -1 for none (EeGtkCvrSnapshot) */
+    int merge_writeins; /* --merge-writeins 0|1, with --cvr: -1 for none */
 } AppArgs;
 
 static void on_activate(GtkApplication *app, gpointer user)
@@ -5705,6 +5711,10 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.filter_window = args->filter_window;
         snap.load_filter = args->load_filter;
         snap.export_filter = args->export_filter;
+        snap.report = args->cvr_report;
+        snap.options_window = args->options_window;
+        snap.merge_writeins = args->merge_writeins;
+        snap.party_first = args->party_first;
         gtk_window_present(first->window);
         ee_gtk_open_cvr(app, first->window, args->files, &snap);
         return;
@@ -5818,6 +5828,8 @@ int main(int argc, char **argv)
                     {0, NULL, NULL, FALSE}};
     GtkApplication *app;
     int status, i;
+    args.cvr_report = -1;
+    args.merge_writeins = -1;
     args.quick = g_ptr_array_new_with_free_func(g_free);
     args.files = g_ptr_array_new();
     args.voting_rosters = g_ptr_array_new();
@@ -5942,6 +5954,32 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--filter-window") == 0)
         {
             args.filter_window = TRUE;
+        }
+        else if (strcmp(argv[i], "--cvr-report") == 0 && i + 1 < argc)
+        {
+            /* tabulate, tabulate-filtered, batch, precinct, ballot-style, polling-place,
+             * device-serial, voting-type */
+            static const char *const names[] = {"batch",
+                                                "precinct",
+                                                "ballot-style",
+                                                "polling-place",
+                                                "device-serial",
+                                                "voting-type",
+                                                "tabulate",
+                                                "tabulate-filtered"};
+            int k;
+            i++;
+            for (k = 0; k < (int)G_N_ELEMENTS(names); k++)
+            {
+                if (strcmp(argv[i], names[k]) == 0)
+                {
+                    args.cvr_report = k;
+                }
+            }
+        }
+        else if (strcmp(argv[i], "--merge-writeins") == 0 && i + 1 < argc)
+        {
+            args.merge_writeins = atoi(argv[++i]) != 0;
         }
         else if (strcmp(argv[i], "--duplicates") == 0 && i + 1 < argc)
         {

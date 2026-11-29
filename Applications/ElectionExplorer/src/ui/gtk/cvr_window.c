@@ -4,7 +4,8 @@
  *        "CVR loading"): File > Open Cast Vote Records... loads one vendor's files (ES&S, Hart,
  *        Dominion) behind a progress window with the ballot records read and Cancel, and opens a
  *        window of its own: every column of the files, a heading click to sort (again to
- *        reverse), Copy (Ctrl+C, or the right-click menu), File > Close Cast Vote Records and
+ *        reverse), Copy (Ctrl+C, or the right-click menu), File > Close Cast Vote Records,
+ *        Filter... (Ctrl+L; the shared Filter window, Windows' CVR rules) and Reset Filter, and
  *        Windows' status line. The loader's note (a scanned Hart PDF's OCR) follows in a message.
  *        The rows come from the engine through ee_ui_cvr.h (plain C).
  */
@@ -25,6 +26,7 @@ typedef struct CvrWindow
     GtkColumnView *view;
     GtkLabel *status;
     GtkWidget *menu;       /* the right-click menu while it is open */
+    FilterDialog *filter;  /* the Filter window while it is open */
     gboolean rebuilding;   /* the arrow being set: ignore the sorter */
     gboolean closed;       /* the window is gone (the struct stays while refs remain) */
     int refs;
@@ -84,12 +86,14 @@ static void show_sort_arrow(CvrWindow *cw)
     cw->rebuilding = FALSE;
 }
 
-/* the rows again in the bridge's (new) order */
+/* the rows again in the bridge's (new) order, or the filter's (new) rows, and the status line */
 static void rows_changed(CvrWindow *cw)
 {
-    guint n = cw->rows->count;
+    guint before = cw->rows->count, after = EeUiCvr_Rows(cw->cvr);
     gtk_selection_model_unselect_all(gtk_column_view_get_model(cw->view));
-    g_list_model_items_changed(G_LIST_MODEL(cw->rows), 0, n, n);
+    cw->rows->count = after;
+    g_list_model_items_changed(G_LIST_MODEL(cw->rows), 0, before, after);
+    gtk_label_set_text(cw->status, EeUiCvr_StatusText(cw->cvr));
 }
 
 /* a heading clicked: Windows' order (the same column again turns it around; a new one sorts
@@ -321,6 +325,162 @@ static void action_about(GSimpleAction *action, GVariant *param, gpointer user)
 }
 
 /* -------------------------------------------------------------------------- */
+/* Filter (Windows' CVR Filter window, the shared one of app_main.c)          */
+/* -------------------------------------------------------------------------- */
+
+/* the rules applied (OK, Apply, Reset Filter): the rows shown, in the sort order */
+static void set_rules(CvrWindow *cw, const EeUiRule *rules, uint32_t n)
+{
+    if (!EeUiCvr_SetRules(cw->cvr, rules, n))
+    {
+        alert(cw->window, "Out of memory.", NULL);
+    }
+    rows_changed(cw);
+}
+
+static const char *filter_title(void *ctx, uint32_t column)
+{
+    return EeUiCvr_ColumnTitle(((CvrWindow *)ctx)->cvr, column);
+}
+
+static unsigned filter_relations(void *ctx, uint32_t column)
+{
+    (void)ctx;
+    (void)column;
+    return (1u << EE_UI_REL_IS) | (1u << EE_UI_REL_IS_NOT); /* (Windows' CVR filter) */
+}
+
+/* the column's values to choose from, or NULL to type one (a column of whole numbers) */
+static char **filter_values(void *ctx, uint32_t column)
+{
+    uint32_t n = 0, i;
+    char **vals = EeUiCvr_FilterValues(((CvrWindow *)ctx)->cvr, column, &n);
+    char **out;
+    if (vals == NULL)
+    {
+        return NULL;
+    }
+    out = g_new0(char *, n + 1);
+    for (i = 0; i < n; i++)
+    {
+        out[i] = g_strdup(vals[i]);
+    }
+    EeUiCvr_FreeValues(vals, n);
+    return out;
+}
+
+static int filter_rule_is_valid(void *ctx, const EeUiRule *rule, char *why, size_t whycap)
+{
+    (void)ctx;
+    return EeUiCvr_RuleIsValid(rule, why, whycap);
+}
+
+static void filter_apply(void *ctx, const EeUiRule *rules, uint32_t n)
+{
+    CvrWindow *cw = (CvrWindow *)ctx;
+    if (!cw->closed)
+    {
+        set_rules(cw, rules, n);
+    }
+}
+
+static void filter_file_name(void *ctx, char *out, size_t cap)
+{
+    EeUiCvr_FilterFileName(((CvrWindow *)ctx)->cvr, out, cap);
+}
+
+static int filter_save(void *ctx,
+                       const char *path,
+                       const EeUiRule *rules,
+                       uint32_t n,
+                       char delim,
+                       char *err,
+                       size_t errcap)
+{
+    return EeUiCvr_SaveFilter(((CvrWindow *)ctx)->cvr, path, rules, n, delim, err, errcap);
+}
+
+static int filter_load(void *ctx,
+                       const char *path,
+                       EeUiRule **rules,
+                       uint32_t *n,
+                       char *msg,
+                       size_t msgcap,
+                       char *detail,
+                       size_t detailcap)
+{
+    return EeUiCvr_LoadFilter(((CvrWindow *)ctx)->cvr,
+                              path,
+                              rules,
+                              n,
+                              msg,
+                              msgcap,
+                              detail,
+                              detailcap);
+}
+
+static void filter_closed(void *ctx)
+{
+    CvrWindow *cw = (CvrWindow *)ctx;
+    cw->filter = NULL;
+    cvr_unref(cw);
+}
+
+/* Filter > Filter... (Ctrl+L): Windows' "Election Explorer CVR Filter" */
+static void show_filter(CvrWindow *cw)
+{
+    EeGtkFilterHost host;
+    EeUiRule *rules;
+    uint32_t i, n = EeUiCvr_RuleCount(cw->cvr);
+    if (cw->filter != NULL)
+    {
+        gtk_window_present(ee_gtk_filter_window_widget(cw->filter));
+        return;
+    }
+    if (EeUiCvr_AllRows(cw->cvr) == 0 || EeUiCvr_Columns(cw->cvr) == 0)
+    {
+        return; /* (as on Windows) */
+    }
+    memset(&host, 0, sizeof(host));
+    host.title = "Election Explorer CVR Filter";
+    host.prompt = "Display ballot records matching these conditions:";
+    host.ncols = EeUiCvr_Columns(cw->cvr);
+    host.column_title = filter_title;
+    host.relations = filter_relations;
+    host.values = filter_values;
+    host.rule_is_valid = filter_rule_is_valid;
+    host.apply = filter_apply;
+    host.file_name = filter_file_name;
+    host.save = filter_save;
+    host.load = filter_load;
+    host.closed = filter_closed;
+    host.ctx = cw;
+    rules = g_new0(EeUiRule, n > 0 ? n : 1);
+    for (i = 0; i < n; i++)
+    {
+        EeUiCvr_GetRule(cw->cvr, i, &rules[i]);
+    }
+    cw->refs++; /* (filter_closed) */
+    cw->filter = ee_gtk_filter_window(cw->window, &host, rules, n);
+    g_free(rules);
+}
+
+static void action_filter(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    show_filter((CvrWindow *)user);
+}
+
+/* Filter > Reset Filter: every rule removed (never grayed, as on Windows) */
+static void action_reset_filter(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    set_rules((CvrWindow *)user, NULL, 0);
+}
+
+/* -------------------------------------------------------------------------- */
 /* The window                                                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -339,7 +499,8 @@ static void on_destroy(GtkWidget *widget, gpointer user)
 
 static gboolean snapshot_png(gpointer user);
 
-/* --snapshot: what the menus would do (a heading click), then the PNG */
+/* --snapshot: what the menus would do (a heading click, rules, the Filter window), then the
+ * PNG */
 static gboolean snapshot_actions(gpointer user)
 {
     CvrWindow *cw = (CvrWindow *)user;
@@ -365,6 +526,44 @@ static gboolean snapshot_actions(gpointer user)
         show_sort_arrow(cw);
         rows_changed(cw);
     }
+    if (s->rules != NULL && s->rules->len > 0)
+    {
+        /* --include / --exclude <column>=<value>: rules "is", as the Filter window's OK applies
+         * them */
+        GArray *rules = g_array_new(FALSE, TRUE, sizeof(EeUiRule));
+        guint i;
+        for (i = 0; i < s->rules->len; i++)
+        {
+            const char *q = (const char *)g_ptr_array_index(s->rules, i);
+            const char *eq = strchr(q, '=');
+            EeUiRule r;
+            if (eq == NULL)
+            {
+                continue;
+            }
+            memset(&r, 0, sizeof(r));
+            r.column = (uint32_t)atoi(q + 1);
+            r.relation = EE_UI_REL_IS;
+            r.exclude = q[0] == '-';
+            r.enabled = 1;
+            g_strlcpy(r.value, eq + 1, sizeof(r.value));
+            g_array_append_val(rules, r);
+        }
+        set_rules(cw, (const EeUiRule *)(void *)rules->data, rules->len);
+        g_array_unref(rules);
+    }
+    if (s->filter_window || s->load_filter != NULL || s->export_filter != NULL)
+    {
+        show_filter(cw);
+        if (cw->filter != NULL && s->load_filter != NULL)
+        {
+            ee_gtk_filter_load(cw->filter, s->load_filter);
+        }
+        if (cw->filter != NULL && s->export_filter != NULL)
+        {
+            ee_gtk_filter_export(cw->filter, s->export_filter);
+        }
+    }
     cvr_unref(cw);
     g_timeout_add(500, snapshot_png, cw); /* (once drawn) */
     return G_SOURCE_REMOVE;
@@ -373,7 +572,8 @@ static gboolean snapshot_actions(gpointer user)
 static gboolean snapshot_png(gpointer user)
 {
     CvrWindow *cw = (CvrWindow *)user;
-    int wrote = cw->closed ? -1 : ee_gtk_window_png(cw->window, cw->snap_png);
+    GtkWindow *target = cw->filter != NULL ? ee_gtk_filter_window_widget(cw->filter) : cw->window;
+    int wrote = cw->closed ? -1 : ee_gtk_window_png(target, cw->snap_png);
     if (wrote == 0 && ++cw->snap_tries < 15)
     {
         return G_SOURCE_CONTINUE;
@@ -399,11 +599,15 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
         {"quit", action_quit, NULL, NULL, NULL, {0}},
         {"copy", action_copy, NULL, NULL, NULL, {0}},
         {"about", action_about, NULL, NULL, NULL, {0}},
+        {"filter", action_filter, NULL, NULL, NULL, {0}},
+        {"reset-filter", action_reset_filter, NULL, NULL, NULL, {0}},
     };
     const char *open_accels[] = {"<Control>o", NULL}, *close_accels[] = {"<Control>w", NULL},
-               *quit_accels[] = {"<Control>q", NULL}, *copy_accels[] = {"<Control>c", NULL};
+               *quit_accels[] = {"<Control>q", NULL}, *copy_accels[] = {"<Control>c", NULL},
+               *filter_accels[] = {"<Control>l", NULL};
     CvrWindow *cw = g_new0(CvrWindow, 1);
-    GMenu *menu = g_menu_new(), *file = g_menu_new(), *edit = g_menu_new(), *help = g_menu_new();
+    GMenu *menu = g_menu_new(), *file = g_menu_new(), *edit = g_menu_new(), *filt = g_menu_new(),
+          *help = g_menu_new();
     GtkWidget *header = gtk_header_bar_new(), *menu_button = gtk_menu_button_new();
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), *scroll = gtk_scrolled_window_new();
 
@@ -424,8 +628,11 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     gtk_application_set_accels_for_action(app, "win.close", close_accels);
     gtk_application_set_accels_for_action(app, "win.quit", quit_accels);
     gtk_application_set_accels_for_action(app, "win.copy", copy_accels);
+    gtk_application_set_accels_for_action(app,
+                                          "win.filter",
+                                          filter_accels); /* (Ctrl+L, as on Windows) */
 
-    /* the menu: Windows' File and Edit (its Filter, Reports, Compare and Help come with their
+    /* the menu: Windows' File, Edit and Filter (its Reports, Compare and Help come with their
      * steps) */
     g_menu_append(file, "Open Voter List\xE2\x80\xA6", "win.open");
     g_menu_append(file, "Open Cast Vote Records\xE2\x80\xA6", "win.open-cvr");
@@ -434,9 +641,12 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     g_menu_append(file, "Close Cast Vote Records", "win.close");
     g_menu_append(file, "Quit", "win.quit");
     g_menu_append(edit, "Copy", "win.copy");
+    g_menu_append(filt, "Filter\xE2\x80\xA6", "win.filter");
+    g_menu_append(filt, "Reset Filter", "win.reset-filter");
     g_menu_append(help, "About Election Explorer", "win.about");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(file));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(edit));
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(filt));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(help));
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
@@ -445,6 +655,7 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     g_object_unref(menu);
     g_object_unref(file);
     g_object_unref(edit);
+    g_object_unref(filt);
     g_object_unref(help);
 
     /* the table: Windows' list with grid lines */

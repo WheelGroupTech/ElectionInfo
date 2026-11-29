@@ -10,12 +10,12 @@
  * one after another), Hart (.zip exports and .pdf CVR Reports, scanned ones read by OCR) or
  * Dominion (.zip exports). Its rows are the ballot records (cards) and its columns every column
  * of the files: the key columns (Cast Vote Record, Precinct, Ballot Style, ...) then a column
- * per contest (a "vote for N" contest has N). Rows, cells and sorting run on the UI thread, as
- * on Windows; only loading blocks.
+ * per contest (a "vote for N" contest has N). Rows, cells, sorting and filtering run on the UI
+ * thread, as on Windows; only loading blocks. The rows shown are the filter's (display rows).
  */
 #pragma once
 
-#include "ee_ui_voters.h" /* (EeUiRule, for the steps to come) */
+#include "ee_ui_voters.h" /* (EeUiRule) */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -76,7 +76,12 @@ extern "C"
      * "Cast Vote Records Loaded" message once the window is open; NULL when there is none. */
     const char *EeUiCvr_LoadNote(const EeUiCvr *c);
 
+    /** The rows shown (the filter's, in the sort order): the display rows. */
     uint32_t EeUiCvr_Rows(const EeUiCvr *c);
+
+    /** Every ballot record loaded. */
+    uint32_t EeUiCvr_AllRows(const EeUiCvr *c);
+
     uint32_t EeUiCvr_Columns(const EeUiCvr *c);
 
     /** The leading key columns (Cast Vote Record, Precinct, ...): Windows makes them narrower. */
@@ -88,31 +93,88 @@ extern "C"
     /** Windows' width of a column, in pixels at 100%: 130 for a key column, 190 for a contest. */
     int EeUiCvr_ColumnWidth(const EeUiCvr *c, uint32_t col);
 
-    /** One cell's text (UTF-8) into @p buf ("" for a blank: the contest is not on that
-     * ballot); returns @p buf. */
+    /** One cell's text (UTF-8) of display row @p row into @p buf ("" for a blank: the contest
+     * is not on that ballot); returns @p buf. */
     const char *EeUiCvr_Cell(const EeUiCvr *c, uint32_t row, uint32_t col, char *buf, size_t cap);
 
     /**
      * A heading clicked, as on Windows: the same column again turns the order around, a new
      * one sorts A to Z (whole numbers as numbers: record 99 before 100; blanks first). Ties
-     * keep the files' order.
+     * keep the files' order. The filter's rows follow the new order.
      */
     void EeUiCvr_ClickHeading(EeUiCvr *c, uint32_t col);
 
     /** The column the rows are sorted by (and *ascending), or -1 for the files' order. */
     int EeUiCvr_SortColumn(const EeUiCvr *c, int *ascending);
 
-    /** The status line, Windows': "N ballot records • M columns", and "• multi-card: B
-     * ballots on S sheets" when the records are ballot cards. */
+    /** The status line, Windows': "N ballot records • M columns" ("K of N ballot records •
+     * M columns • filtered" while a rule is on), and "• multi-card: B ballots on S sheets" when
+     * the records are ballot cards. */
     const char *EeUiCvr_StatusText(EeUiCvr *c);
 
     /** Copy: the rows given (display rows), every column, tab-separated, CR LF after each row
      * (malloc'd, or NULL). */
     char *EeUiCvr_CopyText(const EeUiCvr *c, const uint32_t *rows, uint32_t n);
 
+    /* ---------------------------------------------------------------------- */
+    /* Filter (Windows' CVR Filter window, "Election Explorer CVR Filter":     */
+    /* "is" / "is not" rules on any column, Include or Exclude)                */
+    /* ---------------------------------------------------------------------- */
+
+    /**
+     * The values of column @p col to choose from (Windows' Cvr_FilterCollect: its distinct
+     * non-blank values, case-insensitively sorted, at most 8,000), @p *n of them (free with
+     * EeUiCvr_FreeValues). NULL for a column of whole numbers (the Cast Vote Record...): its
+     * value is typed, as Windows' value box is then one to type in.
+     */
+    char **EeUiCvr_FilterValues(const EeUiCvr *c, uint32_t col, uint32_t *n);
+    void EeUiCvr_FreeValues(char **values, uint32_t n);
+
+    /** 1 when @p rule can be added; else 0 with Windows' "Choose a value to filter on." */
+    int EeUiCvr_RuleIsValid(const EeUiRule *rule, char *why, size_t whycap);
+
+    /**
+     * Filter by these rules (EE_UI_REL_IS or _IS_NOT, compared without regard to case;
+     * Windows' Cvr_ApplyFilter): includes on one column are alternatives, on different columns
+     * all apply, and a matching exclude hides the row. Returns 0 when out of memory (every row
+     * is then shown, as on Windows).
+     */
+    int EeUiCvr_SetRules(EeUiCvr *c, const EeUiRule *rules, uint32_t n);
+
+    uint32_t EeUiCvr_RuleCount(const EeUiCvr *c);
+    int EeUiCvr_GetRule(const EeUiCvr *c, uint32_t i, EeUiRule *out);
+
+    /** 1 while a rule is on (the rows are the filter's). */
+    int EeUiCvr_IsFiltered(const EeUiCvr *c);
+
+    /** Export Filter's suggested name: "<first file's name> Filter.filter.csv". */
+    void EeUiCvr_FilterFileName(const EeUiCvr *c, char *out, size_t cap);
+
+    /** Save @p rules (Export Filter...: all listed, on or off), columns by title; as
+     * EeUiVoters_SaveFilter. */
+    int EeUiCvr_SaveFilter(const EeUiCvr *c,
+                           const char *path_utf8,
+                           const EeUiRule *rules,
+                           uint32_t n,
+                           char delim,
+                           char *err,
+                           size_t errcap);
+
+    /** Load Filter...: as EeUiVoters_LoadFilter, for this CVR's columns (is / is not only, as
+     * on Windows; the rules it cannot use are listed). */
+    int EeUiCvr_LoadFilter(const EeUiCvr *c,
+                           const char *path_utf8,
+                           EeUiRule **rules,
+                           uint32_t *n,
+                           char *msg,
+                           size_t msgcap,
+                           char *detail,
+                           size_t detailcap);
+
     /**
      * --selftest-cvr: load the files as one CVR without a window and print what the CVR window
-     * would show (the title, status line, columns, rows, sorts, Copy); times on stderr. Returns
+     * would show (the title, status line, columns, rows, sorts, Copy, filters and saved
+     * filters); times on stderr. Returns
      * 0 on success.
      */
     int EeUiCvr_SelfTest(const char *const *paths_utf8, uint32_t n);

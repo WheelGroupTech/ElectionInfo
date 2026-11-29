@@ -83,7 +83,9 @@
  * - `--selftest-cvr <files...>` loads the files as Cast Vote Records without a window and prints
  *   what the CVR window would show.
  * - `--cvr` (with --snapshot) opens the files named as Cast Vote Records (File > Open Cast Vote
- *   Records..., cvr_window.m); the PNG is of its window, after `--sort <column>[:desc]`.
+ *   Records..., cvr_window.m); the PNG is of its window, after `--sort <column>[:desc]` and
+ *   `--include` / `--exclude <column number>=<value>` (rules "is", as the Filter sheet's OK
+ *   applies them); `--filter-window`, `--load-filter` and `--export-filter` as for a voter list.
  *
  * The menu bar is shared by every window, as AppKit has it: an item's (or a menu's) tag says
  * which windows show it (EE_MENU_*), so a results window has Windows' results menus (View; Filter
@@ -3817,7 +3819,7 @@ static void app_window_closed(EeVoterWindow *w);
     viewItem.submenu = view;
     viewItem.tag = EE_MENU_RESULTS | EE_MENU_RESCMP;
     compareItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS;
-    filterItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS; /* (a Compare window has none, as on Windows) */
+    filterItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR; /* (not a Compare window, as on Windows) */
     reportsItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS;
     /* Filter: Filter... and Reset Filter for every window; the duplicates views and Reset View...
      * for the voter windows (the results' Reset View is in View) */
@@ -4043,6 +4045,10 @@ static void app_window_closed(EeVoterWindow *w);
             snap.png = self.snapshot;
             snap.sort = self.snapshotSort;
             snap.ascending = self.snapshotAscending;
+            snap.rules = self.snapshotQuick;
+            snap.filterWindow = self.snapshotFilterWindow;
+            snap.loadFilter = self.snapshotLoadFilter;
+            snap.exportFilter = self.snapshotExportFilter;
         }
         [EeCvrWindow openPaths:self.pendingFiles over:self.main.window snapshot:snap];
         return;

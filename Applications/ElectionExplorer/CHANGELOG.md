@@ -30,6 +30,16 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-11-29 — macOS and Linux: the CVR window's Filter (step 2)
+- **What:** Filter > Filter... (Ctrl+L / Cmd-L) and Reset Filter in the macOS and Linux CVR window, as on Windows: the shared Filter window as "Election Explorer CVR Filter" ("Display ballot records matching these conditions:"), "is" / "is not" rules on any column with Include or Exclude, the value chosen from the column's values (typed for a column of whole numbers), rules on and off, Export Filter... and Load Filter...; the records shown are the filter's, in the sort order, and the status line reads "K of N ballot records ... filtered".
+- **Where:**
+  - `src/ui/ee_ui_cvr.{h,c}`: Windows' `Cvr_RuleMatches`, `Cvr_FilterAccepts`, `Cvr_ApplyFilter` and `Cvr_FilterCollect`; `EeUiCvr_FilterValues`, `RuleIsValid`, `SetRules`, `RuleCount`, `GetRule`, `IsFiltered`, `AllRows`, `FilterFileName`, `SaveFilter`, `LoadFilter`; the status line's filtered form; the self-test's filter part.
+  - `src/ui/gtk/cvr_window.c`: the Filter menu and the Filter window's host; `app_gtk.h`, `app_main.c`: `--include`, `--exclude`, `--filter-window`, `--load-filter`, `--export-filter` with `--cvr`.
+  - `src/ui/macos/cvr_window.m`: `EeFilterHost`; `app_main.m`: the Filter menu shown for CVR windows, the same options; `app_mac.h`: `EeCvrSnapshot`'s new fields.
+  - `.github/workflows/election-explorer.yml`: the filter lines checked on both runners.
+- **Checked:** Linux and Mac, Debug and Release, no warnings; `--selftest-cvr` the same on both; snapshots of the filtered window and the Filter window on both; Export Filter's file the same on both; Travis G24, Hays G25 and San Francisco G24 filtered in at most 0.5 s; Linux `ctest` and the CI step pass.
+- **Details:** [cross-platform-design.md, "The CVR window"](docs/cross-platform-design.md#the-cvr-window-2026-11-28).
+
 ### 2026-11-28 — macOS and Linux: the CVR window (step 1)
 - **What:** File > Open Cast Vote Records... in every macOS and Linux window, as on Windows: one vendor's files (ES&S .xlsx/.csv/.tsv/.txt, Hart .zip/.pdf with OCR of scanned PDFs, Dominion .zip) load behind Windows' progress window (records read, Hart's scan, OCR pages, Cancel) into a window of their own: every column at Windows' widths, a heading click to sort (again to reverse), Copy, Close Cast Vote Records, Windows' status line (ballot records, columns, multi-card ballots and sheets) and the loader's note. Its Filter, Reports, ranked-choice rounds, Export and Compare are the next steps.
 - **Where:**

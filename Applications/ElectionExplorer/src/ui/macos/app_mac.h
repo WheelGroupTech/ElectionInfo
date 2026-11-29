@@ -125,6 +125,10 @@ enum
 @property(copy) NSString *png;
 @property(assign) int sort; /* --sort <column>[:desc]: heading clicks (-1: none) */
 @property(assign) BOOL ascending;
+@property(strong) NSArray<NSString *> *rules; /* --include / --exclude: "+<column>=<value>", "-..." */
+@property(assign) BOOL filterWindow;          /* --filter-window: the PNG is of the Filter sheet */
+@property(copy) NSString *loadFilter;         /* --load-filter <file>: Load Filter... in the sheet */
+@property(copy) NSString *exportFilter;       /* --export-filter <file>: then Export Filter... */
 @end
 
 /* Windows' CVR window (cvr_window.m) */

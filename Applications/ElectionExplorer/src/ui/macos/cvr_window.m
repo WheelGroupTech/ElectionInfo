@@ -4,7 +4,8 @@
  *        "CVR loading"): File > Open Cast Vote Records... loads one vendor's files (ES&S, Hart,
  *        Dominion) behind a progress sheet with the ballot records read and Cancel, and opens a
  *        window of its own: every column of the files, a heading click to sort (again to
- *        reverse), Copy (Cmd-C, or the right-click menu), Close and Windows' status line. The
+ *        reverse), Copy (Cmd-C, or the right-click menu), Close, Filter... (Cmd-L; the shared
+ *        Filter sheet, Windows' CVR rules) and Reset Filter, and Windows' status line. The
  *        loader's note (a scanned Hart PDF's OCR) follows in a message. The rows come from the
  *        engine through ee_ui_cvr.h (plain C). Compiled with ARC.
  */
@@ -26,8 +27,9 @@ static NSString *ns_utf8(const char *s)
 @end
 
 @interface EeCvrWindow () <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSMenuDelegate,
-                           NSMenuItemValidation>
+                           NSMenuItemValidation, EeFilterHost>
 @property(strong) NSTableView *table;
+@property(strong) EeFilterSheet *filterSheet; /* the Filter sheet while it is open */
 @property(strong) NSTextField *status;
 @property(assign) EeUiCvr *cvr;
 @property(strong) EeCvrSnapshot *snap; /* --snapshot (nil: none) */
@@ -226,6 +228,7 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
     [self showSortArrow];
     [self.table deselectAll:nil];
     [self.table reloadData];
+    self.status.stringValue = ns_utf8(EeUiCvr_StatusText(self.cvr));
 }
 
 - (void)tableView:(NSTableView *)tableView didClickTableColumn:(NSTableColumn *)column
@@ -279,7 +282,136 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
     {
         return self.table.numberOfSelectedRows > 0;
     }
+    if (item.action == @selector(showFilter:) || item.action == @selector(resetFilter:))
+    {
+        return self.window.attachedSheet == nil; /* (Reset Filter never grayed, as on Windows) */
+    }
     return YES;
+}
+
+/* ---- Filter (Windows' CVR Filter window: the shared Filter sheet) ---- */
+
+/* the rules applied (OK, Apply, Reset Filter): the rows shown, in the sort order */
+- (void)setRules:(const EeUiRule *)rules count:(NSUInteger)n
+{
+    if (!EeUiCvr_SetRules(self.cvr, rules, (uint32_t)n))
+    {
+        NSAlert *a = [[NSAlert alloc] init];
+        a.messageText = @"Out of memory.";
+        [a beginSheetModalForWindow:self.window completionHandler:nil];
+    }
+    [self.table deselectAll:nil];
+    [self.table reloadData];
+    self.status.stringValue = ns_utf8(EeUiCvr_StatusText(self.cvr));
+}
+
+/* Filter > Filter... (Cmd-L, as Ctrl+L on Windows): "Election Explorer CVR Filter" */
+- (IBAction)showFilter:(id)sender
+{
+    uint32_t i, n = EeUiCvr_RuleCount(self.cvr);
+    NSMutableData *rules = [NSMutableData dataWithLength:n * sizeof(EeUiRule)];
+    if (self.filterSheet != nil || self.window.attachedSheet != nil || EeUiCvr_AllRows(self.cvr) == 0 ||
+        EeUiCvr_Columns(self.cvr) == 0)
+    {
+        return;
+    }
+    for (i = 0; i < n; i++)
+    {
+        EeUiCvr_GetRule(self.cvr, i, (EeUiRule *)rules.mutableBytes + i);
+    }
+    self.filterSheet = [[EeFilterSheet alloc] initWithHost:self rules:(const EeUiRule *)rules.bytes count:n];
+    [self.window beginSheet:self.filterSheet.sheet completionHandler:nil];
+}
+
+/* Filter > Reset Filter: every rule removed */
+- (IBAction)resetFilter:(id)sender
+{
+    [self setRules:NULL count:0];
+}
+
+- (NSString *)filterTitle
+{
+    return @"Election Explorer CVR Filter";
+}
+
+- (NSString *)filterPrompt
+{
+    return @"Display ballot records matching these conditions:";
+}
+
+- (uint32_t)filterColumnCount
+{
+    return EeUiCvr_Columns(self.cvr);
+}
+
+- (const char *)filterColumnTitle:(uint32_t)column
+{
+    return EeUiCvr_ColumnTitle(self.cvr, column);
+}
+
+- (unsigned)filterRelations:(uint32_t)column
+{
+    return (1u << EE_UI_REL_IS) | (1u << EE_UI_REL_IS_NOT); /* (Windows' CVR filter) */
+}
+
+/* the column's values to choose from, or nil to type one (a column of whole numbers) */
+- (NSArray<NSString *> *)filterValues:(uint32_t)column
+{
+    uint32_t i, n = 0;
+    char **vals = EeUiCvr_FilterValues(self.cvr, column, &n);
+    NSMutableArray<NSString *> *out;
+    if (vals == NULL)
+    {
+        return nil;
+    }
+    out = [NSMutableArray arrayWithCapacity:n];
+    for (i = 0; i < n; i++)
+    {
+        [out addObject:ns_utf8(vals[i])];
+    }
+    EeUiCvr_FreeValues(vals, n);
+    return out;
+}
+
+- (BOOL)filterRule:(const EeUiRule *)rule isValid:(char *)why cap:(size_t)cap
+{
+    return EeUiCvr_RuleIsValid(rule, why, cap) != 0;
+}
+
+- (void)applyFilterRules:(const EeUiRule *)rules count:(NSUInteger)n
+{
+    [self setRules:rules count:n];
+}
+
+- (void)filterFileName:(char *)out cap:(size_t)cap
+{
+    EeUiCvr_FilterFileName(self.cvr, out, cap);
+}
+
+- (int)saveFilterTo:(const char *)path
+              rules:(const EeUiRule *)rules
+              count:(uint32_t)n
+              delim:(char)delim
+              error:(char *)err
+                cap:(size_t)cap
+{
+    return EeUiCvr_SaveFilter(self.cvr, path, rules, n, delim, err, cap);
+}
+
+- (int)loadFilterFrom:(const char *)path
+                rules:(EeUiRule **)rules
+                count:(uint32_t *)n
+              message:(char *)msg
+                  cap:(size_t)msgcap
+               detail:(char *)detail
+                  cap:(size_t)detailcap
+{
+    return EeUiCvr_LoadFilter(self.cvr, path, rules, n, msg, msgcap, detail, detailcap);
+}
+
+- (void)filterSheetClosed
+{
+    self.filterSheet = nil;
 }
 
 /* ---- --snapshot ---- */
@@ -300,11 +432,55 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
             }
         }
     }
+    if (s.rules.count > 0)
+    {
+        /* --include / --exclude <column>=<value>: rules "is", as the Filter sheet's OK applies
+         * them */
+        NSMutableData *rules = [NSMutableData data];
+        for (NSString *q in s.rules)
+        {
+            NSRange eq = [q rangeOfString:@"="];
+            EeUiRule r;
+            if (eq.location == NSNotFound)
+            {
+                continue;
+            }
+            memset(&r, 0, sizeof(r));
+            r.column = (uint32_t)[q substringWithRange:NSMakeRange(1, eq.location - 1)].intValue;
+            r.relation = EE_UI_REL_IS;
+            r.exclude = [q hasPrefix:@"-"];
+            r.enabled = 1;
+            strncpy(r.value, [q substringFromIndex:eq.location + 1].UTF8String ?: "", sizeof(r.value) - 1);
+            [rules appendBytes:&r length:sizeof(r)];
+        }
+        [self setRules:(const EeUiRule *)rules.bytes count:rules.length / sizeof(EeUiRule)];
+    }
+    if (s.filterWindow || s.loadFilter != nil || s.exportFilter != nil)
+    {
+        [self showFilter:nil];
+        if (s.loadFilter != nil)
+        {
+            [self.filterSheet loadFilterFrom:s.loadFilter];
+        }
+        if (s.exportFilter != nil)
+        {
+            [self.filterSheet exportFilterTo:s.exportFilter type:0];
+        }
+    }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-      NSView *v = self.window.contentView.superview ?: self.window.contentView;
+      NSWindow *target = self.filterSheet != nil ? self.filterSheet.sheet : self.window;
+      NSView *v = target.contentView.superview ?: target.contentView;
       NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
       [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
       [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:s.png atomically:YES];
+      if (self.filterSheet != nil)
+      {
+          [self.filterSheet close]; /* (terminate: does nothing while a sheet is open) */
+      }
+      if (self.window.attachedSheet != nil)
+      {
+          [self.window endSheet:self.window.attachedSheet];
+      }
       [NSApp terminate:nil];
     });
 }

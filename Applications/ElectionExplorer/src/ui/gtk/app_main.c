@@ -86,7 +86,9 @@
  * - `--selftest-cvr <files...>` loads the files as Cast Vote Records without a window and prints
  *   what the CVR window would show.
  * - `--cvr` (with --snapshot) opens the files named as Cast Vote Records (File > Open Cast Vote
- *   Records..., cvr_window.c); the PNG is of its window, after `--sort <column>[:desc]`.
+ *   Records..., cvr_window.c); the PNG is of its window, after `--sort <column>[:desc]` and
+ *   `--include` / `--exclude <column number>=<value>` (rules "is", as the Filter window's OK
+ *   applies them); `--filter-window`, `--load-filter` and `--export-filter` as for a voter list.
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -5699,6 +5701,10 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.png = args->snapshot;
         snap.sort = args->sort_column;
         snap.ascending = args->sort_ascending;
+        snap.rules = args->quick;
+        snap.filter_window = args->filter_window;
+        snap.load_filter = args->load_filter;
+        snap.export_filter = args->export_filter;
         gtk_window_present(first->window);
         ee_gtk_open_cvr(app, first->window, args->files, &snap);
         return;

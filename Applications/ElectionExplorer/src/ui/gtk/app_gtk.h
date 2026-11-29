@@ -159,9 +159,13 @@ void ee_gtk_open_results(GtkApplication *app,
 /* --snapshot of a CVR window (cvr_window.c) */
 typedef struct EeGtkCvrSnapshot
 {
-    const char *png; /* NULL: no snapshot */
-    int sort;        /* --sort <column>[:desc]: a heading click (twice for desc) */
+    const char *png;           /* NULL: no snapshot */
+    int sort;                  /* --sort <column>[:desc]: a heading click (twice for desc) */
     gboolean ascending;
+    GPtrArray *rules;          /* --include / --exclude: "+<column>=<value>" / "-..." (or NULL) */
+    gboolean filter_window;    /* --filter-window: the PNG is of the Filter window */
+    const char *load_filter;   /* --load-filter <file>: Load Filter... in the Filter window */
+    const char *export_filter; /* --export-filter <file>: then Export Filter... */
 } EeGtkCvrSnapshot;
 
 /* File > Open Cast Vote Records... (cvr_window.c): the file dialog over @p parent, then the

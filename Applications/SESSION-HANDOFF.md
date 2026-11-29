@@ -216,8 +216,10 @@ Win32 C11 desktop app (no MFC, static CRT, x64 + ARM64) under `ElectionExplorer/
   - Hays G25 and PR26 match their CVRs exactly.
   - Tarrant G24 vs its Hart CVR (2026-11-29, uncommitted until the user commits it):
     `EeResults_MatchPrecinctName` now files Tarrant's precinct + ballot style codes (`2112132`)
-    under the precinct. 47 precinct rows are left, at 1-2 votes. Open follow-up: contests the CVR
-    titles without their entity (`Place 4` = `City of White Settlement Place 4`) don't pair.
+    under the precinct, and Compare pairs titles with words added at the front (`Place 4` =
+    `City of White Settlement Place 4`). Left: 47 precinct rows at 1-2 votes, and write-ins.
+    Open: Tarrant L26's results split precincts by entity (`1158 - SAR`), so its CVR's precinct
+    rows still don't line up.
 - **Scratch harness** (in the session scratchpad on the desktop, not in the repo): `res_probe.c`,
   `sweep9b.sh`/`sweep9c.sh`, `cvr_cmp.c`, `pdf_dump.c`. Freeze a probe copy after a step's last
   change before sweeping a baseline.

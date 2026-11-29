@@ -8203,6 +8203,46 @@ static BOOL cmp_title_extends(const wchar_t *s, const wchar_t *long_t)
     return FALSE;
 }
 
+/* Is long_t one or more whole words and then the title s, commas aside (EeResults_NamesMatch)?
+ * Tarrant G24: the Hart CVR's "Place 4" is the results' "City of White Settlement Place 4",
+ * and "School Board, Place 6" is "Lake Worth ISD School Board Place 6". */
+static BOOL cmp_title_leads(const wchar_t *s, const wchar_t *long_t)
+{
+    wchar_t bs[512], bl[512];
+    size_t i, n;
+    const wchar_t *src;
+    wchar_t *dst;
+    if (s == NULL || long_t == NULL || wcslen(s) >= ARRAYSIZE(bs) || wcslen(long_t) >= ARRAYSIZE(bl))
+    {
+        return FALSE;
+    }
+    for (src = s, dst = bs; *src != L'\0'; src++)
+    {
+        if (*src != L',')
+        {
+            *dst++ = *src;
+        }
+    }
+    *dst = L'\0';
+    for (src = long_t, dst = bl; *src != L'\0'; src++)
+    {
+        if (*src != L',')
+        {
+            *dst++ = *src;
+        }
+    }
+    *dst = L'\0';
+    n = wcslen(bl);
+    for (i = 1; i < n; i++)
+    {
+        if (!is_ws(bl[i]) && is_ws(bl[i - 1]) && EeResults_NamesMatch(bs, bl + i))
+        {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 /* Do two contests carry the same choices: at least one in common, and every choice of the
  * one with fewer choices found in the other (by name, or cmp_choice_loose)? */
 static BOOL cmp_choices_agree(const EeResults *a,
@@ -8244,11 +8284,12 @@ static BOOL cmp_choices_agree(const EeResults *a,
 }
 
 /* May contests c (of a) and k (of b), both unpaired, pair by a title that adds words at the
- * end, their choices agreeing? */
+ * end or at the front, their choices agreeing? */
 static BOOL cmp_title_fits(const EeResults *a, uint32_t c, const EeResults *b, uint32_t k)
 {
     const EeResultsContest *pc = &a->contests[c], *qc = &b->contests[k];
-    return (cmp_title_extends(pc->title, qc->title) || cmp_title_extends(qc->title, pc->title)) &&
+    return (cmp_title_extends(pc->title, qc->title) || cmp_title_extends(qc->title, pc->title) ||
+            cmp_title_leads(pc->title, qc->title) || cmp_title_leads(qc->title, pc->title)) &&
            cmp_choices_agree(a, pc, b, qc);
 }
 
@@ -8417,9 +8458,10 @@ BOOL EeResults_Compare(const EeResults *a,
             bused[k] = 1;
         }
     }
-    /* Then the contests left whose titles differ only by words added at the end, when their
-     * choices agree and each has just one such partner (after all exact pairs, so none is
-     * taken from a contest whose exact title comes later). */
+    /* Then the contests left whose titles differ only by words added at the end or the front
+     * (cmp_title_extends, cmp_title_leads), when their choices agree and each has just one
+     * such partner (after all exact pairs, so none is taken from a contest whose exact title
+     * comes later). */
     for (c = 0; c < a->ncontests; c++)
     {
         uint32_t found = UINT32_MAX, n = 0, c2, back = 0;

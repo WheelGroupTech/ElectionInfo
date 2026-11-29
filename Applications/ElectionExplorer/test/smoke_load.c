@@ -14057,7 +14057,8 @@ static const char k_res_one_xml[] = RES_DUP_XML_HEAD RES_DUP_XML_CHOICE("1", "An
 /* Compare sums a contest's same-named choices (summary.csv keeps them in one contest when the
  * shares fit under 100; precinct and vote-type rows sum too) and pairs choices left over whose
  * names differ only by a parenthesis or "NP" at the end, when the pairing is unique; contests
- * left pair when one title adds words at the end and their choices agree (tag: rescmpgroup). */
+ * left pair when one title adds words at the end, or at the front, and their choices agree
+ * (tag: rescmpgroup). */
 static int test_results_compare_groups(void)
 {
     static const EeResultsTallyItem k_cvr[] = {
@@ -14192,6 +14193,53 @@ static int test_results_compare_groups(void)
             r->status != EE_DIFF_ONLY_A)
         {
             wprintf(L"rescmpgroup: titles (%u rows: %u only results, %u only CVR, %u differ)\n", nd,
+                    rescmp_count(d, nd, EE_DIFF_ONLY_A), rescmp_count(d, nd, EE_DIFF_ONLY_B),
+                    rescmp_count(d, nd, EE_DIFF_DIFFERS));
+            goto done;
+        }
+        EeResults_FreeDiff(d, nd);
+        d = NULL;
+    }
+
+    /* Titles with words added at the front, commas aside (Tarrant G24's Hart CVR: "Place 4" =
+     * "City of White Settlement Place 4", "School Board, Place 6" = "Lake Worth ISD School
+     * Board Place 6") pair; a title with two such partners, and "Place 1" with "Council
+     * Place 10", do not. */
+    {
+        static const EeResultsTallyItem k_lres[] = {
+            {1, L"City of White Settlement Place 4", L"Michael Evans", NULL, 10},
+            {2, L"Lake Worth ISD School Board Place 6", L"Cristina N. Gallagher", NULL, 7},
+            {3, L"City A Place 5", L"Kim", NULL, 3},
+            {4, L"City B Place 5", L"Kim", NULL, 3},
+            {5, L"Council Place 10", L"Cy", NULL, 4},
+        };
+        static const EeResultsTallyItem k_lcvr[] = {
+            {1, L"Place 4", L"Michael Evans", NULL, 10},
+            {2, L"School Board, Place 6", L"Cristina N. Gallagher", NULL, 7},
+            {3, L"Place 5", L"Kim", NULL, 3},
+            {4, L"Place 1", L"Cy", NULL, 4},
+        };
+        EeResults tr, tc;
+        BOOL okc;
+        EeResults_Init(&tr);
+        EeResults_Init(&tc);
+        okc = EeResults_FromTally(k_lres, ARRAYSIZE(k_lres), EE_RES_UNKNOWN, &tr) &&
+              EeResults_FromTally(k_lcvr, ARRAYSIZE(k_lcvr), EE_RES_UNKNOWN, &tc) &&
+              EeResults_Compare(&tr, NULL, NULL, &tc, NULL, NULL, &d, &nd);
+        EeResults_Clear(&tr);
+        EeResults_Clear(&tc);
+        if (!okc || rescmp_count(d, nd, EE_DIFF_DIFFERS) != 0 || rescmp_count(d, nd, EE_DIFF_ONLY_A) != 3 ||
+            rescmp_count(d, nd, EE_DIFF_ONLY_B) != 2 ||
+            (r = rescmp_find(d, nd, L"City of White Settlement Place 4", 0, L"Michael Evans", NULL, NULL)) == NULL ||
+            r->status != EE_DIFF_MATCH ||
+            (r = rescmp_find(d, nd, L"Lake Worth ISD School Board Place 6", 0, L"Cristina N. Gallagher", NULL,
+                             NULL)) == NULL ||
+            r->status != EE_DIFF_MATCH ||
+            (r = rescmp_find(d, nd, L"City A Place 5", 0, L"Kim", NULL, NULL)) == NULL || r->status != EE_DIFF_ONLY_A ||
+            (r = rescmp_find(d, nd, L"Council Place 10", 0, L"Cy", NULL, NULL)) == NULL ||
+            r->status != EE_DIFF_ONLY_A)
+        {
+            wprintf(L"rescmpgroup: leading words (%u rows: %u only results, %u only CVR, %u differ)\n", nd,
                     rescmp_count(d, nd, EE_DIFF_ONLY_A), rescmp_count(d, nd, EE_DIFF_ONLY_B),
                     rescmp_count(d, nd, EE_DIFF_DIFFERS));
             goto done;

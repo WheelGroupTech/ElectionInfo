@@ -608,15 +608,29 @@ Stein 5,886 / Oliver 4,631 / write-in 3,690.
   Grouped by their first 4 digits, the CVR's ballots equal the results' ballots cast in all 844
   precincts. `EeResults_MatchPrecinctName` now has a last rule: when every results precinct is N
   digits, an all-digit name of N + 3 digits counts for the precinct its first N digits name ("3150"
-  is still not 315). G20, G22, G25 and L26 use the same form; the primaries write bare precincts.
+  is still not 315). The G20, G22, G25 and L26 CVRs use the same form; the primaries write bare
+  precincts. L26 is not helped: its Clarity results split precincts by entity (692 `1158`, 596
+  `1158 - SAR` and the like), so not every results precinct is digits and the rule stays off. Filing
+  `1158xxx` under `1158` would not match either: the ballot style would have to say which part.
+  This is left open.
   - Tarrant G24 (Hart zip with `G24_detailxml.zip`): 47 precinct rows differ (was 81,556). They are
     President, U.S. Senator and U.S. Representative 25 cells 1-2 votes higher in the results, with
     Ballots Cast equal (828,544). Contest totals are Trump +17, Harris +17, Cruz +9, Allred +4.
-    The other differences: the CVR's write-ins are unnamed, and two contests are titled differently
-    (`Place 4` / `Place 5` = `City of White Settlement Place 4/5`, `School Board, Place 6/7` =
-    `Lake Worth ISD School Board Place 6/7`, equal totals).
+    The other differences are write-ins: the CVR's are unnamed, while the results name the
+    certified ones.
   - Tarrant G25 (three zips): 4 precinct rows differ (was 51,928).
   - Travis G24, Hays G25 and San Francisco G24 are unchanged (identical).
+- **Contest titles with words added at the front (2026-11-29):** the same Tarrant G24 CVR titles
+  four contests without their entity. `Place 4` / `Place 5` are the results' `City of White
+  Settlement Place 4/5`, and `School Board, Place 6/7` are `Lake Worth ISD School Board Place 6/7`;
+  the totals are equal. `EeResults_Compare`'s last pairing pass already took titles with words
+  added at the end (Dallas G24). New `cmp_title_leads` takes words added at the front too, commas
+  aside. Both rules still need the choices to agree and one partner each way, so a bare `Place 5`
+  with two `… Place 5` partners pairs with neither.
+  - Tarrant G24: 256 match (was 248); only in one side 4 / 8 (was 16 / 20), which are the CVR's
+    unnamed write-in rows and the results' named write-ins; still 53 differ.
+  - Unchanged, byte for byte apart from timings: Travis G24, Hays G25, San Francisco G24, Tarrant
+    G25, L26 and P24 (Democratic).
 - **Primary contests named with their party another way (1.6, 2026-10-30):** a Clarity
   combined primary (Tarrant, Hunt) titles both parties' contests alike ("United States Senator")
   and puts the party on the choices (party="REP"); a Hart CVR titles them "REP United States

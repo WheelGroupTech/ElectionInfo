@@ -30,6 +30,15 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-11-29 — Compare with results: contest titles with words added at the front
+- **What:** Compare now pairs a contest whose title is the other side's with whole words added at the front, ignoring commas. Tarrant G24's Hart CVR `Place 4` pairs with the results' `City of White Settlement Place 4`, and `School Board, Place 6` with `Lake Worth ISD School Board Place 6`. As with words added at the end, the choices must agree and each contest must have just one such partner.
+- **Where:** `src/ee_results.c` `cmp_title_leads` (new), `cmp_title_fits` and `EeResults_Compare`'s last pairing pass; `test/smoke_load.c` `test_results_compare_groups` (tag `rescmpgroup`: the two Tarrant pairs; a `Place 5` with two partners and `Place 1` / `Council Place 10` do not pair), `test/README.md`.
+- **Checked:**
+  - Windows Release x64 builds with no warnings, and the Windows smoke test passes. On Linux Release (WSL), `ctest` passes.
+  - `--selftest-compare-cvr`, Tarrant G24: all four contests pair. 256 match (was 248) and still 53 differ. Only 4 / 8 rows are left in one side (was 16 / 20): the CVR's unnamed write-ins and the results' named ones.
+  - Output byte-identical to before (timings aside): Travis G24, Hays G25, San Francisco G24, Tarrant G25, L26 and P24 (Democratic).
+- **Details:** [election-results-design.md, "Contest titles with words added at the front"](docs/election-results-design.md).
+
 ### 2026-11-29 — Compare with results: Tarrant's Hart precinct + ballot style codes
 - **What:** Compare with results now files a Hart CVR's `2112132` (precinct 2112, ballot style 132, no separator, as Tarrant's CVR zips write it) under precinct 2112. Before this, Tarrant G24's precinct rows showed only in one side or the other. Rule: when every results precinct is N digits, an all-digit name of N + 3 digits counts for the precinct its first N digits name; it applies only when the exact and prefix rules find nothing, so "3150" is still not 315. Windows and the macOS/Linux port both get it (both call the engine).
 - **Where:** `src/ee_results.c` `EeResults_MatchPrecinctName` (a third rule), `src/ee_results.h` (its comment); `test/smoke_load.c` `test_results_pdf` (`112132` → 112; `11013` and `999132` match nothing), `test/README.md`.

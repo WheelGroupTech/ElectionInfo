@@ -156,7 +156,11 @@ file name.
   precinct (and its vote type) is flagged, from the summed counts;
 - contest titles with words added at the end pair ("State Senator, District 23" and "… District 23
   State"), but not "Place 1" with "Place 10", contests whose choices differ, a title with two such
-  partners, or a title whose exact partner comes later.
+  partners, or a title whose exact partner comes later;
+- contest titles with words added at the front pair, commas aside ("Place 4" and "City of White
+  Settlement Place 4", "School Board, Place 6" and "Lake Worth ISD School Board Place 6", as in
+  Tarrant G24's Hart CVR), but not a title with two such partners or "Place 1" with "Council Place
+  10".
 `resview` covers the results window's displayed-view export read back:
 - a Totals file (CSV) and a By Precinct file (TSV, with vote type columns) load back;
 - the two same-named contests are told apart;

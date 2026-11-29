@@ -177,7 +177,8 @@ extern "C"
     /* the value reports; Edit > Options...)                                   */
     /* ---------------------------------------------------------------------- */
 
-    /** The reports: the value reports (Windows' EE_CVRREP_*), then the tabulation. */
+    /** The reports: the value reports (Windows' EE_CVRREP_*), the tabulation, the ranked-choice
+     * rounds. */
     enum
     {
         EE_UI_CVRREP_BATCH = 0,
@@ -187,7 +188,8 @@ extern "C"
         EE_UI_CVRREP_DEVICESERIAL,
         EE_UI_CVRREP_VOTINGTYPE,
         EE_UI_CVRREP_COUNT,
-        EE_UI_CVRREP_TABULATION = EE_UI_CVRREP_COUNT
+        EE_UI_CVRREP_TABULATION = EE_UI_CVRREP_COUNT,
+        EE_UI_CVRREP_RCV
     };
 
     /** Windows' CVR Report Options (kept between runs; the party is the results window's
@@ -211,7 +213,12 @@ extern "C"
      * (otherwise its menu item is grayed, as on Windows). */
     int EeUiCvr_ReportAvailable(const EeUiCvr *c, int kind);
 
-    /** A report's rows (a tabulation or a value report), made when it is opened. */
+    /** The ranked-choice contests (runs of "<contest> (Rank 1)", "(Rank 2)", ... columns): the
+     * ranked-choice items are grayed without one, as on Windows. */
+    uint32_t EeUiCvr_RcvContests(const EeUiCvr *c);
+
+    /** A report's rows (a tabulation, a value report or the ranked-choice rounds), made when
+     * it is opened. */
     typedef struct EeUiCvrReport EeUiCvrReport;
 
     /**
@@ -237,29 +244,48 @@ extern "C"
      */
     EeUiCvrReport *EeUiCvr_ValueReport(const EeUiCvr *c, int kind, char *err, size_t errcap);
 
+    /**
+     * Tabulate (Filtered) Ranked-Choice Contests (Windows' CvrRcv_Compute): each ranked-choice
+     * contest by single-winner instant runoff (the engine's EeCvr_TabulateRcv, San Francisco's
+     * rules), for every record or (@p filtered, while a rule is on) the filter's. A row per
+     * candidate in finishing order (Result: "Winner (majority in round N)", "Eliminated round N
+     * (tie)", "Runner-up"; a round's votes, blank after the candidate is eliminated), then
+     * Continuing Ballots Total, Blanks, Exhausted, Overvotes and Non Transferable Total; a
+     * column per round. NULL with Windows' message ("These Cast Vote Records have no
+     * ranked-choice contests.", out of memory); its title is "Tabulate Ranked-Choice Contests".
+     */
+    EeUiCvrReport *EeUiCvr_TabulateRcv(const EeUiCvr *c, int filtered, char *err, size_t errcap);
+
     void EeUiCvrReport_Free(EeUiCvrReport *r);
 
     /** EE_UI_CVRREP_*; a tabulation's filtered flag. */
     int EeUiCvrReport_Kind(const EeUiCvrReport *r);
     int EeUiCvrReport_IsFiltered(const EeUiCvrReport *r);
 
-    /** "CVR Tabulation — <the CVR window's title>" ("(Filtered)" after Tabulation),
-     * "Precinct Report - <first file>". */
+    /** "CVR Tabulation — <the CVR window's title>" ("(Filtered)" after Tabulation), "RCV
+     * Tabulation — ...", "Precinct Report - <first file>". */
     const char *EeUiCvrReport_Title(const EeUiCvrReport *r);
 
-    /** Windows' window width (680 a tabulation, 440 a value report; 600 high). */
+    /** Windows' window width (680 a tabulation, 440 a value report, 1000 the ranked-choice
+     * rounds; 600 high). */
     int EeUiCvrReport_WindowWidth(const EeUiCvrReport *r);
 
     uint32_t EeUiCvrReport_Rows(const EeUiCvrReport *r);
     int EeUiCvrReport_Columns(const EeUiCvrReport *r);
 
-    /** Contest, Selection, Votes; or the value's label and "Number of Ballot Records". */
+    /** Contest, Selection, Votes; the value's label and "Number of Ballot Records"; or
+     * Contest, Candidate, Result, Round 1, Round 2, ... */
     const char *EeUiCvrReport_ColumnTitle(const EeUiCvrReport *r, int col);
 
-    /** Windows' widths at the first window width (the first column takes the rest). */
+    /** Windows' widths (a tabulation's or value report's first column takes the rest of the
+     * window; the ranked-choice rounds scroll sideways). */
     int EeUiCvrReport_ColumnWidth(const EeUiCvrReport *r, int col);
 
-    /** 1 for the count (at the right). */
+    /** The widest text a column shows that the window's font must fit at its width ("Winner
+     * (majority in round 99)" in the ranked-choice Result column), or NULL. */
+    const char *EeUiCvrReport_ColumnFit(const EeUiCvrReport *r, int col);
+
+    /** 1 for a count (at the right). */
     int EeUiCvrReport_ColumnNumeric(const EeUiCvrReport *r, int col);
 
     const char *EeUiCvrReport_Cell(const EeUiCvrReport *r,
@@ -269,12 +295,13 @@ extern "C"
                                    size_t cap);
 
     /** A value report sorts by a heading click (again turns it around; the values as numbers
-     * when all are); a tabulation keeps the contests' order, as on Windows. */
+     * when all are); the tabulations keep the contests' order, as on Windows. */
     int EeUiCvrReport_Sortable(const EeUiCvrReport *r);
     void EeUiCvrReport_ClickHeading(EeUiCvrReport *r, int col);
     int EeUiCvrReport_SortColumn(const EeUiCvrReport *r, int *ascending);
 
-    /** "N rows — right-click to copy" ("... to Copy or Include/Exclude" for a value report). */
+    /** "N rows — right-click to copy" ("... to Copy or Include/Exclude" for a value report;
+     * "N ranked-choice contests — instant runoff, single elimination — right-click to copy"). */
     const char *EeUiCvrReport_StatusText(const EeUiCvrReport *r);
 
     /** Copy: the rows given, every column, tab-separated, CR LF after each (malloc'd). */

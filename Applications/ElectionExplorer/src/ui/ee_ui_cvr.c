@@ -34,6 +34,7 @@ struct EeUiCvr
     int filt_active;       /* a rule is on (Windows' cw->filt_active) */
     int rep_avail[EE_UI_CVRREP_COUNT];    /* the value reports offered */
     uint32_t rep_col[EE_UI_CVRREP_COUNT]; /* and their columns */
+    uint32_t rcv_count;                   /* ranked-choice contests (Windows' cw->rcv_count) */
     char status[320];
 };
 
@@ -1110,6 +1111,11 @@ struct EeUiCvrReport
     int numeric;             /* every value a run of digits: sorted as numbers */
     int sort_col;            /* 0 the value, 1 the count */
     int sort_asc;
+    EeRcvResult *rcv;        /* the ranked-choice rounds: a result per contest */
+    uint32_t nrcv;
+    uint32_t *row_res;       /* their rows: the contest */
+    int32_t *row_kind;       /* and the candidate (>= 0) or the total (RCVROW_*) */
+    uint32_t max_rounds;     /* the round columns */
 };
 
 /* (Windows' Cvr_ReportColumnTitle) */
@@ -1159,6 +1165,7 @@ static void find_reports(EeUiCvr *c)
             find_report_column(&c->table, k, &col) && EeCvr_ColumnHasReportableData(&c->table, col);
         c->rep_col[k] = col;
     }
+    c->rcv_count = EeCvr_FindRcvContests(&c->table, NULL, 0);
 }
 
 void EeUiCvrOptions_Load(EeUiCvrOptions *out)
@@ -1212,6 +1219,17 @@ void EeUiCvrReport_Free(EeUiCvrReport *r)
     {
         EeCvr_FreeColumnCounts(r->values, r->count);
     }
+    if (r->rcv != NULL)
+    {
+        uint32_t i;
+        for (i = 0; i < r->nrcv; i++)
+        {
+            EeCvr_FreeRcvResult(&r->rcv[i]);
+        }
+        free(r->rcv);
+    }
+    free(r->row_res);
+    free(r->row_kind);
     free(r->title);
     free(r);
 }
@@ -1428,6 +1446,221 @@ EeUiCvrReport *EeUiCvr_ValueReport(const EeUiCvr *c, int kind, char *err, size_t
     return r;
 }
 
+/* (Windows' RCVROW_*: after the candidates, these totals, as the official Dominion RCV
+ * reports have them) */
+enum
+{
+    RCVROW_CONTINUING = -1,
+    RCVROW_BLANKS = -2,
+    RCVROW_EXHAUSTED = -3,
+    RCVROW_OVERVOTES = -4,
+    RCVROW_NONTRANSFER = -5
+};
+
+#define RCV_FIXED_COLS 3 /* Contest, Candidate, Result, then Round 1..N */
+
+uint32_t EeUiCvr_RcvContests(const EeUiCvr *c)
+{
+    return c != NULL ? c->rcv_count : 0;
+}
+
+/* (Windows' CvrRcv_Compute: the instant runoff of every ranked-choice contest, then the rows) */
+EeUiCvrReport *EeUiCvr_TabulateRcv(const EeUiCvr *c, int filtered, char *err, size_t errcap)
+{
+    EeUiCvrReport *r;
+    uint32_t n, *cols, i, total = 0;
+    const uint32_t *rows = NULL;
+    uint32_t nrows = 0;
+    char title[700];
+    int ok = 1;
+    if (err != NULL && errcap > 0)
+    {
+        err[0] = '\0';
+    }
+    if (c == NULL || c->rcv_count == 0)
+    {
+        StringCchCopyA(err, errcap, "These Cast Vote Records have no ranked-choice contests.");
+        return NULL;
+    }
+    n = EeCvr_FindRcvContests(&c->table, NULL, 0);
+    if (filtered && c->filt_active)
+    {
+        rows = c->disp;
+        nrows = c->disp_count;
+    }
+    r = (EeUiCvrReport *)calloc(1, sizeof(EeUiCvrReport));
+    cols = (uint32_t *)malloc((n > 0 ? n : 1) * sizeof(uint32_t));
+    if (r != NULL)
+    {
+        r->kind = EE_UI_CVRREP_RCV;
+        r->filtered = filtered != 0;
+        r->sort_col = -1;
+        r->sort_asc = 1;
+        r->rcv = (EeRcvResult *)calloc(n > 0 ? n : 1, sizeof(EeRcvResult));
+    }
+    ok = r != NULL && cols != NULL && r->rcv != NULL;
+    if (ok)
+    {
+        EeCvr_FindRcvContests(&c->table, cols, n);
+    }
+    for (i = 0; ok && i < n; i++)
+    {
+        EeRcvResult *res = &r->rcv[i];
+        ok = EeCvr_TabulateRcv(&c->table, cols[i], rows, rows != NULL ? nrows : 0, res) ? 1 : 0;
+        if (ok)
+        {
+            r->nrcv++;
+            total += res->ncand + 5;
+            if (res->nrounds > r->max_rounds)
+            {
+                r->max_rounds = res->nrounds;
+            }
+        }
+    }
+    free(cols);
+    if (ok)
+    {
+        r->row_res = (uint32_t *)malloc((total > 0 ? total : 1) * sizeof(uint32_t));
+        r->row_kind = (int32_t *)malloc((total > 0 ? total : 1) * sizeof(int32_t));
+        ok = r->row_res != NULL && r->row_kind != NULL;
+    }
+    for (i = 0; ok && i < r->nrcv; i++)
+    {
+        uint32_t k;
+        int32_t t;
+        for (k = 0; k < r->rcv[i].ncand; k++)
+        {
+            r->row_res[r->count] = i;
+            r->row_kind[r->count++] = (int32_t)k;
+        }
+        for (t = RCVROW_CONTINUING; t >= RCVROW_NONTRANSFER; t--)
+        {
+            r->row_res[r->count] = i;
+            r->row_kind[r->count++] = t;
+        }
+    }
+    if (ok)
+    {
+        snprintf(title,
+                 sizeof(title),
+                 filtered ? "RCV Tabulation (Filtered) \xE2\x80\x94 %s"
+                          : "RCV Tabulation \xE2\x80\x94 %s",
+                 c->title != NULL ? c->title : "");
+        r->title = dup_utf8(title);
+        ok = r->title != NULL;
+    }
+    if (!ok)
+    {
+        EeUiCvrReport_Free(r);
+        StringCchCopyA(err, errcap, "Out of memory while tabulating the ranked-choice contests.");
+        return NULL;
+    }
+    snprintf(
+        r->status,
+        sizeof(r->status),
+        "%u ranked-choice contest%s \xE2\x80\x94 instant runoff, single elimination \xE2\x80\x94 "
+        "right-click to copy",
+        r->nrcv,
+        r->nrcv == 1 ? "" : "s");
+    return r;
+}
+
+/* (Windows' CvrRcv_CellText) */
+static const char *rcv_cell(const EeUiCvrReport *r, uint32_t row, int col, char *buf, size_t cap)
+{
+    static const char *const totals[] = {"Continuing Ballots Total",
+                                         "Blanks",
+                                         "Exhausted",
+                                         "Overvotes",
+                                         "Non Transferable Total"};
+    const EeRcvResult *res = &r->rcv[r->row_res[row]];
+    int32_t kind = r->row_kind[row];
+    uint32_t k, rnd, v;
+    if (col == 0)
+    {
+        return utf8_into(res->contest, buf, cap);
+    }
+    if (col == 1)
+    {
+        if (kind >= 0)
+        {
+            return utf8_into(res->cand[kind], buf, cap);
+        }
+        StringCchCopyA(buf, cap, totals[-kind - 1]);
+        return buf;
+    }
+    if (col == 2)
+    {
+        if (kind < 0)
+        {
+            return buf;
+        }
+        if (kind == res->winner)
+        {
+            if (res->majority_round > 0)
+            {
+                snprintf(buf, cap, "Winner (majority in round %u)", res->majority_round);
+            }
+            else
+            {
+                StringCchCopyA(buf, cap, "Winner");
+            }
+            return buf;
+        }
+        for (k = 0; k < res->nrounds; k++)
+        {
+            if (res->eliminated[k] == kind)
+            {
+                snprintf(buf,
+                         cap,
+                         res->elim_tie[k] ? "Eliminated round %u (tie)" : "Eliminated round %u",
+                         k + 1);
+                return buf;
+            }
+        }
+        StringCchCopyA(buf, cap, "Runner-up");
+        return buf;
+    }
+    rnd = (uint32_t)col - RCV_FIXED_COLS;
+    if (rnd >= res->nrounds)
+    {
+        return buf;
+    }
+    if (kind >= 0)
+    {
+        for (k = 0; k < rnd; k++)
+        {
+            if (res->eliminated[k] == kind)
+            {
+                return buf; /* (blank after the round the candidate was eliminated) */
+            }
+        }
+        v = res->votes[(size_t)rnd * res->ncand + (uint32_t)kind];
+    }
+    else if (kind == RCVROW_CONTINUING)
+    {
+        v = res->continuing[rnd];
+    }
+    else if (kind == RCVROW_BLANKS)
+    {
+        v = res->blanks[rnd];
+    }
+    else if (kind == RCVROW_EXHAUSTED)
+    {
+        v = res->exhausted[rnd];
+    }
+    else if (kind == RCVROW_OVERVOTES)
+    {
+        v = res->overvotes[rnd];
+    }
+    else
+    {
+        v = res->blanks[rnd] + res->exhausted[rnd] + res->overvotes[rnd];
+    }
+    snprintf(buf, cap, "%u", v);
+    return buf;
+}
+
 int EeUiCvrReport_Kind(const EeUiCvrReport *r)
 {
     return r != NULL ? r->kind : -1;
@@ -1445,7 +1678,10 @@ const char *EeUiCvrReport_Title(const EeUiCvrReport *r)
 
 int EeUiCvrReport_WindowWidth(const EeUiCvrReport *r)
 {
-    return r != NULL && r->kind == EE_UI_CVRREP_TABULATION ? 680 : 440; /* (Windows' sizes) */
+    /* (Windows' sizes) */
+    return r == NULL || r->kind < EE_UI_CVRREP_COUNT ? 440
+           : r->kind == EE_UI_CVRREP_RCV             ? 1000
+                                                     : 680;
 }
 
 uint32_t EeUiCvrReport_Rows(const EeUiCvrReport *r)
@@ -1455,12 +1691,17 @@ uint32_t EeUiCvrReport_Rows(const EeUiCvrReport *r)
 
 int EeUiCvrReport_Columns(const EeUiCvrReport *r)
 {
-    return r == NULL ? 0 : r->kind == EE_UI_CVRREP_TABULATION ? 3 : 2;
+    return r == NULL                            ? 0
+           : r->kind == EE_UI_CVRREP_RCV        ? RCV_FIXED_COLS + (int)r->max_rounds
+           : r->kind == EE_UI_CVRREP_TABULATION ? 3
+                                                : 2;
 }
 
 const char *EeUiCvrReport_ColumnTitle(const EeUiCvrReport *r, int col)
 {
     static const char *const tab[3] = {"Contest", "Selection", "Votes"};
+    static const char *const rcv[RCV_FIXED_COLS] = {"Contest", "Candidate", "Result"};
+    static char rounds[64][16]; /* ("Round N": made once) */
     static const char *const labels[EE_UI_CVRREP_COUNT] =
         {"Batch", "Precinct", "Ballot Style", "Polling Place", "Device Serial", "Voting Type"};
     if (r == NULL || col < 0 || col >= EeUiCvrReport_Columns(r))
@@ -1471,6 +1712,23 @@ const char *EeUiCvrReport_ColumnTitle(const EeUiCvrReport *r, int col)
     {
         return tab[col];
     }
+    if (r->kind == EE_UI_CVRREP_RCV)
+    {
+        if (col < RCV_FIXED_COLS)
+        {
+            return rcv[col];
+        }
+        if (col - RCV_FIXED_COLS < 64)
+        {
+            char *t = rounds[col - RCV_FIXED_COLS];
+            if (t[0] == '\0')
+            {
+                snprintf(t, sizeof(rounds[0]), "Round %d", col - RCV_FIXED_COLS + 1);
+            }
+            return t;
+        }
+        return "Round";
+    }
     return col == 0 ? labels[r->kind] : "Number of Ballot Records";
 }
 
@@ -1480,15 +1738,30 @@ int EeUiCvrReport_ColumnWidth(const EeUiCvrReport *r, int col)
 {
     static const int tab[3] = {356, 213, 90};
     static const int value[2] = {249, 170};
+    static const int rcv[RCV_FIXED_COLS] = {230, 210, 190}; /* (Windows' CvrRcv_BuildColumns) */
     if (r == NULL || col < 0 || col >= EeUiCvrReport_Columns(r))
     {
         return 0;
     }
+    if (r->kind == EE_UI_CVRREP_RCV)
+    {
+        return col < RCV_FIXED_COLS ? rcv[col] : 78;
+    }
     return r->kind == EE_UI_CVRREP_TABULATION ? tab[col] : value[col];
+}
+
+const char *EeUiCvrReport_ColumnFit(const EeUiCvrReport *r, int col)
+{
+    return r != NULL && r->kind == EE_UI_CVRREP_RCV && col == 2 ? "Winner (majority in round 99)"
+                                                                : NULL;
 }
 
 int EeUiCvrReport_ColumnNumeric(const EeUiCvrReport *r, int col)
 {
+    if (r != NULL && r->kind == EE_UI_CVRREP_RCV)
+    {
+        return col >= RCV_FIXED_COLS;           /* (the rounds' counts, at the right) */
+    }
     return col == EeUiCvrReport_Columns(r) - 1; /* (the count, at the right) */
 }
 
@@ -1502,6 +1775,10 @@ const char *EeUiCvrReport_Cell(const EeUiCvrReport *r, uint32_t row, int col, ch
     if (r == NULL || row >= r->count || col < 0 || col >= EeUiCvrReport_Columns(r))
     {
         return buf;
+    }
+    if (r->kind == EE_UI_CVRREP_RCV)
+    {
+        return rcv_cell(r, row, col, buf, cap);
     }
     if (r->kind == EE_UI_CVRREP_TABULATION)
     {
@@ -1528,7 +1805,7 @@ const char *EeUiCvrReport_Cell(const EeUiCvrReport *r, uint32_t row, int col, ch
 
 int EeUiCvrReport_Sortable(const EeUiCvrReport *r)
 {
-    return r != NULL && r->kind != EE_UI_CVRREP_TABULATION;
+    return r != NULL && r->kind < EE_UI_CVRREP_COUNT; /* (a value report) */
 }
 
 /* (Windows' value report LVN_COLUMNCLICK: again turns it around, a new column A to Z) */
@@ -2033,6 +2310,39 @@ static void st_reports(EeUiCvr *c)
         EeUiCvr_SetRules(c, NULL, 0);
         EeUiCvrReport_Free(r);
     }
+    /* the ranked-choice rounds: every record, then precinct 101's */
+    printf("ranked-choice contests: %u\n", EeUiCvr_RcvContests(c));
+    t0 = st_now();
+    r = EeUiCvr_TabulateRcv(c, 0, err, sizeof(err));
+    fprintf(stderr, "time: tabulate ranked-choice %.3f s\n", st_now() - t0);
+    if (r == NULL)
+    {
+        printf("tabulate ranked-choice: %s\n", err);
+        return;
+    }
+    st_report(r, 40);
+    rows[0] = 0;
+    rows[1] = EeUiCvrReport_Rows(r) - 1;
+    copy = EeUiCvrReport_CopyText(r, rows, 2);
+    for (char *p = copy; p != NULL && *p; p++)
+    {
+        if (*p == '\r')
+        {
+            *p = '~';
+        }
+    }
+    printf("report copy:\n%s", copy != NULL ? copy : "(none)\n");
+    free(copy);
+    EeUiCvrReport_Free(r);
+    st_rule(&rule, 1, EE_UI_REL_IS, "101", 0);
+    EeUiCvr_SetRules(c, &rule, 1);
+    r = EeUiCvr_TabulateRcv(c, 1, err, sizeof(err));
+    if (r != NULL)
+    {
+        st_report(r, 40);
+        EeUiCvrReport_Free(r);
+    }
+    EeUiCvr_SetRules(c, NULL, 0);
 }
 
 int EeUiCvr_SelfTest(const char *const *paths_utf8, uint32_t n)

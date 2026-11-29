@@ -6,7 +6,7 @@
  *        window of its own: every column of the files, a heading click to sort (again to
  *        reverse), Copy (Cmd-C, or the right-click menu), Close, Filter... (Cmd-L; the shared
  *        Filter sheet, Windows' CVR rules) and Reset Filter, Reports (Tabulate All / Filtered
- *        CVR Votes, the Batch, Precinct, Ballot Style, Polling Place, Device Serial and Voting
+ *        CVR Votes, Tabulate (Filtered) Ranked-Choice Contests, the Batch, Precinct, Ballot Style, Polling Place, Device Serial and Voting
  *        Type reports with Include / Exclude), Settings (Windows' CVR Report Options), and
  *        Windows' status line. The
  *        loader's note (a scanned Hart PDF's OCR) follows in a message. The rows come from the
@@ -36,6 +36,7 @@ static NSString *ns_utf8(const char *s)
 @property(strong) NSTableView *table;
 @property(strong) EeFilterSheet *filterSheet; /* the Filter sheet while it is open */
 @property(strong) EeCvrReportWindow *tab;      /* the tabulation window while it is open */
+@property(strong) EeCvrReportWindow *rcv;      /* the ranked-choice rounds' window */
 @property(strong) NSMutableArray *values;      /* the value reports' windows (NSNull: none) */
 @property(strong) EeCvrOptionsSheet *optionsSheet; /* the Settings sheet while it is open */
 @property(assign) BOOL optsSet; /* --merge-writeins / --party-first: opts, not the saved ones */
@@ -87,8 +88,10 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
     self.table.allowsColumnSelection = NO;
     self.table.allowsMultipleSelection = YES;
     self.table.usesAlternatingRowBackgroundColors = YES;
-    /* (Windows' columns fit the window: the first takes what is left) */
-    self.table.columnAutoresizingStyle = NSTableViewFirstColumnOnlyAutoresizingStyle;
+    /* (Windows' columns fit the window: the first takes what is left; the rounds scroll sideways) */
+    self.table.columnAutoresizingStyle = EeUiCvrReport_Kind(rep) == EE_UI_CVRREP_RCV
+                                             ? NSTableViewNoColumnAutoresizing
+                                             : NSTableViewFirstColumnOnlyAutoresizingStyle;
     self.table.gridStyleMask = NSTableViewSolidVerticalGridLineMask | NSTableViewSolidHorizontalGridLineMask;
     if (@available(macOS 11.0, *))
     {
@@ -111,6 +114,7 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
     scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
     scroll.documentView = self.table;
     scroll.hasVerticalScroller = YES;
+    scroll.hasHorizontalScroller = EeUiCvrReport_Kind(rep) == EE_UI_CVRREP_RCV;
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
     self.status = [NSTextField labelWithString:@""];
     self.status.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -185,6 +189,12 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
         col.minWidth = 30;
         col.resizingMask = c == 0 ? (NSTableColumnAutoresizingMask | NSTableColumnUserResizingMask)
                                   : NSTableColumnUserResizingMask;
+        if (EeUiCvrReport_ColumnFit(self.rep, c) != NULL)
+        {
+            /* (the widest text the column shows, in the table's font) */
+            NSString *fit = ns_utf8(EeUiCvrReport_ColumnFit(self.rep, c));
+            need = MAX(need, [fit sizeWithAttributes:@{NSFontAttributeName : font}].width + 12);
+        }
         col.width = MAX(need, EeUiCvrReport_ColumnWidth(self.rep, c));
         [self.table addTableColumn:col];
     }
@@ -577,6 +587,7 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
 {
     /* (its reports close with it, as on Windows) */
     [self.tab close];
+    [self.rcv close];
     for (id report in [self.values copy])
     {
         if (report != (id)NSNull.null)
@@ -699,6 +710,12 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
     {
         return EeUiCvr_IsFiltered(self.cvr); /* (as on Windows: while a filter narrows the view) */
     }
+    if (item.action == @selector(tabulateRcv:) || item.action == @selector(tabulateRcvFiltered:))
+    {
+        /* (as on Windows: a ranked-choice contest, and for the filtered one a filter) */
+        return EeUiCvr_RcvContests(self.cvr) > 0 &&
+               (item.action == @selector(tabulateRcv:) || EeUiCvr_IsFiltered(self.cvr));
+    }
     if (item.action == @selector(showCvrReport:))
     {
         return EeUiCvr_ReportAvailable(self.cvr, [item.representedObject intValue]);
@@ -817,6 +834,37 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
     [self showTabulation:YES];
 }
 
+/* Reports > Tabulate (Filtered) Ranked-Choice Contests...: one window per CVR window for both;
+ * asked for again, the rounds are counted again of that kind and brought forward (Windows'
+ * App_ShowCvrRcvReport; when out of memory the window keeps the rounds it had) */
+- (void)showRcv:(BOOL)filtered
+{
+    char err[256];
+    EeUiCvrReport *rep = EeUiCvr_TabulateRcv(self.cvr, filtered ? 1 : 0, err, sizeof(err));
+    if (rep == NULL)
+    {
+        [self alert:ns_utf8(err)];
+        return;
+    }
+    if (self.rcv != nil)
+    {
+        [self.rcv replaceReport:rep];
+        [self.rcv.window makeKeyAndOrderFront:nil];
+        return;
+    }
+    self.rcv = [[EeCvrReportWindow alloc] initWithOwner:self report:rep];
+}
+
+- (IBAction)tabulateRcv:(id)sender
+{
+    [self showRcv:NO];
+}
+
+- (IBAction)tabulateRcvFiltered:(id)sender
+{
+    [self showRcv:YES];
+}
+
 /* Reports > Display <value> Report...: one window per report (the open one brought forward) */
 - (void)showValueReport:(int)kind
 {
@@ -854,6 +902,10 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
     if (self.tab == report)
     {
         self.tab = nil;
+    }
+    if (self.rcv == report)
+    {
+        self.rcv = nil;
     }
     for (k = 0; k < self.values.count; k++)
     {
@@ -1061,9 +1113,14 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
         }
         [self setRules:(const EeUiRule *)rules.bytes count:rules.length / sizeof(EeUiRule)];
     }
-    if (s.report >= EE_UI_CVRREP_TABULATION)
+    if (s.report >= 8)
     {
-        [self showTabulation:s.report > EE_UI_CVRREP_TABULATION];
+        [self showRcv:s.report == 9];
+        report = self.rcv;
+    }
+    else if (s.report >= 6)
+    {
+        [self showTabulation:s.report == 7];
         report = self.tab;
     }
     else if (s.report >= 0)

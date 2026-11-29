@@ -89,8 +89,9 @@
  *   Records..., cvr_window.c); the PNG is of its window, after `--sort <column>[:desc]` and
  *   `--include` / `--exclude <column number>=<value>` (rules "is", as the Filter window's OK
  *   applies them); `--filter-window`, `--load-filter` and `--export-filter` as for a voter list;
- *   `--cvr-report tabulate|tabulate-filtered|batch|precinct|ballot-style|polling-place|
- *   device-serial|voting-type` makes it of that report (then `--sort` clicks its heading);
+ *   `--cvr-report tabulate|tabulate-filtered|rcv|rcv-filtered|batch|precinct|ballot-style|
+ *   polling-place|device-serial|voting-type` makes it of that report (then `--sort` clicks its
+ *   heading);
  *   `--options-window` of the Options window; `--merge-writeins 0|1` and `--party-first rep|dem`
  *   set the options, unsaved.
  *
@@ -5957,8 +5958,8 @@ int main(int argc, char **argv)
         }
         else if (strcmp(argv[i], "--cvr-report") == 0 && i + 1 < argc)
         {
-            /* tabulate, tabulate-filtered, batch, precinct, ballot-style, polling-place,
-             * device-serial, voting-type */
+            /* batch, precinct, ballot-style, polling-place, device-serial, voting-type,
+             * tabulate, tabulate-filtered, rcv, rcv-filtered (EeGtkCvrSnapshot.report) */
             static const char *const names[] = {"batch",
                                                 "precinct",
                                                 "ballot-style",
@@ -5966,7 +5967,9 @@ int main(int argc, char **argv)
                                                 "device-serial",
                                                 "voting-type",
                                                 "tabulate",
-                                                "tabulate-filtered"};
+                                                "tabulate-filtered",
+                                                "rcv",
+                                                "rcv-filtered"};
             int k;
             i++;
             for (k = 0; k < (int)G_N_ELEMENTS(names); k++)

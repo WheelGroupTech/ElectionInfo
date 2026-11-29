@@ -30,6 +30,17 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-12-01 — macOS and Linux: the CVR window's ranked-choice rounds (step 4)
+- **What:** Reports > Tabulate Ranked-Choice Contests... and Tabulate Filtered Ranked-Choice Contests... in the macOS and Linux CVR window, as on Windows: each "(Rank N)" contest by single-winner instant runoff (the engine's San Francisco rules), for every record or the filter's, in an "RCV Tabulation" window: a row per candidate in finishing order with its result and each round's votes, then the continuing, blank, exhausted, overvote and non-transferable totals; Copy; one window per CVR window, counted again when asked for again.
+- **Where:**
+  - `src/ui/ee_ui_cvr.{h,c}`: `EeUiCvr_RcvContests`, `EeUiCvr_TabulateRcv`, `EeUiCvrReport_ColumnFit`, the `EE_UI_CVRREP_RCV` report (Windows' `CvrRcv_Compute`, `CvrRcv_CellText`, `CvrRcv_BuildColumns`, `CvrRcv_UpdateStatus`); the self-test's rounds.
+  - `src/ui/gtk/cvr_window.c`: the two items and the rounds' window (scrolling sideways); `app_gtk.h`, `app_main.c`: `--cvr-report rcv|rcv-filtered`.
+  - `src/ui/macos/cvr_window.m`, `app_main.m`, `app_mac.h`: the same.
+  - `test/sample_cvr_rcv.csv` (new): a made-up CVR with a ranked contest; `test/README.md` lists it and `sample_cvr.csv`.
+  - `.github/workflows/election-explorer.yml`: the rounds checked on both runners.
+- **Checked:** Linux and Mac, Debug and Release, no warnings; `--selftest-cvr` the same on both for both samples; snapshots of the rounds on both; San Francisco G24's 11 contests in 0.78 s with the engine's results; Linux `ctest` and the CI step pass.
+- **Details:** [cross-platform-design.md, "The CVR window"](docs/cross-platform-design.md#the-cvr-window-2026-11-28).
+
 ### 2026-11-30 — macOS and Linux: the CVR window's Reports (step 3)
 - **What:** the macOS and Linux CVR window's Reports menu and Edit > Options..., as on Windows: Tabulate All / Filtered CVR Votes... (a "CVR Tabulation" window: Contest, Selection, Votes; made again when asked for again or when the options change), the Batch, Precinct, Ballot Style, Polling Place, Device Serial and Voting Type reports (each value's number of ballot records, sortable, grayed when the column is missing or redacted; right-click Include / Exclude into the CVR window's filter), Copy in each, and "CVR Report Options" (merge image and text write-ins; the party shown first), kept between runs. The report windows close with the CVR window.
 - **Where:**

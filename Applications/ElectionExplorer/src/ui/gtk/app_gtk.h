@@ -167,8 +167,9 @@ typedef struct EeGtkCvrSnapshot
     const char *load_filter;   /* --load-filter <file>: Load Filter... in the Filter window */
     const char *export_filter; /* --export-filter <file>: then Export Filter... */
     int report;                /* --cvr-report <name>: -1 none, EE_UI_CVRREP_* (a value report),
-                                * EE_UI_CVRREP_TABULATION, or one more for the filtered one; the
-                                * PNG is of its window, and --sort clicks its heading */
+                                * 6 the tabulation, 7 filtered, 8 the ranked-choice rounds, 9
+                                * filtered; the PNG is of its window, and --sort clicks its
+                                * heading */
     gboolean options_window;   /* --options-window: the PNG is of the Options window */
     int merge_writeins;        /* --merge-writeins 0|1: as the Options window's OK, unsaved; -1 */
     int party_first;           /* --party-first rep|dem: the same; -1 for none */

@@ -86,8 +86,9 @@
  *   Records..., cvr_window.m); the PNG is of its window, after `--sort <column>[:desc]` and
  *   `--include` / `--exclude <column number>=<value>` (rules "is", as the Filter sheet's OK
  *   applies them); `--filter-window`, `--load-filter` and `--export-filter` as for a voter list;
- *   `--cvr-report tabulate|tabulate-filtered|batch|precinct|ballot-style|polling-place|
- *   device-serial|voting-type` makes it of that report (then `--sort` clicks its heading);
+ *   `--cvr-report tabulate|tabulate-filtered|rcv|rcv-filtered|batch|precinct|ballot-style|
+ *   polling-place|device-serial|voting-type` makes it of that report (then `--sort` clicks its
+ *   heading);
  *   `--options-window` of the Settings sheet; `--merge-writeins 0|1` and `--party-first rep|dem`
  *   set the options, unsaved.
  *
@@ -3863,10 +3864,16 @@ static void app_window_closed(EeVoterWindow *w);
     [reports addItemWithTitle:@"Display Load Summary…" action:@selector(showLoadSummary:) keyEquivalent:@""].tag =
         EE_MENU_VOTERS | EE_MENU_RESULTS;
     /* (a CVR window's: Windows' tabulations, a separator, the value reports; its ranked-choice
-     * rounds come with their step) */
+     * ranked-choice rounds) */
     [reports addItemWithTitle:@"Tabulate All CVR Votes…" action:@selector(tabulateAll:) keyEquivalent:@""].tag =
         EE_MENU_CVR;
     [reports addItemWithTitle:@"Tabulate Filtered CVR Votes…" action:@selector(tabulateFiltered:) keyEquivalent:@""]
+        .tag = EE_MENU_CVR;
+    [reports addItemWithTitle:@"Tabulate Ranked-Choice Contests…" action:@selector(tabulateRcv:) keyEquivalent:@""]
+        .tag = EE_MENU_CVR;
+    [reports addItemWithTitle:@"Tabulate Filtered Ranked-Choice Contests…"
+                       action:@selector(tabulateRcvFiltered:)
+                keyEquivalent:@""]
         .tag = EE_MENU_CVR;
     {
         NSMenuItem *sep = [NSMenuItem separatorItem];
@@ -4574,11 +4581,12 @@ int main(int argc, const char **argv)
             }
             else if (strcmp(argv[i], "--cvr-report") == 0 && i + 1 < argc)
             {
-                /* tabulate, tabulate-filtered, batch, precinct, ballot-style, polling-place,
-                 * device-serial, voting-type */
+                /* batch, precinct, ballot-style, polling-place, device-serial, voting-type,
+                 * tabulate, tabulate-filtered, rcv, rcv-filtered (EeCvrSnapshot.report) */
                 static const char *const names[] = {"batch",         "precinct",      "ballot-style",
                                                     "polling-place", "device-serial", "voting-type",
-                                                    "tabulate",      "tabulate-filtered"};
+                                                    "tabulate",      "tabulate-filtered",
+                                                    "rcv",           "rcv-filtered"};
                 int k;
                 i++;
                 for (k = 0; k < (int)(sizeof(names) / sizeof(names[0])); k++)

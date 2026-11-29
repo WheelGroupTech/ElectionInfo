@@ -1,0 +1,16 @@
+Cast Vote Record,Precinct,Ballot Style,Mayor (Rank 1),Mayor (Rank 2),Mayor (Rank 3),Measure A
+1,101,Ballot Style 1,Ada Diaz,Ben Cho,Cara Fox,For
+2,101,Ballot Style 1,Ada Diaz,Cara Fox,undervote,Against
+3,101,Ballot Style 1,Ada Diaz,Dev Iyer,undervote,For
+4,101,Ballot Style 1,Ada Diaz,undervote,undervote,For
+5,101,Ballot Style 1,Ben Cho,Ada Diaz,undervote,Against
+6,101,Ballot Style 1,Ben Cho,Cara Fox,undervote,For
+7,102,Ballot Style 2,Ben Cho,Dev Iyer,Cara Fox,Against
+8,102,Ballot Style 2,Cara Fox,undervote,undervote,For
+9,102,Ballot Style 2,Cara Fox,Ada Diaz,undervote,For
+10,102,Ballot Style 2,Dev Iyer,Cara Fox,Ben Cho,Against
+11,102,Ballot Style 2,undervote,undervote,undervote,For
+12,102,Ballot Style 2,overvote,Ada Diaz,undervote,undervote
+13,103,Ballot Style 3,Dev Iyer,undervote,Ada Diaz,For
+14,103,Ballot Style 3,Ben Cho,undervote,undervote,Against
+15,103,Ballot Style 3,Cara Fox,Dev Iyer,Ada Diaz,For

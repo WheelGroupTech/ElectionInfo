@@ -6,8 +6,9 @@
  *        window of its own: every column of the files, a heading click to sort (again to
  *        reverse), Copy (Ctrl+C, or the right-click menu), File > Close Cast Vote Records,
  *        Filter... (Ctrl+L; the shared Filter window, Windows' CVR rules) and Reset Filter,
- *        Reports (Tabulate All / Filtered CVR Votes, the Batch, Precinct, Ballot Style, Polling
- *        Place, Device Serial and Voting Type reports with Include / Exclude), Edit > Options...
+ *        Reports (Tabulate All / Filtered CVR Votes, Tabulate (Filtered) Ranked-Choice
+ *        Contests, the Batch, Precinct, Ballot Style, Polling Place, Device Serial and Voting
+ *        Type reports with Include / Exclude), Edit > Options...
  *        (CVR Report Options), and Windows' status line. The loader's note (a scanned Hart PDF's OCR) follows in a message.
  *        The rows come from the engine through ee_ui_cvr.h (plain C).
  */
@@ -30,9 +31,10 @@ typedef struct CvrWindow
     EeRows *rows;
     GtkColumnView *view;
     GtkLabel *status;
-    GtkWidget *menu;                          /* the right-click menu while it is open */
-    FilterDialog *filter;                     /* the Filter window while it is open */
-    CvrReportWin *tab;                        /* the tabulation window while it is open */
+    GtkWidget *menu;      /* the right-click menu while it is open */
+    FilterDialog *filter; /* the Filter window while it is open */
+    CvrReportWin *tab;    /* the tabulation window while it is open */
+    CvrReportWin *rcv;    /* the ranked-choice rounds' window while it is open */
     CvrReportWin *values[EE_UI_CVRREP_COUNT]; /* the value reports' windows */
     CvrOptionsWin *options;                   /* the Options window while it is open */
     gboolean opts_set;     /* --merge-writeins / --party-first: opts, not the saved ones */
@@ -107,6 +109,10 @@ static void rows_changed(CvrWindow *cw)
     g_simple_action_set_enabled(
         G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(cw->window), "tabulate-filtered")),
         EeUiCvr_IsFiltered(cw->cvr)); /* (as on Windows: while a filter narrows the view) */
+    g_simple_action_set_enabled(
+        G_SIMPLE_ACTION(
+            g_action_map_lookup_action(G_ACTION_MAP(cw->window), "tabulate-rcv-filtered")),
+        EeUiCvr_RcvContests(cw->cvr) > 0 && EeUiCvr_IsFiltered(cw->cvr));
 }
 
 /* a heading clicked: Windows' order (the same column again turns it around; a new one sorts
@@ -747,6 +753,11 @@ static void report_build(CvrReportWin *rw)
         GtkColumnViewColumn *col;
         int width = EeUiCvrReport_ColumnWidth(rw->rep, c);
         int need = text_width(GTK_WIDGET(rw->win), title) * 11 / 10 + 40;
+        const char *fit = EeUiCvrReport_ColumnFit(rw->rep, c);
+        if (fit != NULL && text_width(GTK_WIDGET(rw->win), fit) + 16 > need)
+        {
+            need = text_width(GTK_WIDGET(rw->win), fit) + 16; /* (GTK's font is wider) */
+        }
         g_object_set_data(G_OBJECT(f), "column", GUINT_TO_POINTER((guint)c));
         g_object_set_data(G_OBJECT(f),
                           "numeric",
@@ -757,7 +768,10 @@ static void report_build(CvrReportWin *rw)
         g_object_set_data(G_OBJECT(col), "column", GUINT_TO_POINTER((guint)c));
         gtk_column_view_column_set_resizable(col, TRUE);
         gtk_column_view_column_set_fixed_width(col, need > width ? need : width);
-        gtk_column_view_column_set_expand(col, c == 0);
+        /* (the rounds scroll sideways; the other reports' first column takes the rest) */
+        gtk_column_view_column_set_expand(col,
+                                          c == 0 &&
+                                              EeUiCvrReport_Kind(rw->rep) != EE_UI_CVRREP_RCV);
         if (EeUiCvrReport_Sortable(rw->rep))
         {
             GtkSorter *sorter = GTK_SORTER(gtk_custom_sorter_new(no_compare, NULL, NULL));
@@ -793,6 +807,10 @@ static void on_report_destroy(GtkWidget *widget, gpointer user)
     if (cw->tab == rw)
     {
         cw->tab = NULL;
+    }
+    if (cw->rcv == rw)
+    {
+        cw->rcv = NULL;
     }
     for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
     {
@@ -846,8 +864,10 @@ static CvrReportWin *report_window_new(CvrWindow *cw, EeUiCvrReport *rep)
     scroll = gtk_scrolled_window_new();
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), GTK_WIDGET(rw->view));
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
-                                   GTK_POLICY_NEVER,
-                                   GTK_POLICY_AUTOMATIC); /* (Windows' columns fit the window) */
+                                   EeUiCvrReport_Kind(rep) == EE_UI_CVRREP_RCV
+                                       ? GTK_POLICY_AUTOMATIC /* (the rounds scroll sideways) */
+                                       : GTK_POLICY_NEVER, /* (Windows' columns fit the window) */
+                                   GTK_POLICY_AUTOMATIC);
     gtk_widget_set_vexpand(scroll, TRUE);
     rw->status = GTK_LABEL(gtk_label_new(NULL));
     gtk_label_set_xalign(rw->status, 0.0f);
@@ -953,6 +973,29 @@ static void show_value_report(CvrWindow *cw, int kind)
     cw->values[kind] = report_window_new(cw, rep);
 }
 
+/* Reports > Tabulate (Filtered) Ranked-Choice Contests...: one window per CVR window for both;
+ * asked for again, the rounds are counted again of that kind and brought forward (Windows'
+ * App_ShowCvrRcvReport; when out of memory the window keeps the rounds it had) */
+static void show_rcv(CvrWindow *cw, gboolean filtered)
+{
+    char err[256];
+    EeUiCvrReport *rep = EeUiCvr_TabulateRcv(cw->cvr, filtered ? 1 : 0, err, sizeof(err));
+    if (rep == NULL)
+    {
+        alert(cw->window, err, NULL);
+        return;
+    }
+    if (cw->rcv != NULL)
+    {
+        EeUiCvrReport_Free(cw->rcv->rep);
+        cw->rcv->rep = rep;
+        report_build(cw->rcv);
+        gtk_window_present(cw->rcv->win);
+        return;
+    }
+    cw->rcv = report_window_new(cw, rep);
+}
+
 static const char *const k_report_actions[EE_UI_CVRREP_COUNT] = {"report-batch",
                                                                  "report-precinct",
                                                                  "report-ballot-style",
@@ -968,7 +1011,12 @@ static void action_report(GSimpleAction *action, GVariant *param, gpointer user)
     (void)param;
     if (strcmp(name, "tabulate") == 0 || strcmp(name, "tabulate-filtered") == 0)
     {
-        show_tabulation(cw, name[8] == '-');
+        show_tabulation(cw, strcmp(name, "tabulate-filtered") == 0);
+        return;
+    }
+    if (strcmp(name, "tabulate-rcv") == 0 || strcmp(name, "tabulate-rcv-filtered") == 0)
+    {
+        show_rcv(cw, strcmp(name, "tabulate-rcv-filtered") == 0);
         return;
     }
     for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
@@ -1147,6 +1195,10 @@ static void on_destroy(GtkWidget *widget, gpointer user)
     {
         gtk_window_destroy(cw->tab->win);
     }
+    if (cw->rcv != NULL)
+    {
+        gtk_window_destroy(cw->rcv->win);
+    }
     for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
     {
         if (cw->values[k] != NULL)
@@ -1227,9 +1279,13 @@ static gboolean snapshot_actions(gpointer user)
         set_rules(cw, (const EeUiRule *)(void *)rules->data, rules->len);
         g_array_unref(rules);
     }
-    if (s->report >= EE_UI_CVRREP_TABULATION)
+    if (s->report >= 8)
     {
-        show_tabulation(cw, s->report > EE_UI_CVRREP_TABULATION);
+        show_rcv(cw, s->report == 9);
+    }
+    else if (s->report >= 6)
+    {
+        show_tabulation(cw, s->report == 7);
     }
     else if (s->report >= 0)
     {
@@ -1276,9 +1332,10 @@ static gboolean snapshot_actions(gpointer user)
 static gboolean snapshot_png(gpointer user)
 {
     CvrWindow *cw = (CvrWindow *)user;
-    CvrReportWin *report = cw->snap.report >= EE_UI_CVRREP_TABULATION ? cw->tab
-                           : cw->snap.report >= 0                     ? cw->values[cw->snap.report]
-                                                                      : NULL;
+    CvrReportWin *report = cw->snap.report >= 8   ? cw->rcv
+                           : cw->snap.report >= 6 ? cw->tab
+                           : cw->snap.report >= 0 ? cw->values[cw->snap.report]
+                                                  : NULL;
     GtkWindow *target = cw->options != NULL  ? cw->options->win
                         : cw->filter != NULL ? ee_gtk_filter_window_widget(cw->filter)
                         : report != NULL     ? report->win
@@ -1314,6 +1371,8 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
         {"options", action_options, NULL, NULL, NULL, {0}},
         {"tabulate", action_report, NULL, NULL, NULL, {0}},
         {"tabulate-filtered", action_report, NULL, NULL, NULL, {0}},
+        {"tabulate-rcv", action_report, NULL, NULL, NULL, {0}},
+        {"tabulate-rcv-filtered", action_report, NULL, NULL, NULL, {0}},
         {"report-batch", action_report, NULL, NULL, NULL, {0}},
         {"report-precinct", action_report, NULL, NULL, NULL, {0}},
         {"report-ballot-style", action_report, NULL, NULL, NULL, {0}},
@@ -1367,6 +1426,10 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     g_menu_append(filt, "Reset Filter", "win.reset-filter");
     g_menu_append(reports, "Tabulate All CVR Votes\xE2\x80\xA6", "win.tabulate");
     g_menu_append(reports, "Tabulate Filtered CVR Votes\xE2\x80\xA6", "win.tabulate-filtered");
+    g_menu_append(reports, "Tabulate Ranked-Choice Contests\xE2\x80\xA6", "win.tabulate-rcv");
+    g_menu_append(reports,
+                  "Tabulate Filtered Ranked-Choice Contests\xE2\x80\xA6",
+                  "win.tabulate-rcv-filtered");
     for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
     {
         char action[64];
@@ -1404,6 +1467,14 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     }
     g_simple_action_set_enabled(
         G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(cw->window), "tabulate-filtered")),
+        FALSE);
+    /* (the ranked-choice items need a ranked-choice contest, as on Windows) */
+    g_simple_action_set_enabled(
+        G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(cw->window), "tabulate-rcv")),
+        EeUiCvr_RcvContests(cvr) > 0);
+    g_simple_action_set_enabled(
+        G_SIMPLE_ACTION(
+            g_action_map_lookup_action(G_ACTION_MAP(cw->window), "tabulate-rcv-filtered")),
         FALSE);
 
     /* the table: Windows' list with grid lines */

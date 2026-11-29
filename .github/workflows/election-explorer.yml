@@ -168,7 +168,7 @@ jobs:
           grep -qF "compare export to a missing folder: -1 Could not create the export file." results.txt
           grep -qF "compare with the last file status: 11 match  •  1 differ  •  0 only in this window  •  0 only in the other  •  1 not reported by one side" results.txt
           grep -qF "[1] DEM Governor | Ben Ortiz |  |  | 45 | 46 | +1 | Differs |" results.txt
-      - name: CVR window self-test (a made-up ES&S CSV)
+      - name: CVR window self-test (made-up ES&S CSVs)
         run: |
           ../Build/linux-x64-release/ElectionExplorer/election-explorer --selftest-cvr test/sample_cvr.csv > cvr.txt
           cat cvr.txt
@@ -203,6 +203,23 @@ jobs:
           grep -qF "report: \"Precinct Report - sample_cvr.csv\", 440 wide, 3 rows, sortable 1, sorted by 1 ascending 0" cvr.txt
           grep -qF "report menu: Include \"103\" | Exclude \"103\"" cvr.txt
           grep -qF "report: \"Ballot Style Report - sample_cvr.csv\", 440 wide, 3 rows, sortable 1, sorted by 0 ascending 1" cvr.txt
+          grep -qF "ranked-choice contests: 0" cvr.txt
+          grep -qF "tabulate ranked-choice: These Cast Vote Records have no ranked-choice contests." cvr.txt
+          ../Build/linux-x64-release/ElectionExplorer/election-explorer --selftest-cvr test/sample_cvr_rcv.csv > rcv.txt
+          cat rcv.txt
+          grep -qF "ranked-choice contests: 1" rcv.txt
+          grep -qF "report: \"RCV Tabulation — sample_cvr_rcv.csv — Cast Vote Records\", 1000 wide, 9 rows, sortable 0, sorted by -1 ascending 1" rcv.txt
+          grep -qF "report status: 1 ranked-choice contest — instant runoff, single elimination — right-click to copy" rcv.txt
+          grep -qF "report columns: Contest(230) | Candidate(210) | Result(190) | Round 1(78, right) | Round 2(78, right) | Round 3(78, right)" rcv.txt
+          grep -qF "report row 0: Mayor | Ada Diaz | Winner (majority in round 3) | 4 | 5 | 7" rcv.txt
+          grep -qF "report row 1: Mayor | Ben Cho | Runner-up | 4 | 4 | 5" rcv.txt
+          grep -qF "report row 2: Mayor | Cara Fox | Eliminated round 2 (tie) | 3 | 4 | " rcv.txt
+          grep -qF "report row 3: Mayor | Dev Iyer | Eliminated round 1 | 2 |  | " rcv.txt
+          grep -qF "report row 4: Mayor | Continuing Ballots Total |  | 13 | 13 | 12" rcv.txt
+          grep -qF "report row 6: Mayor | Exhausted |  | 0 | 0 | 1" rcv.txt
+          grep -qF "report row 8: Mayor | Non Transferable Total |  | 2 | 2 | 3" rcv.txt
+          grep -qF "report: \"RCV Tabulation (Filtered) — sample_cvr_rcv.csv — Cast Vote Records\", 1000 wide, 9 rows, sortable 0, sorted by -1 ascending 1" rcv.txt
+          grep -qF "report row 0: Mayor | Ada Diaz | Winner (majority in round 1) | 4 | 4 | 4" rcv.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -346,7 +363,7 @@ jobs:
           grep -qF "compare export to a missing folder: -1 Could not create the export file." results.txt
           grep -qF "compare with the last file status: 11 match  •  1 differ  •  0 only in this window  •  0 only in the other  •  1 not reported by one side" results.txt
           grep -qF "[1] DEM Governor | Ben Ortiz |  |  | 45 | 46 | +1 | Differs |" results.txt
-      - name: CVR window self-test (a made-up ES&S CSV)
+      - name: CVR window self-test (made-up ES&S CSVs)
         run: |
           "../Build/mac-universal-release/ElectionExplorer/Election Explorer.app/Contents/MacOS/Election Explorer" --selftest-cvr test/sample_cvr.csv > cvr.txt
           cat cvr.txt
@@ -381,3 +398,20 @@ jobs:
           grep -qF "report: \"Precinct Report - sample_cvr.csv\", 440 wide, 3 rows, sortable 1, sorted by 1 ascending 0" cvr.txt
           grep -qF "report menu: Include \"103\" | Exclude \"103\"" cvr.txt
           grep -qF "report: \"Ballot Style Report - sample_cvr.csv\", 440 wide, 3 rows, sortable 1, sorted by 0 ascending 1" cvr.txt
+          grep -qF "ranked-choice contests: 0" cvr.txt
+          grep -qF "tabulate ranked-choice: These Cast Vote Records have no ranked-choice contests." cvr.txt
+          "../Build/mac-universal-release/ElectionExplorer/Election Explorer.app/Contents/MacOS/Election Explorer" --selftest-cvr test/sample_cvr_rcv.csv > rcv.txt
+          cat rcv.txt
+          grep -qF "ranked-choice contests: 1" rcv.txt
+          grep -qF "report: \"RCV Tabulation — sample_cvr_rcv.csv — Cast Vote Records\", 1000 wide, 9 rows, sortable 0, sorted by -1 ascending 1" rcv.txt
+          grep -qF "report status: 1 ranked-choice contest — instant runoff, single elimination — right-click to copy" rcv.txt
+          grep -qF "report columns: Contest(230) | Candidate(210) | Result(190) | Round 1(78, right) | Round 2(78, right) | Round 3(78, right)" rcv.txt
+          grep -qF "report row 0: Mayor | Ada Diaz | Winner (majority in round 3) | 4 | 5 | 7" rcv.txt
+          grep -qF "report row 1: Mayor | Ben Cho | Runner-up | 4 | 4 | 5" rcv.txt
+          grep -qF "report row 2: Mayor | Cara Fox | Eliminated round 2 (tie) | 3 | 4 | " rcv.txt
+          grep -qF "report row 3: Mayor | Dev Iyer | Eliminated round 1 | 2 |  | " rcv.txt
+          grep -qF "report row 4: Mayor | Continuing Ballots Total |  | 13 | 13 | 12" rcv.txt
+          grep -qF "report row 6: Mayor | Exhausted |  | 0 | 0 | 1" rcv.txt
+          grep -qF "report row 8: Mayor | Non Transferable Total |  | 2 | 2 | 3" rcv.txt
+          grep -qF "report: \"RCV Tabulation (Filtered) — sample_cvr_rcv.csv — Cast Vote Records\", 1000 wide, 9 rows, sortable 0, sorted by -1 ascending 1" rcv.txt
+          grep -qF "report row 0: Mayor | Ada Diaz | Winner (majority in round 1) | 4 | 4 | 4" rcv.txt

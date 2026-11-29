@@ -1,0 +1,1153 @@
+/**
+ * @file audit_window.c
+ * @brief The Audit Log window in GTK 4, as Windows' (main.c, "Audit Log window (1.6)"): File >
+ *        Open Audit Logs... loads ES&S and Hart audit log PDFs (and reloadable exports) behind a
+ *        progress window with Cancel, and each election opens a window of its own: the Events
+ *        view (the logs merged, or one copy as printed: View > Log, View > Copy) and the Ballot
+ *        Batches view (Hart: vDrive Reads), a heading click to sort (again to reverse), View >
+ *        Reset View, Copy (Ctrl+C, or the right-click menu), Go to Event from a batch (a
+ *        double-click or the right-click menu), File > Close Audit Logs, and Windows' status
+ *        line in two parts. The rows come from the engine through ee_ui_audit.h (plain C).
+ */
+
+#include "app_gtk.h"
+#include "ee_ui_audit.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct AuditWindow
+{
+    GtkApplication *app;
+    GtkWindow *window;
+    EeUiAudit *aud;
+    EeRows *rows;
+    GtkColumnView *view;
+    GtkLabel *status;        /* Windows' status bar, part 1 */
+    GtkLabel *selection;     /* part 2: where the focused row comes from */
+    GtkWidget *menu;         /* the right-click menu while it is open */
+    GMenu *copy_menu;        /* View > Copy: the copies */
+    int zoom;                /* the list's text size (the saved zoom, as on Windows) */
+    long focus;              /* the row the second part names, or -1 */
+    gboolean rebuilding;     /* the arrow being set: ignore the sorter */
+    gboolean closed;         /* the window is gone (the struct stays while refs remain) */
+    int refs;
+    EeGtkAuditSnapshot snap; /* --snapshot (snap.png NULL: none) */
+    char *snap_png;
+    char *snap_log;
+    int snap_tries;
+} AuditWindow;
+
+static void audit_unref(AuditWindow *aw)
+{
+    if (--aw->refs == 0)
+    {
+        EeUiAudit_Free(aw->aud);
+        g_clear_object(&aw->rows);
+        g_clear_object(&aw->copy_menu);
+        g_free(aw->snap_png);
+        g_free(aw->snap_log);
+        g_free(aw);
+    }
+}
+
+static void alert(GtkWindow *over, const char *message, const char *detail)
+{
+    GtkAlertDialog *d = gtk_alert_dialog_new("%s", message);
+    if (detail != NULL)
+    {
+        gtk_alert_dialog_set_detail(d, detail);
+    }
+    gtk_alert_dialog_show(d, over);
+    g_object_unref(d);
+}
+
+/* the list's look: Windows' bold red for an event the final copy lacks, grey for a batch that no
+ * longer counts, and the zoom (one provider for every audit window: one zoom, as on Windows) */
+static void add_audit_css(GdkDisplay *display, int zoom)
+{
+    static GtkCssProvider *css;
+    char text[400];
+    if (css == NULL)
+    {
+        css = gtk_css_provider_new();
+        gtk_style_context_add_provider_for_display(display,
+                                                   GTK_STYLE_PROVIDER(css),
+                                                   GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    }
+    g_snprintf(
+        text,
+        sizeof(text),
+        "columnview.audit-list { font-size: %d%%; }\n"
+        "columnview.audit-list row:not(:selected) label.audit-lacking { color: rgb(192, 0, 0); }\n"
+        "label.audit-lacking { font-weight: bold; }\n"
+        "columnview.audit-list row:not(:selected) label.audit-grey { color: rgb(128, 128, 128); }\n",
+        zoom);
+    gtk_css_provider_load_from_string(css, text);
+}
+
+/* -------------------------------------------------------------------------- */
+/* The menus' check marks (Windows' WM_INITMENUPOPUP)                         */
+/* -------------------------------------------------------------------------- */
+
+static const int k_log_kinds[] = {0, 1, 2, 3, 4, 5, 6}; /* (All, then EE_AUDIT_* kinds) */
+
+static void set_state(AuditWindow *aw, const char *name, gboolean on)
+{
+    GAction *a = g_action_map_lookup_action(G_ACTION_MAP(aw->window), name);
+    if (a != NULL)
+    {
+        g_simple_action_set_state(G_SIMPLE_ACTION(a), g_variant_new_boolean(on));
+    }
+}
+
+static void set_enabled(AuditWindow *aw, const char *name, gboolean on)
+{
+    GAction *a = g_action_map_lookup_action(G_ACTION_MAP(aw->window), name);
+    if (a != NULL)
+    {
+        g_simple_action_set_enabled(G_SIMPLE_ACTION(a), on);
+    }
+}
+
+static void sync_menus(AuditWindow *aw)
+{
+    uint32_t i, n = EeUiAudit_CopyItems(aw->aud);
+    size_t k;
+    set_state(aw, "view-events", EeUiAudit_View(aw->aud) == EE_UI_AUDIT_EVENTS);
+    set_state(aw, "view-batches", EeUiAudit_View(aw->aud) == EE_UI_AUDIT_BATCHES);
+    set_enabled(aw, "view-batches", EeUiAudit_HasBatches(aw->aud));
+    for (k = 0; k < G_N_ELEMENTS(k_log_kinds); k++)
+    {
+        char name[32];
+        g_snprintf(name, sizeof(name), "log-%d", k_log_kinds[k]);
+        set_state(aw, name, EeUiAudit_LogItemChecked(aw->aud, k_log_kinds[k]));
+        set_enabled(aw, name, EeUiAudit_LogItemEnabled(aw->aud, k_log_kinds[k]));
+    }
+    set_state(aw, "copy-merged", EeUiAudit_CopyItemChecked(aw->aud, -1));
+    for (i = 0; i < n; i++)
+    {
+        char name[32];
+        g_snprintf(name, sizeof(name), "copy-%u", i);
+        set_state(aw, name, EeUiAudit_CopyItemChecked(aw->aud, (int)i));
+    }
+    set_enabled(aw, "reset-view", EeUiAudit_IsSorted(aw->aud));
+}
+
+/* -------------------------------------------------------------------------- */
+/* The table                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/* the column sorters only carry the heading's arrow: the bridge sorts the rows */
+static int no_compare(gconstpointer a, gconstpointer b, gpointer user)
+{
+    (void)a;
+    (void)b;
+    (void)user;
+    return 0;
+}
+
+/* the heading's arrow where the bridge has sorted (none for printed order) */
+static void show_sort_arrow(AuditWindow *aw)
+{
+    int asc = 1, col = EeUiAudit_SortColumn(aw->aud, &asc);
+    GtkColumnViewColumn *c =
+        col >= 0 ? g_list_model_get_item(gtk_column_view_get_columns(aw->view), (guint)col) : NULL;
+    aw->rebuilding = TRUE;
+    gtk_column_view_sort_by_column(aw->view, NULL, GTK_SORT_ASCENDING);
+    if (c != NULL)
+    {
+        gtk_column_view_sort_by_column(aw->view, c, asc ? GTK_SORT_ASCENDING : GTK_SORT_DESCENDING);
+        g_object_unref(c);
+    }
+    aw->rebuilding = FALSE;
+}
+
+static void show_selection(AuditWindow *aw, long row)
+{
+    aw->focus = row;
+    gtk_label_set_text(aw->selection, EeUiAudit_SelectionText(aw->aud, row));
+}
+
+/* the rows again in the bridge's (new) order, the status line and the menus */
+static void rows_changed(AuditWindow *aw)
+{
+    guint before = aw->rows->count, after = EeUiAudit_Rows(aw->aud);
+    gtk_selection_model_unselect_all(gtk_column_view_get_model(aw->view));
+    aw->rows->count = after;
+    g_list_model_items_changed(G_LIST_MODEL(aw->rows), 0, before, after);
+    gtk_label_set_text(aw->status, EeUiAudit_StatusText(aw->aud));
+    show_selection(aw, -1);
+    sync_menus(aw);
+}
+
+/* a heading clicked: Windows' order (the same column again turns it around), one arrow only */
+static void on_sorter_changed(GtkSorter *sorter, GtkSorterChange change, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    GtkColumnViewColumn *col;
+    (void)change;
+    if (aw->rebuilding || aw->closed)
+    {
+        return;
+    }
+    col = gtk_column_view_sorter_get_primary_sort_column(GTK_COLUMN_VIEW_SORTER(sorter));
+    if (col == NULL)
+    {
+        return;
+    }
+    EeUiAudit_ClickHeading(aw->aud, GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(col), "column")));
+    show_sort_arrow(aw);
+    rows_changed(aw);
+}
+
+/* the second part of the status line follows the row last selected (Windows' focused row) */
+static void on_selection_changed(GtkSelectionModel *model, guint position, guint n, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    guint i;
+    long row = -1;
+    if (aw->closed)
+    {
+        return;
+    }
+    for (i = position; i < position + n && i < aw->rows->count; i++)
+    {
+        if (gtk_selection_model_is_selected(model, i))
+        {
+            row = (long)i;
+            break;
+        }
+    }
+    if (row < 0 && aw->focus >= 0 && (guint)aw->focus < aw->rows->count &&
+        gtk_selection_model_is_selected(model, (guint)aw->focus))
+    {
+        row = aw->focus; /* (still selected) */
+    }
+    if (row < 0)
+    {
+        GtkBitset *set = gtk_selection_model_get_selection(model);
+        if (!gtk_bitset_is_empty(set))
+        {
+            row = (long)gtk_bitset_get_minimum(set);
+        }
+        gtk_bitset_unref(set);
+    }
+    show_selection(aw, row);
+}
+
+static void copy_selection(AuditWindow *aw)
+{
+    guint n = 0;
+    uint32_t *rows = view_selection(aw->view, aw->rows->count, &n);
+    char *text = n > 0 ? EeUiAudit_CopyText(aw->aud, rows, n) : NULL;
+    if (text != NULL)
+    {
+        gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(aw->window)), text);
+        free(text);
+    }
+    g_free(rows);
+}
+
+static void build_columns(AuditWindow *aw);
+
+/* Go to Event (Windows' Aud_GotoBatchEvent): the merged Events view, the batch's commit
+ * selected and shown */
+static void goto_event(AuditWindow *aw, guint row)
+{
+    int hidden = 0;
+    long at;
+    if (!EeUiAudit_RowIsBatch(aw->aud, row))
+    {
+        return;
+    }
+    at = EeUiAudit_GotoEvent(aw->aud, row, &hidden);
+    build_columns(aw);
+    if (at >= 0)
+    {
+        gtk_column_view_scroll_to(aw->view,
+                                  (guint)at,
+                                  NULL,
+                                  GTK_LIST_SCROLL_SELECT | GTK_LIST_SCROLL_FOCUS,
+                                  NULL);
+        show_selection(aw, at);
+    }
+    gtk_window_present(aw->window);
+    if (at < 0 && hidden)
+    {
+        alert(aw->window,
+              "The filter hides this event. Filter \xE2\x86\x92 Reset Filter shows every event.",
+              NULL);
+    }
+}
+
+/* a double-click on a batch: Go to Event, as on Windows */
+static void on_activate(GtkColumnView *view, guint position, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)view;
+    if (!aw->closed && EeUiAudit_View(aw->aud) == EE_UI_AUDIT_BATCHES)
+    {
+        goto_event(aw, position);
+    }
+}
+
+static gboolean drop_menu(gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    if (!aw->closed && aw->menu != NULL && !gtk_widget_get_visible(aw->menu))
+    {
+        gtk_widget_unparent(aw->menu);
+        aw->menu = NULL;
+    }
+    audit_unref(aw);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_menu_closed(GtkPopover *popover, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)popover;
+    aw->refs++;
+    g_idle_add(drop_menu, aw); /* (later: the menu's action runs after "closed") */
+}
+
+/* the right-click menu, as on Windows: Copy, and Go to Event on a batch (the row clicked
+ * selected first; Windows' Export Selected... comes with the Export) */
+static void on_right_click(GtkGestureClick *g, int n_press, double x, double y, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    GtkWidget *label = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(g));
+    GtkSelectionModel *model = gtk_column_view_get_model(aw->view);
+    guint row = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(label), "row"));
+    GMenu *menu, *section;
+    graphene_point_t at;
+    (void)n_press;
+    if (aw->closed || row >= aw->rows->count)
+    {
+        return;
+    }
+    if (!gtk_selection_model_is_selected(model, row))
+    {
+        gtk_selection_model_select_item(model, row, TRUE);
+    }
+    menu = g_menu_new();
+    section = g_menu_new();
+    g_menu_append(section, "Copy", "win.copy");
+    menu_section(menu, section);
+    if (EeUiAudit_RowIsBatch(aw->aud, row))
+    {
+        GMenuItem *item = g_menu_item_new("Go to Event", NULL);
+        g_menu_item_set_action_and_target_value(item, "win.goto-event", g_variant_new_uint32(row));
+        section = g_menu_new();
+        g_menu_append_item(section, item);
+        g_object_unref(item);
+        menu_section(menu, section);
+    }
+    if (aw->menu != NULL)
+    {
+        gtk_widget_unparent(aw->menu);
+    }
+    aw->menu = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
+    gtk_widget_set_parent(aw->menu, GTK_WIDGET(aw->view));
+    gtk_popover_set_has_arrow(GTK_POPOVER(aw->menu), FALSE);
+    gtk_widget_set_halign(aw->menu, GTK_ALIGN_START);
+    g_signal_connect(aw->menu, "closed", G_CALLBACK(on_menu_closed), aw);
+    g_object_unref(menu);
+    if (gtk_widget_compute_point(label,
+                                 GTK_WIDGET(aw->view),
+                                 &GRAPHENE_POINT_INIT((float)x, (float)y),
+                                 &at))
+    {
+        GdkRectangle r = {(int)at.x, (int)at.y, 1, 1};
+        gtk_popover_set_pointing_to(GTK_POPOVER(aw->menu), &r);
+    }
+    gtk_popover_popup(GTK_POPOVER(aw->menu));
+    gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
+}
+
+static void cell_setup(GtkSignalListItemFactory *f, GtkListItem *item, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    GtkWidget *label = gtk_label_new(NULL);
+    GtkGesture *click = gtk_gesture_click_new();
+    gboolean right = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(f), "right"));
+    gtk_label_set_xalign(GTK_LABEL(label), right ? 1.0f : 0.0f);
+    gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+    gtk_label_set_single_line_mode(GTK_LABEL(label), TRUE);
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_SECONDARY);
+    g_signal_connect(click, "pressed", G_CALLBACK(on_right_click), aw);
+    gtk_widget_add_controller(label, GTK_EVENT_CONTROLLER(click));
+    gtk_list_item_set_child(item, label);
+}
+
+static void cell_bind(GtkSignalListItemFactory *f, GtkListItem *item, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    EeRow *row = EE_ROW(gtk_list_item_get_item(item));
+    GtkWidget *label = gtk_list_item_get_child(item);
+    guint c = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(f), "column"));
+    int style = EeUiAudit_RowStyle(aw->aud, row->index);
+    char cell[2048];
+    g_object_set_data(G_OBJECT(label), "row", GUINT_TO_POINTER(row->index));
+    gtk_label_set_text(GTK_LABEL(label),
+                       EeUiAudit_Cell(aw->aud, row->index, c, cell, sizeof(cell)));
+    if (style == EE_UI_AUDIT_ROW_LACKING)
+    {
+        gtk_widget_add_css_class(label, "audit-lacking");
+    }
+    else
+    {
+        gtk_widget_remove_css_class(label, "audit-lacking");
+    }
+    if (style == EE_UI_AUDIT_ROW_GREY)
+    {
+        gtk_widget_add_css_class(label, "audit-grey");
+    }
+    else
+    {
+        gtk_widget_remove_css_class(label, "audit-grey");
+    }
+}
+
+/* the view's columns at Windows' widths for the zoom (wider when the heading needs it), made
+ * again for each view, its rows, the arrow and the status line */
+static void build_columns(AuditWindow *aw)
+{
+    GListModel *cols = gtk_column_view_get_columns(aw->view);
+    GtkSelectionModel *sel;
+    uint32_t c, nc = EeUiAudit_Columns(aw->aud);
+    aw->rebuilding = TRUE;
+    while (g_list_model_get_n_items(cols) > 0)
+    {
+        GtkColumnViewColumn *col = g_list_model_get_item(cols, 0);
+        gtk_column_view_remove_column(aw->view, col);
+        g_object_unref(col);
+    }
+    aw->rebuilding = FALSE;
+    for (c = 0; c < nc; c++)
+    {
+        const char *title = EeUiAudit_ColumnTitle(aw->aud, c);
+        GtkListItemFactory *f = gtk_signal_list_item_factory_new();
+        GtkColumnViewColumn *col;
+        GtkSorter *sorter;
+        int width = EeUiAudit_ColumnWidth(aw->aud, c) * aw->zoom / 100;
+        /* (the heading in bold, and the arrow) */
+        int need = text_width(GTK_WIDGET(aw->window), title) * 11 / 10 * aw->zoom / 100 + 40;
+        const char *fit = EeUiAudit_ColumnFit(aw->aud, c);
+        if (fit != NULL && (text_width(GTK_WIDGET(aw->window), fit) + 16) * aw->zoom / 100 > need)
+        {
+            need = (text_width(GTK_WIDGET(aw->window), fit) + 16) * aw->zoom /
+                   100; /* (GTK's font is wider) */
+        }
+        width = need > width ? need : width;
+        g_object_set_data(G_OBJECT(f), "column", GUINT_TO_POINTER((guint)c));
+        g_object_set_data(G_OBJECT(f), "right", GINT_TO_POINTER(EeUiAudit_ColumnRight(aw->aud, c)));
+        g_signal_connect(f, "setup", G_CALLBACK(cell_setup), aw);
+        g_signal_connect(f, "bind", G_CALLBACK(cell_bind), aw);
+        col = gtk_column_view_column_new(title, f);
+        g_object_set_data(G_OBJECT(col), "column", GUINT_TO_POINTER((guint)c));
+        gtk_column_view_column_set_resizable(col, TRUE);
+        gtk_column_view_column_set_fixed_width(col, width);
+        sorter = GTK_SORTER(gtk_custom_sorter_new(no_compare, NULL, NULL));
+        gtk_column_view_column_set_sorter(col, sorter);
+        g_object_unref(sorter);
+        gtk_column_view_append_column(aw->view, col);
+        g_object_unref(col);
+    }
+    g_clear_object(&aw->rows);
+    aw->rows = ee_rows_new(EeUiAudit_Rows(aw->aud));
+    sel = GTK_SELECTION_MODEL(gtk_multi_selection_new(G_LIST_MODEL(g_object_ref(aw->rows))));
+    g_signal_connect(sel, "selection-changed", G_CALLBACK(on_selection_changed), aw);
+    gtk_column_view_set_model(aw->view, sel);
+    g_object_unref(sel);
+    show_sort_arrow(aw);
+    gtk_label_set_text(aw->status, EeUiAudit_StatusText(aw->aud));
+    show_selection(aw, -1);
+    sync_menus(aw);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Commands                                                                   */
+/* -------------------------------------------------------------------------- */
+
+static void action_open(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)action;
+    (void)param;
+    ee_gtk_choose_voter_list(aw->app, aw->window);
+}
+
+static void action_open_cvr(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)action;
+    (void)param;
+    ee_gtk_choose_cvr(aw->app, aw->window);
+}
+
+static void action_open_roster(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)action;
+    (void)param;
+    ee_gtk_choose_roster(aw->app, aw->window);
+}
+
+static void action_open_results(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)action;
+    (void)param;
+    ee_gtk_choose_results(aw->app, aw->window);
+}
+
+static void action_open_audit(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)action;
+    (void)param;
+    ee_gtk_choose_audit(aw->app, aw->window);
+}
+
+static void action_close(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    gtk_window_close(((AuditWindow *)user)->window);
+}
+
+static void action_quit(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    g_application_quit(G_APPLICATION(((AuditWindow *)user)->app));
+}
+
+static void action_copy(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    copy_selection((AuditWindow *)user);
+}
+
+static void action_about(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    ee_gtk_show_about(((AuditWindow *)user)->window);
+}
+
+/* View > Events, Ballot Batches (Hart: vDrive Reads) */
+static void action_view(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    int view = strcmp(g_action_get_name(G_ACTION(action)), "view-batches") == 0
+                   ? EE_UI_AUDIT_BATCHES
+                   : EE_UI_AUDIT_EVENTS;
+    (void)param;
+    if (aw->closed)
+    {
+        return;
+    }
+    if (EeUiAudit_SetView(aw->aud, view))
+    {
+        build_columns(aw);
+    }
+    sync_menus(aw);
+}
+
+/* View > Log > All, Election, Admin, VerityCount, ... */
+static void action_log(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)param;
+    if (aw->closed)
+    {
+        return;
+    }
+    EeUiAudit_ShowLog(aw->aud, atoi(g_action_get_name(G_ACTION(action)) + 4)); /* "log-<kind>" */
+    build_columns(aw);
+}
+
+/* View > Copy > All Copies Merged, or one copy as printed */
+static void action_copy_shown(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    const char *name = g_action_get_name(G_ACTION(action));
+    (void)param;
+    if (aw->closed)
+    {
+        return;
+    }
+    EeUiAudit_ShowCopy(aw->aud,
+                       strcmp(name, "copy-merged") == 0 ? -1 : atoi(name + 5)); /* "copy-<i>" */
+    build_columns(aw);
+}
+
+/* View > Reset View: printed order */
+static void action_reset_view(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)action;
+    (void)param;
+    if (aw->closed || !EeUiAudit_IsSorted(aw->aud))
+    {
+        return;
+    }
+    EeUiAudit_ResetView(aw->aud);
+    show_sort_arrow(aw);
+    rows_changed(aw);
+}
+
+static void action_goto_event(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)action;
+    if (!aw->closed)
+    {
+        goto_event(aw, g_variant_get_uint32(param));
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* The window                                                                 */
+/* -------------------------------------------------------------------------- */
+
+static void on_destroy(GtkWidget *widget, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)widget;
+    aw->closed = TRUE;
+    if (aw->menu != NULL)
+    {
+        gtk_widget_unparent(aw->menu);
+        aw->menu = NULL;
+    }
+    audit_unref(aw);
+}
+
+static gboolean snapshot_png(gpointer user);
+
+/* --snapshot: what the menus would do (a view, a log or copy, a heading click, a row selected,
+ * Go to Event), then the PNG */
+static gboolean snapshot_actions(gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    const EeGtkAuditSnapshot *s = &aw->snap;
+    if (aw->closed)
+    {
+        audit_unref(aw);
+        audit_unref(aw); /* (snapshot_png's too) */
+        return G_SOURCE_REMOVE;
+    }
+    if (s->log != NULL)
+    {
+        int kinds[8];
+        uint32_t n = EeUiAudit_LogItems(aw->aud, kinds, 8), i;
+        for (i = 0; i < n; i++)
+        {
+            if (g_ascii_strcasecmp(EeUiAudit_LogItemText(kinds[i]), s->log) == 0)
+            {
+                EeUiAudit_ShowLog(aw->aud, kinds[i]);
+            }
+        }
+    }
+    if (s->copy >= 0)
+    {
+        EeUiAudit_ShowCopy(aw->aud, s->copy);
+    }
+    if (s->view >= 0)
+    {
+        EeUiAudit_SetView(aw->aud, s->view);
+    }
+    if (s->sort >= 0 && (uint32_t)s->sort < EeUiAudit_Columns(aw->aud))
+    {
+        int asc = 1, k;
+        for (k = 0; k < 2; k++)
+        {
+            /* (a heading click; a second when the first sorted the other way) */
+            EeUiAudit_ClickHeading(aw->aud, (uint32_t)s->sort);
+            if (EeUiAudit_SortColumn(aw->aud, &asc) == s->sort && (asc != 0) == (s->ascending != 0))
+            {
+                break;
+            }
+        }
+    }
+    build_columns(aw);
+    if (s->goto_event >= 0)
+    {
+        goto_event(aw, (guint)s->goto_event);
+    }
+    else if (s->select >= 0 && (guint)s->select < aw->rows->count)
+    {
+        gtk_column_view_scroll_to(aw->view,
+                                  (guint)s->select,
+                                  NULL,
+                                  GTK_LIST_SCROLL_SELECT | GTK_LIST_SCROLL_FOCUS,
+                                  NULL);
+        show_selection(aw, s->select);
+    }
+    fprintf(stderr,
+            "audit status: %s | %s\n",
+            gtk_label_get_text(aw->status),
+            gtk_label_get_text(aw->selection));
+    audit_unref(aw);
+    g_timeout_add(500, snapshot_png, aw); /* (once drawn) */
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean snapshot_png(gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    int wrote = aw->closed ? -1 : ee_gtk_window_png(aw->window, aw->snap_png);
+    if (wrote == 0 && ++aw->snap_tries < 15)
+    {
+        return G_SOURCE_CONTINUE;
+    }
+    if (wrote == 0)
+    {
+        fprintf(stderr, "nothing to write: the window has not drawn\n");
+    }
+    g_application_quit(G_APPLICATION(aw->app));
+    audit_unref(aw);
+    return G_SOURCE_REMOVE;
+}
+
+/* the View menu's Copy submenu: All Copies Merged, then each log's copies (a section each, for
+ * Windows' separators) */
+static void fill_copy_menu(AuditWindow *aw)
+{
+    GMenu *merged = g_menu_new(), *section = NULL;
+    uint32_t i, n = EeUiAudit_CopyItems(aw->aud);
+    g_menu_append(merged, "All Copies Merged", "win.copy-merged");
+    menu_section(aw->copy_menu, merged);
+    for (i = 0; i < n; i++)
+    {
+        char label[800], action[48];
+        if (EeUiAudit_CopyItemNewLog(aw->aud, i))
+        {
+            if (section != NULL)
+            {
+                menu_section(aw->copy_menu, section);
+            }
+            section = g_menu_new();
+        }
+        EeUiAudit_CopyItemText(aw->aud, i, label, sizeof(label));
+        g_snprintf(action, sizeof(action), "win.copy-%u", i);
+        g_menu_append(section, label, action);
+    }
+    if (section != NULL)
+    {
+        menu_section(aw->copy_menu, section);
+    }
+}
+
+/* a window for one election (Windows' App_CreateAuditWindow), taking @p aud over */
+static AuditWindow *audit_window_new(GtkApplication *app,
+                                     EeUiAudit *aud,
+                                     const EeGtkAuditSnapshot *snap)
+{
+    static const GActionEntry actions[] = {
+        {"open", action_open, NULL, NULL, NULL, {0}},
+        {"open-cvr", action_open_cvr, NULL, NULL, NULL, {0}},
+        {"open-roster", action_open_roster, NULL, NULL, NULL, {0}},
+        {"open-results", action_open_results, NULL, NULL, NULL, {0}},
+        {"open-audit", action_open_audit, NULL, NULL, NULL, {0}},
+        {"close", action_close, NULL, NULL, NULL, {0}},
+        {"quit", action_quit, NULL, NULL, NULL, {0}},
+        {"copy", action_copy, NULL, NULL, NULL, {0}},
+        {"about", action_about, NULL, NULL, NULL, {0}},
+        {"view-events", action_view, NULL, "false", NULL, {0}},
+        {"view-batches", action_view, NULL, "false", NULL, {0}},
+        {"log-0", action_log, NULL, "false", NULL, {0}},
+        {"log-1", action_log, NULL, "false", NULL, {0}},
+        {"log-2", action_log, NULL, "false", NULL, {0}},
+        {"log-3", action_log, NULL, "false", NULL, {0}},
+        {"log-4", action_log, NULL, "false", NULL, {0}},
+        {"log-5", action_log, NULL, "false", NULL, {0}},
+        {"log-6", action_log, NULL, "false", NULL, {0}},
+        {"copy-merged", action_copy_shown, NULL, "false", NULL, {0}},
+        {"reset-view", action_reset_view, NULL, NULL, NULL, {0}},
+        {"goto-event", action_goto_event, "u", NULL, NULL, {0}},
+    };
+    const char *open_accels[] = {"<Control>o", NULL}, *close_accels[] = {"<Control>w", NULL},
+               *quit_accels[] = {"<Control>q", NULL}, *copy_accels[] = {"<Control>c", NULL};
+    AuditWindow *aw = g_new0(AuditWindow, 1);
+    GMenu *menu = g_menu_new(), *file = g_menu_new(), *edit = g_menu_new(), *views = g_menu_new(),
+          *subs = g_menu_new(), *logs = g_menu_new(), *reset = g_menu_new(), *help = g_menu_new();
+    GtkWidget *header = gtk_header_bar_new(), *menu_button = gtk_menu_button_new();
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), *scroll = gtk_scrolled_window_new();
+    GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    EeUiOptions opts;
+    int kinds[8];
+    uint32_t i, nlogs, ncopies = EeUiAudit_CopyItems(aud);
+
+    aw->app = app;
+    aw->aud = aud;
+    aw->refs = 1;
+    aw->focus = -1;
+    EeUiOptions_Load(&opts);
+    aw->zoom = EeUiOptions_ClampZoom(opts.zoom_percent);
+    if (snap != NULL && snap->png != NULL)
+    {
+        aw->snap = *snap;
+        aw->snap_png = g_strdup(snap->png);
+        aw->snap_log = g_strdup(snap->log);
+        aw->snap.png = aw->snap_png;
+        aw->snap.log = aw->snap_log;
+    }
+    aw->window = GTK_WINDOW(gtk_application_window_new(app));
+    g_object_set_data(G_OBJECT(aw->window), "ee-audit-window", aw);
+    gtk_window_set_title(aw->window, EeUiAudit_WindowTitle(aud));
+    gtk_window_set_default_size(aw->window, 1240, 660); /* (Windows' size) */
+    g_action_map_add_action_entries(G_ACTION_MAP(aw->window), actions, G_N_ELEMENTS(actions), aw);
+    for (i = 0; i < ncopies; i++)
+    {
+        /* (View > Copy's copies, one action each, as Windows' IDM_AUD_COPY_FIRST + n) */
+        char name[32];
+        GSimpleAction *a;
+        g_snprintf(name, sizeof(name), "copy-%u", i);
+        a = g_simple_action_new_stateful(name, NULL, g_variant_new_boolean(FALSE));
+        g_signal_connect(a, "activate", G_CALLBACK(action_copy_shown), aw);
+        g_action_map_add_action(G_ACTION_MAP(aw->window), G_ACTION(a));
+        g_object_unref(a);
+    }
+    gtk_application_set_accels_for_action(app, "win.open", open_accels);
+    gtk_application_set_accels_for_action(app, "win.close", close_accels);
+    gtk_application_set_accels_for_action(app, "win.quit", quit_accels);
+    gtk_application_set_accels_for_action(app, "win.copy", copy_accels);
+
+    /* the menu: Windows' File, Edit and View (its Filter, Reports, Compare and Help come with
+     * their steps) */
+    g_menu_append(file, "Open Voter List\xE2\x80\xA6", "win.open");
+    g_menu_append(file, "Open Cast Vote Records\xE2\x80\xA6", "win.open-cvr");
+    g_menu_append(file, "Open Voter Roster\xE2\x80\xA6", "win.open-roster");
+    g_menu_append(file, "Open Election Results\xE2\x80\xA6", "win.open-results");
+    g_menu_append(file, "Open Audit Logs\xE2\x80\xA6", "win.open-audit");
+    g_menu_append(file, "Close Audit Logs", "win.close");
+    g_menu_append(file, "Quit", "win.quit");
+    g_menu_append(edit, "Copy", "win.copy");
+    g_menu_append(views, "Events", "win.view-events");
+    g_menu_append(views, EeUiAudit_BatchesMenuText(aud), "win.view-batches");
+    nlogs = EeUiAudit_LogItems(aud, kinds, 8);
+    for (i = 0; i < nlogs; i++)
+    {
+        char action[32];
+        g_snprintf(action, sizeof(action), "win.log-%d", kinds[i]);
+        g_menu_append(logs, EeUiAudit_LogItemText(kinds[i]), action);
+    }
+    aw->copy_menu = g_menu_new();
+    fill_copy_menu(aw);
+    g_menu_append_submenu(subs, "Log", G_MENU_MODEL(logs));
+    g_menu_append_submenu(subs, "Copy", G_MENU_MODEL(aw->copy_menu));
+    g_menu_append(reset, "Reset View", "win.reset-view");
+    g_menu_append(help, "About Election Explorer", "win.about");
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(file));
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(edit));
+    g_menu_append_section(menu, "View", G_MENU_MODEL(views));
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(subs)); /* (Windows' separators) */
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(reset));
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(help));
+    gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
+    gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
+    gtk_header_bar_pack_end(GTK_HEADER_BAR(header), menu_button);
+    gtk_window_set_titlebar(aw->window, header);
+    g_object_unref(menu);
+    g_object_unref(file);
+    g_object_unref(edit);
+    g_object_unref(views);
+    g_object_unref(subs);
+    g_object_unref(logs);
+    g_object_unref(reset);
+    g_object_unref(help);
+
+    /* the table: Windows' list with grid lines */
+    aw->view = GTK_COLUMN_VIEW(gtk_column_view_new(NULL));
+    gtk_column_view_set_show_column_separators(aw->view, TRUE);
+    gtk_column_view_set_show_row_separators(aw->view, TRUE);
+    gtk_column_view_set_reorderable(aw->view, FALSE);
+    gtk_widget_add_css_class(GTK_WIDGET(aw->view), "data-table");
+    gtk_widget_add_css_class(GTK_WIDGET(aw->view), "audit-list"); /* (the zoom, the row colors) */
+    add_table_css(gtk_widget_get_display(GTK_WIDGET(aw->window)));
+    add_audit_css(gtk_widget_get_display(GTK_WIDGET(aw->window)), aw->zoom);
+    g_signal_connect(gtk_column_view_get_sorter(aw->view),
+                     "changed",
+                     G_CALLBACK(on_sorter_changed),
+                     aw);
+    g_signal_connect(aw->view, "activate", G_CALLBACK(on_activate), aw);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), GTK_WIDGET(aw->view));
+    gtk_widget_set_vexpand(scroll, TRUE);
+
+    /* the status bar in Windows' two parts: the logs, then (300 pixels) the focused row's copy */
+    aw->status = GTK_LABEL(gtk_label_new(NULL));
+    gtk_label_set_xalign(aw->status, 0.0f);
+    gtk_label_set_ellipsize(aw->status, PANGO_ELLIPSIZE_END);
+    gtk_widget_set_hexpand(GTK_WIDGET(aw->status), TRUE);
+    aw->selection = GTK_LABEL(gtk_label_new(NULL));
+    gtk_label_set_xalign(aw->selection, 0.0f);
+    gtk_label_set_ellipsize(aw->selection, PANGO_ELLIPSIZE_END);
+    gtk_widget_set_size_request(GTK_WIDGET(aw->selection), 300, -1);
+    gtk_widget_set_margin_start(bar, 8);
+    gtk_widget_set_margin_end(bar, 8);
+    gtk_widget_set_margin_top(bar, 4);
+    gtk_widget_set_margin_bottom(bar, 4);
+    gtk_box_append(GTK_BOX(bar), GTK_WIDGET(aw->status));
+    gtk_box_append(GTK_BOX(bar), gtk_separator_new(GTK_ORIENTATION_VERTICAL));
+    gtk_box_append(GTK_BOX(bar), GTK_WIDGET(aw->selection));
+    gtk_box_append(GTK_BOX(box), scroll);
+    gtk_box_append(GTK_BOX(box), bar);
+    gtk_window_set_child(aw->window, box);
+    g_signal_connect(aw->window, "destroy", G_CALLBACK(on_destroy), aw);
+
+    build_columns(aw);
+    gtk_window_present(aw->window);
+    if (aw->snap_png != NULL)
+    {
+        aw->refs += 2; /* (snapshot_actions, then snapshot_png) */
+        g_timeout_add(400, snapshot_actions, aw);
+    }
+    return aw;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Loading (a worker thread behind Windows' progress window)                  */
+/* -------------------------------------------------------------------------- */
+
+typedef struct AuditLoad
+{
+    GtkApplication *app;
+    GtkWindow *parent;
+    char **paths;
+    guint n;
+    EeGtkAuditSnapshot snap;
+    char *png;
+    char *log;
+    volatile int32_t cancel;
+    volatile gint percent;
+    int status;
+    EeUiAudit **out;
+    uint32_t nout;
+    char err[600];
+    GThread *thread;
+    GtkWindow *progress;
+    GtkProgressBar *bar;
+    guint timer;
+    gint64 started;
+} AuditLoad;
+
+static int on_progress(void *user, unsigned percent)
+{
+    AuditLoad *job = (AuditLoad *)user;
+    g_atomic_int_set(&job->percent, (gint)percent);
+    return job->cancel == 0;
+}
+
+static gboolean show_progress(gpointer user)
+{
+    AuditLoad *job = (AuditLoad *)user;
+    gtk_progress_bar_set_fraction(job->bar, g_atomic_int_get(&job->percent) / 100.0);
+    return G_SOURCE_CONTINUE;
+}
+
+static gboolean load_done(gpointer user)
+{
+    AuditLoad *job = (AuditLoad *)user;
+    uint32_t g;
+    g_thread_join(job->thread);
+    g_source_remove(job->timer);
+    gtk_window_destroy(job->progress);
+    fprintf(stderr,
+            "audit: %u files, %u elections in %.2f s\n",
+            job->n,
+            job->nout,
+            (g_get_monotonic_time() - job->started) / 1e6);
+    if (job->status == EE_UI_AUDIT_OK)
+    {
+        /* (each election in a window of its own; a snapshot is of the first) */
+        for (g = 0; g < job->nout; g++)
+        {
+            audit_window_new(job->app, job->out[g], g == 0 && job->png != NULL ? &job->snap : NULL);
+        }
+        free(job->out);
+        if (job->png != NULL && job->nout == 0)
+        {
+            g_application_quit(G_APPLICATION(job->app));
+        }
+    }
+    else
+    {
+        if (job->status == EE_UI_AUDIT_ERROR)
+        {
+            fprintf(stderr, "audit: %s\n", job->err);
+        }
+        if (job->png != NULL)
+        {
+            g_application_quit(G_APPLICATION(job->app));
+        }
+        else if (job->status == EE_UI_AUDIT_ERROR)
+        {
+            alert(job->parent, job->err, NULL);
+        }
+    }
+    g_strfreev(job->paths);
+    g_free(job->png);
+    g_free(job->log);
+    g_object_unref(job->parent);
+    g_free(job);
+    return G_SOURCE_REMOVE;
+}
+
+static gpointer load_worker(gpointer user)
+{
+    AuditLoad *job = (AuditLoad *)user;
+    job->status = EeUiAudit_Load((const char *const *)job->paths,
+                                 job->n,
+                                 on_progress,
+                                 job,
+                                 &job->cancel,
+                                 &job->out,
+                                 &job->nout,
+                                 job->err,
+                                 sizeof(job->err));
+    g_idle_add(load_done, job);
+    return NULL;
+}
+
+static void on_cancel(GtkButton *button, gpointer user)
+{
+    ((AuditLoad *)user)->cancel = 1;
+    gtk_widget_set_sensitive(GTK_WIDGET(button), FALSE);
+}
+
+void ee_gtk_open_audit(GtkApplication *app,
+                       GtkWindow *parent,
+                       GPtrArray *paths,
+                       const EeGtkAuditSnapshot *snap)
+{
+    AuditLoad *job;
+    GtkWidget *box, *label, *cancel;
+    guint i;
+    if (paths == NULL || paths->len == 0)
+    {
+        return;
+    }
+    job = g_new0(AuditLoad, 1);
+    job->app = app;
+    job->parent = GTK_WINDOW(g_object_ref(parent));
+    job->n = paths->len;
+    job->paths = g_new0(char *, paths->len + 1);
+    for (i = 0; i < paths->len; i++)
+    {
+        job->paths[i] = g_strdup((const char *)g_ptr_array_index(paths, i));
+    }
+    if (snap != NULL && snap->png != NULL)
+    {
+        job->snap = *snap;
+        job->png = g_strdup(snap->png);
+        job->log = g_strdup(snap->log);
+        job->snap.png = job->png;
+        job->snap.log = job->log;
+    }
+    job->status = EE_UI_AUDIT_ERROR;
+    job->started = g_get_monotonic_time();
+
+    /* Windows' "Loading Audit Logs": the words, a bar and Cancel, modal over the window */
+    job->progress = GTK_WINDOW(gtk_window_new());
+    gtk_window_set_title(job->progress, "Loading Audit Logs");
+    gtk_window_set_transient_for(job->progress, parent);
+    gtk_window_set_modal(job->progress, TRUE);
+    gtk_window_set_deletable(job->progress, FALSE);
+    gtk_window_set_resizable(job->progress, FALSE);
+    box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_margin_start(box, 16);
+    gtk_widget_set_margin_end(box, 16);
+    gtk_widget_set_margin_top(box, 16);
+    gtk_widget_set_margin_bottom(box, 16);
+    label = gtk_label_new("Loading audit logs\xE2\x80\xA6");
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+    job->bar = GTK_PROGRESS_BAR(gtk_progress_bar_new());
+    gtk_widget_set_size_request(GTK_WIDGET(job->bar), 320, -1);
+    cancel = gtk_button_new_with_label("Cancel");
+    gtk_widget_set_halign(cancel, GTK_ALIGN_END);
+    g_signal_connect(cancel, "clicked", G_CALLBACK(on_cancel), job);
+    gtk_box_append(GTK_BOX(box), label);
+    gtk_box_append(GTK_BOX(box), GTK_WIDGET(job->bar));
+    gtk_box_append(GTK_BOX(box), cancel);
+    gtk_window_set_child(job->progress, box);
+    gtk_window_present(job->progress);
+    job->timer = g_timeout_add(100, show_progress, job);
+    job->thread = g_thread_new("ee-audit", load_worker, job);
+}
+
+static void on_audit_chosen(GObject *source, GAsyncResult *result, gpointer user)
+{
+    GtkWindow *parent = GTK_WINDOW(user);
+    GListModel *files = gtk_file_dialog_open_multiple_finish(GTK_FILE_DIALOG(source), result, NULL);
+    GPtrArray *paths;
+    guint i, n;
+    if (files != NULL)
+    {
+        paths = g_ptr_array_new_with_free_func(g_free);
+        n = g_list_model_get_n_items(files);
+        for (i = 0; i < n; i++)
+        {
+            GFile *f = g_list_model_get_item(files, i);
+            char *path = g_file_get_path(f);
+            if (path != NULL)
+            {
+                g_ptr_array_add(paths, path);
+            }
+            g_object_unref(f);
+        }
+        g_object_unref(files);
+        if (paths->len > 0)
+        {
+            ee_gtk_open_audit(gtk_window_get_application(parent), parent, paths, NULL);
+        }
+        g_ptr_array_unref(paths);
+    }
+    g_object_unref(parent);
+}
+
+static GtkFileFilter *file_filter(const char *name, const char *const *suffixes, size_t n)
+{
+    GtkFileFilter *f = gtk_file_filter_new();
+    size_t i;
+    gtk_file_filter_set_name(f, name);
+    for (i = 0; i < n; i++)
+    {
+        gtk_file_filter_add_suffix(f, suffixes[i]);
+    }
+    return f;
+}
+
+/* File > Open Audit Logs...: one or more files, Windows' types */
+void ee_gtk_choose_audit(GtkApplication *app, GtkWindow *parent)
+{
+    static const char *const all_types[] = {"pdf", "zip", "csv", "tsv"};
+    static const char *const export_types[] = {"csv", "tsv"};
+    GtkFileDialog *d = gtk_file_dialog_new();
+    GtkFileFilter *f[4];
+    GListStore *filters = g_list_store_new(GTK_TYPE_FILE_FILTER);
+    size_t i;
+    (void)app;
+    f[0] = file_filter("Audit logs and exports (*.pdf;*.zip;*.csv;*.tsv)", all_types, 4);
+    f[1] = file_filter("Audit log PDFs (*.pdf;*.zip)", all_types, 2);
+    f[2] = file_filter("Audit log exports (*.csv;*.tsv)", export_types, 2);
+    f[3] = gtk_file_filter_new();
+    gtk_file_filter_set_name(f[3], "All files");
+    gtk_file_filter_add_pattern(f[3], "*");
+    for (i = 0; i < G_N_ELEMENTS(f); i++)
+    {
+        g_list_store_append(filters, f[i]);
+        g_object_unref(f[i]);
+    }
+    gtk_file_dialog_set_title(d, "Open Audit Logs");
+    gtk_file_dialog_set_filters(d, G_LIST_MODEL(filters));
+    gtk_file_dialog_open_multiple(d, parent, NULL, on_audit_chosen, g_object_ref(parent));
+    g_object_unref(filters);
+    g_object_unref(d);
+}

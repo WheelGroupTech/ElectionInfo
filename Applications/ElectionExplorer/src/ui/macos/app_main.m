@@ -95,6 +95,13 @@
  *   `--compare-diff` and `--export` as for results);
  *   `--options-window` of the Settings sheet; `--merge-writeins 0|1` and `--party-first rep|dem`
  *   set the options, unsaved.
+ * - `--selftest-audit <files...>` loads the files as audit logs without a window and prints what
+ *   the Audit Log windows would show.
+ * - `--audit` (with --snapshot) opens the files named as audit logs (File > Open Audit Logs...,
+ *   audit_window.m); the PNG is of the first election's window, after `--audit-log <name>` (View
+ *   > Log), `--audit-copy <n>` (View > Copy, the n-th copy from 0), `--audit-view events|batches`,
+ *   `--sort <column>[:desc]`, then `--select <row>` (the status line's second part) or
+ *   `--goto-event <row>` (Go to Event from that batch).
  *
  * The menu bar is shared by every window, as AppKit has it: an item's (or a menu's) tag says
  * which windows show it (EE_MENU_*), so a results window has Windows' results menus (View; Filter
@@ -110,6 +117,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ee_ui_audit.h"
 #include "ee_ui_cvr.h"
 #include "ee_ui_results.h"
 #include "ee_ui_voters.h"
@@ -3742,6 +3750,9 @@ static void app_window_closed(EeVoterWindow *w);
 @property(assign) BOOL cvr;                          /* --cvr: open the files as Cast Vote Records */
 @property(assign) int cvrReport;       /* --cvr-report <name>: -1 none (EeCvrSnapshot.report) */
 @property(assign) int cvrMergeWriteins; /* --merge-writeins 0|1: -1 none */
+@property(assign) BOOL audit;               /* --audit: open the files as audit logs */
+@property(strong) EeAuditSnapshot *auditSnapshot; /* --audit-log, --audit-copy, --audit-view, --select,
+                                                   * --goto-event */
 @property(strong) NSMutableArray<EeVoterWindow *> *windows; /* every open window */
 @property(copy) NSString *pending;  /* a file to open once launched */
 @property(strong) NSMutableArray<NSString *> *pendingFiles; /* the files named (a roster's with --roster) */
@@ -3804,6 +3815,7 @@ static void app_window_closed(EeVoterWindow *w);
     [file addItemWithTitle:@"Open Cast Vote Records…" action:@selector(openCvr:) keyEquivalent:@""];
     [file addItemWithTitle:@"Open Voter Roster…" action:@selector(openRoster:) keyEquivalent:@""];
     [file addItemWithTitle:@"Open Election Results…" action:@selector(openResults:) keyEquivalent:@""];
+    [file addItemWithTitle:@"Open Audit Logs…" action:@selector(openAudit:) keyEquivalent:@""];
     [file addItemWithTitle:@"Export Voter List…" action:@selector(exportVoters:) keyEquivalent:@""].tag =
         EE_MENU_VOTERS;
     [file addItemWithTitle:@"Export Election Results…" action:@selector(exportResults:) keyEquivalent:@""].tag =
@@ -3821,17 +3833,35 @@ static void app_window_closed(EeVoterWindow *w);
      * Show Differences Only.) */
     [view addItemWithTitle:@"Totals" action:@selector(showTotals:) keyEquivalent:@""].tag = EE_MENU_RESULTS;
     [view addItemWithTitle:@"By Precinct" action:@selector(showByPrecinct:) keyEquivalent:@""].tag = EE_MENU_RESULTS;
+    /* (an Audit Log window's: Events, Ballot Batches; Log and Copy, filled by fillViewMenu:) */
+    [view addItemWithTitle:@"Events" action:@selector(showAuditEvents:) keyEquivalent:@""].tag = EE_MENU_AUDIT;
+    [view addItemWithTitle:@"Ballot Batches" action:@selector(showAuditBatches:) keyEquivalent:@""].tag =
+        EE_MENU_AUDIT;
+    {
+        NSMenuItem *sep = [NSMenuItem separatorItem], *logs, *copies;
+        sep.tag = EE_MENU_AUDIT;
+        [view addItem:sep];
+        logs = [view addItemWithTitle:@"Log" action:NULL keyEquivalent:@""];
+        logs.tag = EE_MENU_AUDIT;
+        logs.identifier = @"audit-log";
+        logs.submenu = [[NSMenu alloc] initWithTitle:@"Log"];
+        copies = [view addItemWithTitle:@"Copy" action:NULL keyEquivalent:@""];
+        copies.tag = EE_MENU_AUDIT;
+        copies.identifier = @"audit-copy";
+        copies.submenu = [[NSMenu alloc] initWithTitle:@"Copy"];
+    }
     {
         NSMenuItem *sep = [NSMenuItem separatorItem];
-        sep.tag = EE_MENU_RESULTS;
+        sep.tag = EE_MENU_RESULTS | EE_MENU_AUDIT;
         [view addItem:sep];
     }
-    [view addItemWithTitle:@"Reset View" action:@selector(resetSort:) keyEquivalent:@""].tag = EE_MENU_RESULTS;
+    [view addItemWithTitle:@"Reset View" action:@selector(resetSort:) keyEquivalent:@""].tag =
+        EE_MENU_RESULTS | EE_MENU_AUDIT;
     [view addItemWithTitle:@"Show Differences Only" action:@selector(toggleDiffOnly:) keyEquivalent:@""].tag =
         EE_MENU_RESCMP;
     view.delegate = self; /* (menuNeedsUpdate: shows the items of the window in front) */
     viewItem.submenu = view;
-    viewItem.tag = EE_MENU_RESULTS | EE_MENU_RESCMP;
+    viewItem.tag = EE_MENU_RESULTS | EE_MENU_RESCMP | EE_MENU_AUDIT;
     compareItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR;
     filterItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR; /* (not a Compare window, as on Windows) */
     reportsItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR;
@@ -3927,6 +3957,10 @@ static void app_window_closed(EeVoterWindow *w);
     {
         return EE_MENU_CVR;
     }
+    if ([d isKindOfClass:[EeAuditWindow class]])
+    {
+        return EE_MENU_AUDIT;
+    }
     return [d isKindOfClass:[EeResultsWindow class]] || [d isKindOfClass:[EeTurnoutWindow class]] ? EE_MENU_RESULTS
                                                                                                     : EE_MENU_VOTERS;
 }
@@ -4003,6 +4037,10 @@ static void app_window_closed(EeVoterWindow *w);
         for (NSMenuItem *item in menu.itemArray)
         {
             item.hidden = item.tag != EE_MENU_ALL && (item.tag & kind) == 0;
+        }
+        if (kind == EE_MENU_AUDIT && [menu.title isEqualToString:@"View"])
+        {
+            [EeAuditWindow fillViewMenu:menu]; /* (the batches item's name; its logs and copies) */
         }
         return;
     }
@@ -4105,6 +4143,20 @@ static void app_window_closed(EeVoterWindow *w);
             snap.compareDiff = self.compareDiff;
         }
         [EeCvrWindow openPaths:self.pendingFiles over:self.main.window snapshot:snap];
+        return;
+    }
+    if (self.audit && self.pendingFiles.count > 0)
+    {
+        /* (each election in a window of its own, as Open Audit Logs... opens them; the empty voter
+         * list window stays, as on Windows) */
+        [self.main.window makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+        self.auditSnapshot.png = self.snapshot;
+        self.auditSnapshot.sort = self.snapshotSort;
+        self.auditSnapshot.ascending = self.snapshotAscending;
+        [EeAuditWindow openPaths:self.pendingFiles
+                            over:self.main.window
+                        snapshot:self.snapshot != nil ? self.auditSnapshot : nil];
         return;
     }
     if (self.roster && self.pendingFiles.count > 0)
@@ -4443,6 +4495,18 @@ static void app_window_closed(EeVoterWindow *w);
     [EeResultsWindow chooseOver:over];
 }
 
+/* File > Open Audit Logs...: one or more files; each election in a window of its own, as on
+ * Windows */
+- (void)openAudit:(id)sender
+{
+    NSWindow *over = NSApp.mainWindow;
+    if (over == nil || !over.visible)
+    {
+        over = self.main.window.visible ? self.main.window : nil;
+    }
+    [EeAuditWindow chooseOver:over];
+}
+
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender
 {
     return YES;
@@ -4500,6 +4564,10 @@ int main(int argc, const char **argv)
                 return EeUiResults_SelfTestCvr(argv[i + 1], (const char *const *)&argv[i + 2],
                                                (uint32_t)(argc - i - 2));
             }
+            if (strcmp(argv[i], "--selftest-audit") == 0)
+            {
+                return EeUiAudit_SelfTest((const char *const *)&argv[i + 1], (uint32_t)(argc - i - 1));
+            }
         }
         [NSApplication sharedApplication];
         NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
@@ -4518,6 +4586,11 @@ int main(int argc, const char **argv)
         delegate.resultsSnapshot.ascending = YES;
         delegate.resultsSnapshot.voteTypes = -1;
         delegate.resultsSnapshot.partyFirst = -1;
+        delegate.auditSnapshot = [[EeAuditSnapshot alloc] init];
+        delegate.auditSnapshot.copy = -1;
+        delegate.auditSnapshot.view = -1;
+        delegate.auditSnapshot.select = -1;
+        delegate.auditSnapshot.gotoEvent = -1;
         for (i = 1; i < argc; i++)
         {
             if (strcmp(argv[i], "--snapshot") == 0 && i + 1 < argc)
@@ -4535,6 +4608,31 @@ int main(int argc, const char **argv)
             else if (strcmp(argv[i], "--cvr") == 0)
             {
                 delegate.cvr = YES;
+            }
+            else if (strcmp(argv[i], "--audit") == 0)
+            {
+                delegate.audit = YES;
+            }
+            else if (strcmp(argv[i], "--audit-log") == 0 && i + 1 < argc)
+            {
+                delegate.auditSnapshot.log = ns_utf8(argv[++i]);
+            }
+            else if (strcmp(argv[i], "--audit-copy") == 0 && i + 1 < argc)
+            {
+                delegate.auditSnapshot.copy = atoi(argv[++i]);
+            }
+            else if (strcmp(argv[i], "--audit-view") == 0 && i + 1 < argc)
+            {
+                i++;
+                delegate.auditSnapshot.view = strcmp(argv[i], "batches") == 0 ? 1 : 0;
+            }
+            else if (strcmp(argv[i], "--select") == 0 && i + 1 < argc)
+            {
+                delegate.auditSnapshot.select = atoi(argv[++i]);
+            }
+            else if (strcmp(argv[i], "--goto-event") == 0 && i + 1 < argc)
+            {
+                delegate.auditSnapshot.gotoEvent = atoi(argv[++i]);
             }
             else if (strcmp(argv[i], "--by-precinct") == 0)
             {

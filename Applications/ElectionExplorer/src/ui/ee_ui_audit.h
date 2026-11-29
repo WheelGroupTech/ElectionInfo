@@ -1,0 +1,222 @@
+/**
+ * @file ee_ui_audit.h
+ * @brief Audit logs for the macOS and Linux windows (AppKit, GTK), over the engine's
+ *        EeAuditElection (ee_audit.h), in plain C types only: Windows' Audit Log window (main.c,
+ *        "Audit Log window (1.6)").
+ *
+ * The windows' code never includes the engine's headers (see ee_ui_voters.h). Text is UTF-8.
+ *
+ * A load reads ES&S Electionware audit log PDFs (the Election and Admin logs), Hart Verity audit
+ * log PDFs (VerityCount, VerityCentral, VerityData, VerityBuild; a .zip holding one) and
+ * Election Explorer's reloadable exports (.csv, .tsv), and groups their copies by county and
+ * election date: each election opens a window of its own. Its Events view shows the logs'
+ * events merged (each once, with the copies that hold it) or one copy as printed; its Ballot
+ * Batches view (Hart: vDrive Reads) the batches loaded into the EMS in one session (Hart: task).
+ * Rows, cells and sorting run on the UI thread, as on Windows; only loading blocks.
+ */
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+    typedef struct EeUiAudit EeUiAudit;
+
+    /** EeUiAudit_Load's outcome. */
+    enum
+    {
+        EE_UI_AUDIT_OK = 0,
+        EE_UI_AUDIT_ERROR,     /* a message in err */
+        EE_UI_AUDIT_CANCELLED, /* (no message: Windows shows none) */
+    };
+
+    /** Progress, on the loading thread (percent over the files' pages): return 0 to cancel. */
+    typedef int (*EeUiAuditProgressFn)(void *cx, unsigned pct);
+
+    /**
+     * Load audit logs from @p n files (UTF-8 paths), as Windows' File > Load Audit Logs... does:
+     * the copies grouped into elections (by county and election date), ordered by election
+     * date. Blocks; call it off the UI thread. On success @p *out is a malloc'd array of
+     * @p *nout elections, each for a window of its own (free each with EeUiAudit_Free, then the
+     * array with free()).
+     */
+    int EeUiAudit_Load(const char *const *paths_utf8,
+                       uint32_t n,
+                       EeUiAuditProgressFn fn,
+                       void *user,
+                       volatile int32_t *cancel,
+                       EeUiAudit ***out,
+                       uint32_t *nout,
+                       char *err,
+                       size_t errcap);
+
+    void EeUiAudit_Free(EeUiAudit *a);
+
+    /** Windows' title: "<county> — <election> (<MM/DD/YYYY>) — Audit Logs". */
+    const char *EeUiAudit_WindowTitle(const EeUiAudit *a);
+
+    /** The first copy's file (the window's file). */
+    const char *EeUiAudit_Path(const EeUiAudit *a);
+
+    /** Hart Verity logs: the batches are vDrive reads and the sessions tasks. */
+    int EeUiAudit_IsHart(const EeUiAudit *a);
+
+    /* ---------------------------------------------------------------------- */
+    /* The View menu                                                          */
+    /* ---------------------------------------------------------------------- */
+
+    /** EeUiAudit_View */
+    enum
+    {
+        EE_UI_AUDIT_EVENTS = 0,
+        EE_UI_AUDIT_BATCHES = 1
+    };
+
+    int EeUiAudit_View(const EeUiAudit *a);
+
+    /** View > Ballot Batches (Hart: vDrive Reads) is offered: the logs show a session. */
+    int EeUiAudit_HasBatches(const EeUiAudit *a);
+
+    /** "Ballot Batches", Hart "vDrive Reads". */
+    const char *EeUiAudit_BatchesMenuText(const EeUiAudit *a);
+
+    /** View > Events or Ballot Batches. Returns 1 when the view changed (its rows and columns
+     * are new; the sort is kept while its column is shown, as on Windows). */
+    int EeUiAudit_SetView(EeUiAudit *a, int view);
+
+    /**
+     * View > Log's items, Windows': 0 (All), then VerityCount, VerityCentral, VerityData,
+     * VerityBuild for Hart logs, then Election and Admin (for ES&S logs, or Hart logs loaded with
+     * them). Fills @p kinds (log kinds; 0 = All) and returns their number.
+     */
+    uint32_t EeUiAudit_LogItems(const EeUiAudit *a, int *kinds, uint32_t cap);
+
+    /** "All", "Election", "Admin", "VerityCount", ... */
+    const char *EeUiAudit_LogItemText(int kind);
+
+    /** The log has copies (Windows grays the others). */
+    int EeUiAudit_LogItemEnabled(const EeUiAudit *a, int kind);
+
+    /** Checked: the merged Events view of that log (0: of every log). */
+    int EeUiAudit_LogItemChecked(const EeUiAudit *a, int kind);
+
+    /** View > Log > <kind>: the merged Events view of that log (0: of every log). */
+    void EeUiAudit_ShowLog(EeUiAudit *a, int kind);
+
+    /** View > Copy's copies: every copy of every log, in Windows' order (log by log, each in
+     * print order), after its All Copies Merged. */
+    uint32_t EeUiAudit_CopyItems(const EeUiAudit *a);
+
+    /** A copy's item: "Election log, copy 2 of 5, printed 05/27/2026 09:15:00AM (file.pdf)". */
+    void EeUiAudit_CopyItemText(const EeUiAudit *a, uint32_t i, char *out, size_t cap);
+
+    /** Copy @p i is its log's first (Windows' separator before it). */
+    int EeUiAudit_CopyItemNewLog(const EeUiAudit *a, uint32_t i);
+
+    /** Checked: copy @p i shown as printed, or (-1) All Copies Merged. */
+    int EeUiAudit_CopyItemChecked(const EeUiAudit *a, int i);
+
+    /** View > Copy > copy @p i as printed, or (-1) All Copies Merged: the Events view. */
+    void EeUiAudit_ShowCopy(EeUiAudit *a, int i);
+
+    /** View > Reset View is offered: the rows are sorted by a heading. */
+    int EeUiAudit_IsSorted(const EeUiAudit *a);
+
+    /** View > Reset View: printed order (newest first; batches in load order). */
+    void EeUiAudit_ResetView(EeUiAudit *a);
+
+    /* ---------------------------------------------------------------------- */
+    /* Rows, columns, the status line                                         */
+    /* ---------------------------------------------------------------------- */
+
+    uint32_t EeUiAudit_Rows(const EeUiAudit *a);
+
+    uint32_t EeUiAudit_Columns(const EeUiAudit *a);
+
+    /** The view's columns, Windows': Timestamp, Log (more than one log shown), Event, Module, User
+     * Id, Description, Copies (merged); Hart: Log Date & Time, Log, Event, Device ID, User, Event
+     * Data, Copies. Ballot Batches: Committed, Batch ID, Batch Name, Poll Place, Media, Vote
+     * Type, Ballots, User Id, Status; vDrive Reads: Read, Read No., Polling Place, vDrive ID,
+     * Vote Type, Ballots, User, Status. */
+    const char *EeUiAudit_ColumnTitle(const EeUiAudit *a, uint32_t col);
+
+    /** Windows' width, in pixels at 100%. */
+    int EeUiAudit_ColumnWidth(const EeUiAudit *a, uint32_t col);
+
+    /** The widest text a column shows that the window's font must fit at its width (a time
+     * "12/31/2026 12:59:59PM", the longest log name loaded, "Results Tally & Reporting", ...),
+     * or NULL: Windows' widths fit them in its font, a wider font needs more. */
+    const char *EeUiAudit_ColumnFit(const EeUiAudit *a, uint32_t col);
+
+    /** Right-aligned, as on Windows (Batch ID, Media, Ballots). */
+    int EeUiAudit_ColumnRight(const EeUiAudit *a, uint32_t col);
+
+    /** One cell's text of row @p row into @p buf; returns @p buf. */
+    const char *EeUiAudit_Cell(const EeUiAudit *a,
+                               uint32_t row,
+                               uint32_t col,
+                               char *buf,
+                               size_t cap);
+
+    /** EeUiAudit_RowStyle */
+    enum
+    {
+        EE_UI_AUDIT_ROW_PLAIN = 0,
+        EE_UI_AUDIT_ROW_LACKING = 1, /* an event the final copy of its log lacks: bold red */
+        EE_UI_AUDIT_ROW_GREY = 2     /* a batch that no longer counts: grey */
+    };
+
+    int EeUiAudit_RowStyle(const EeUiAudit *a, uint32_t row);
+
+    /**
+     * A heading clicked, as on Windows: the same column again turns the order around; a new
+     * one sorts A to Z, oldest first, Copies and Ballots most first. Ties keep printed order.
+     */
+    void EeUiAudit_ClickHeading(EeUiAudit *a, uint32_t col);
+
+    /** The column the rows are sorted by (and *ascending), or -1 for printed order. */
+    int EeUiAudit_SortColumn(const EeUiAudit *a, int *ascending);
+
+    /**
+     * The status line's first part, Windows': the logs' copies, the events shown, the EMS
+     * ballots of the election session, and the events the final copies lack; a red flag first
+     * when results were output before Election Day. Ballot Batches: the session and its totals.
+     */
+    const char *EeUiAudit_StatusText(EeUiAudit *a);
+
+    /** Its second part, for the focused row (or none, @p row -1): "First in copy 2 of 3:
+     * file.pdf, page 4" ("Page 4" for one copy as printed; "Commit first in copy ..." for a
+     * batch, Hart "Read first in copy ..."). */
+    const char *EeUiAudit_SelectionText(EeUiAudit *a, long row);
+
+    /** Copy: the rows given, every column, tab-separated, CR LF after each row (malloc'd, or
+     * NULL). */
+    char *EeUiAudit_CopyText(const EeUiAudit *a, const uint32_t *rows, uint32_t n);
+
+    /** A batch row's double-click or Go to Event: Windows' Aud_GotoBatchEvent. */
+    int EeUiAudit_RowIsBatch(const EeUiAudit *a, uint32_t row);
+
+    /**
+     * Go to Event: the merged Events view (every log, when another was shown), the batch's commit
+     * (Hart: its vDrive read). Returns its row to select and show, or -1 when the filter hides
+     * it (*@p hidden 1: Windows' message "The filter hides this event. Filter → Reset Filter shows
+     * every event.").
+     */
+    long EeUiAudit_GotoEvent(EeUiAudit *a, uint32_t row, int *hidden);
+
+    /* ---------------------------------------------------------------------- */
+    /* Checking                                                               */
+    /* ---------------------------------------------------------------------- */
+
+    /** --selftest-audit <files...>: load the files and print what the windows would show (the
+     * titles, menus, status lines, columns, first rows, sorts, views, Go to Event, Copy). Returns
+     * the process exit code. */
+    int EeUiAudit_SelfTest(const char *const *paths_utf8, uint32_t n);
+
+#ifdef __cplusplus
+}
+#endif

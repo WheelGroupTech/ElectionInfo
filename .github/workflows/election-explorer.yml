@@ -251,6 +251,30 @@ jobs:
           grep -qF "compare filtered cvr: \"Compare: sample_cvr.csv (filtered CVR) ↔ City of Sample Joint Election (results)\"" cmp.txt
           grep -qF "compare filtered cvr status: 1 match  •  12 differ  •  0 only in this window  •  14 only in the other  •  6 not reported by one side  •  13 precinct / vote type rows differ" cmp.txt
           grep -qF "compare filtered results (precinct 101) status: 3 match  •  17 differ  •  14 only in this window  •  0 only in the other  •  14 precinct / vote type rows differ  •  results filter applied" cmp.txt
+      - name: Audit Log window self-test (a made-up reloadable audit log export)
+        run: |
+          ../Build/linux-x64-release/ElectionExplorer/election-explorer --selftest-audit test/sample_audit.csv > aud.txt
+          cat aud.txt
+          grep -qxF "window: \"Sample County — November 3, 2026 General Election (11/03/2026) — Audit Logs\"" aud.txt
+          grep -qxF "status: Election log: 3 copies  •  Admin log: 2 copies  •  42 of 42 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "selection (row 0): First in copy 2 of 2: G26 Admin Audit Log 2026-11-10.pdf, page 1" aud.txt
+          grep -qxF "view: Events (checked) | Ballot Batches" aud.txt
+          grep -qxF "log menu: All (checked) | Election | Admin" aud.txt
+          grep -qxF "  -- Election log, copy 1 of 3, printed 10/30/2026 05:00:00PM (G26 Election Audit Log 2026-10-30.pdf)" aud.txt
+          grep -qxF "columns: Timestamp (150, fit 12/31/2026 12:59:59PM) Log (64, fit Election) Event (64, fit Warning) Module (140, fit Results Tally & Reporting) User Id (110) Description (480) Copies (70, fit 10 of 10)" aud.txt
+          grep -qxF "rows: 42" aud.txt
+          grep -qxF "bold red rows: 19 (11/03/2026 07:30:00PM) (1)" aud.txt
+          grep -qxF "  [0] 10/15/2026 08:00:00AM | Admin | Info | Administration | sysadmin | User account created: mdavis | 2 of 2 |" aud.txt
+          grep -qxF "log Admin: Election log: 3 copies  •  Admin log: 2 copies  •  8 of 42 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "copy Election log, copy 1 of 3, printed 10/30/2026 05:00:00PM (G26 Election Audit Log 2026-10-30.pdf): Election log: 3 copies  •  Admin log: 2 copies  •  showing Election log copy 1 of 3 as printed: 11 of 11 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "selection (row 0): Page 1" aud.txt
+          grep -qxF "Ballot Batches: Session 2 of 2 (Election session)  •  9 batches, 8 counted  •  EMS ballots: 11,380  •  1 media clear" aud.txt
+          grep -qxF "columns: Committed (150, fit 12/31/2026 12:59:59PM) Batch ID (70, right, fit 100000) Batch Name (220) Poll Place (180) Media (80, right, fit 24 (central)) Vote Type (96, fit Election Day) Ballots (70, right, fit 100,000) User Id (100) Status (260)" aud.txt
+          grep -qxF "  [1] 10/31/2026 09:06:00AM | 4 | A0013-Vote By Mail - 2 | Vote By Mail | 2 (central) | Mail | 987 | mdavis | Removed by media clear at 11/03/2026 10:10:08PM | [grey]" aud.txt
+          grep -qxF "selection (row 0): Commit first in copy 2 of 3: G26 Election Audit Log 2026-11-04.pdf, page 2" aud.txt
+          grep -qxF "sort by Ballots (descending):" aud.txt
+          grep -qxF "go to event: row 24, view Events" aud.txt
+          grep -qxF "selection (row 24): First in copy 2 of 3: G26 Election Audit Log 2026-11-04.pdf, page 2" aud.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -477,3 +501,27 @@ jobs:
           grep -qF "compare filtered cvr: \"Compare: sample_cvr.csv (filtered CVR) ↔ City of Sample Joint Election (results)\"" cmp.txt
           grep -qF "compare filtered cvr status: 1 match  •  12 differ  •  0 only in this window  •  14 only in the other  •  6 not reported by one side  •  13 precinct / vote type rows differ" cmp.txt
           grep -qF "compare filtered results (precinct 101) status: 3 match  •  17 differ  •  14 only in this window  •  0 only in the other  •  14 precinct / vote type rows differ  •  results filter applied" cmp.txt
+      - name: Audit Log window self-test (a made-up reloadable audit log export)
+        run: |
+          "../Build/mac-universal-release/ElectionExplorer/Election Explorer.app/Contents/MacOS/Election Explorer" --selftest-audit test/sample_audit.csv > aud.txt
+          cat aud.txt
+          grep -qxF "window: \"Sample County — November 3, 2026 General Election (11/03/2026) — Audit Logs\"" aud.txt
+          grep -qxF "status: Election log: 3 copies  •  Admin log: 2 copies  •  42 of 42 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "selection (row 0): First in copy 2 of 2: G26 Admin Audit Log 2026-11-10.pdf, page 1" aud.txt
+          grep -qxF "view: Events (checked) | Ballot Batches" aud.txt
+          grep -qxF "log menu: All (checked) | Election | Admin" aud.txt
+          grep -qxF "  -- Election log, copy 1 of 3, printed 10/30/2026 05:00:00PM (G26 Election Audit Log 2026-10-30.pdf)" aud.txt
+          grep -qxF "columns: Timestamp (150, fit 12/31/2026 12:59:59PM) Log (64, fit Election) Event (64, fit Warning) Module (140, fit Results Tally & Reporting) User Id (110) Description (480) Copies (70, fit 10 of 10)" aud.txt
+          grep -qxF "rows: 42" aud.txt
+          grep -qxF "bold red rows: 19 (11/03/2026 07:30:00PM) (1)" aud.txt
+          grep -qxF "  [0] 10/15/2026 08:00:00AM | Admin | Info | Administration | sysadmin | User account created: mdavis | 2 of 2 |" aud.txt
+          grep -qxF "log Admin: Election log: 3 copies  •  Admin log: 2 copies  •  8 of 42 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "copy Election log, copy 1 of 3, printed 10/30/2026 05:00:00PM (G26 Election Audit Log 2026-10-30.pdf): Election log: 3 copies  •  Admin log: 2 copies  •  showing Election log copy 1 of 3 as printed: 11 of 11 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "selection (row 0): Page 1" aud.txt
+          grep -qxF "Ballot Batches: Session 2 of 2 (Election session)  •  9 batches, 8 counted  •  EMS ballots: 11,380  •  1 media clear" aud.txt
+          grep -qxF "columns: Committed (150, fit 12/31/2026 12:59:59PM) Batch ID (70, right, fit 100000) Batch Name (220) Poll Place (180) Media (80, right, fit 24 (central)) Vote Type (96, fit Election Day) Ballots (70, right, fit 100,000) User Id (100) Status (260)" aud.txt
+          grep -qxF "  [1] 10/31/2026 09:06:00AM | 4 | A0013-Vote By Mail - 2 | Vote By Mail | 2 (central) | Mail | 987 | mdavis | Removed by media clear at 11/03/2026 10:10:08PM | [grey]" aud.txt
+          grep -qxF "selection (row 0): Commit first in copy 2 of 3: G26 Election Audit Log 2026-11-04.pdf, page 2" aud.txt
+          grep -qxF "sort by Ballots (descending):" aud.txt
+          grep -qxF "go to event: row 24, view Events" aud.txt
+          grep -qxF "selection (row 24): First in copy 2 of 3: G26 Election Audit Log 2026-11-04.pdf, page 2" aud.txt

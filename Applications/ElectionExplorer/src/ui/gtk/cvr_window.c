@@ -412,6 +412,15 @@ static void action_open_results(GSimpleAction *action, GVariant *param, gpointer
     ee_gtk_choose_results(cw->app, cw->window);
 }
 
+/* File > Open Audit Logs...: a window of its own for each election, as on Windows */
+static void action_open_audit(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    CvrWindow *cw = (CvrWindow *)user;
+    (void)action;
+    (void)param;
+    ee_gtk_choose_audit(cw->app, cw->window);
+}
+
 static void action_close(GSimpleAction *action, GVariant *param, gpointer user)
 {
     (void)action;
@@ -1622,6 +1631,7 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
         {"open-cvr", action_open_cvr, NULL, NULL, NULL, {0}},
         {"open-roster", action_open_roster, NULL, NULL, NULL, {0}},
         {"open-results", action_open_results, NULL, NULL, NULL, {0}},
+        {"open-audit", action_open_audit, NULL, NULL, NULL, {0}},
         {"close", action_close, NULL, NULL, NULL, {0}},
         {"quit", action_quit, NULL, NULL, NULL, {0}},
         {"copy", action_copy, NULL, NULL, NULL, {0}},
@@ -1684,6 +1694,7 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     g_menu_append(file, "Open Cast Vote Records\xE2\x80\xA6", "win.open-cvr");
     g_menu_append(file, "Open Voter Roster\xE2\x80\xA6", "win.open-roster");
     g_menu_append(file, "Open Election Results\xE2\x80\xA6", "win.open-results");
+    g_menu_append(file, "Open Audit Logs\xE2\x80\xA6", "win.open-audit");
     g_menu_append(file, "Close Cast Vote Records", "win.close");
     g_menu_append(file, "Export Cast Vote Records\xE2\x80\xA6", "win.export");
     g_menu_append(file, "Quit", "win.quit");

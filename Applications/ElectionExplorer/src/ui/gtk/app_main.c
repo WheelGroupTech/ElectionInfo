@@ -99,6 +99,13 @@
  *   `--compare-diff` and `--export` as for results);
  *   `--options-window` of the Options window; `--merge-writeins 0|1` and `--party-first rep|dem`
  *   set the options, unsaved.
+ * - `--selftest-audit <files...>` loads the files as audit logs without a window and prints what
+ *   the Audit Log windows would show.
+ * - `--audit` (with --snapshot) opens the files named as audit logs (File > Open Audit Logs...,
+ *   audit_window.c); the PNG is of the first election's window, after `--audit-log <name>` (View
+ *   > Log), `--audit-copy <n>` (View > Copy, the n-th copy from 0), `--audit-view events|batches`,
+ *   `--sort <column>[:desc]`, then `--select <row>` (the status line's second part) or
+ *   `--goto-event <row>` (Go to Event from that batch).
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -114,6 +121,7 @@
 #include <string.h>
 
 #include "app_gtk.h"
+#include "ee_ui_audit.h"
 #include "ee_ui_cvr.h"
 #include "ee_ui_results.h"
 #include "ee_ui_voters.h"
@@ -5238,6 +5246,15 @@ static void action_open_results(GSimpleAction *action, GVariant *param, gpointer
     ee_gtk_choose_results(w->app, w->window);
 }
 
+/* File > Open Audit Logs...: a window of its own for each election, as on Windows */
+static void action_open_audit(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    VoterWindow *w = (VoterWindow *)user;
+    (void)action;
+    (void)param;
+    ee_gtk_choose_audit(w->app, w->window);
+}
+
 static void action_close(GSimpleAction *action, GVariant *param, gpointer user)
 {
     VoterWindow *w = (VoterWindow *)user;
@@ -5491,6 +5508,7 @@ static VoterWindow *voter_window_new(GtkApplication *app, gboolean roster)
         {"open-link", action_open_link, NULL, NULL, NULL, {0}},
         {"about", action_about, NULL, NULL, NULL, {0}},
         {"open-results", action_open_results, NULL, NULL, NULL, {0}},
+        {"open-audit", action_open_audit, NULL, NULL, NULL, {0}},
         {"open-cvr", action_open_cvr, NULL, NULL, NULL, {0}},
     };
     const char *open_accels[] = {"<Control>o", NULL}, *close_accels[] = {"<Control>w", NULL},
@@ -5533,6 +5551,7 @@ static VoterWindow *voter_window_new(GtkApplication *app, gboolean roster)
     g_menu_append(file, "Open Cast Vote Records\xE2\x80\xA6", "win.open-cvr");
     g_menu_append(file, "Open Voter Roster\xE2\x80\xA6", "win.open-roster");
     g_menu_append(file, "Open Election Results\xE2\x80\xA6", "win.open-results");
+    g_menu_append(file, "Open Audit Logs\xE2\x80\xA6", "win.open-audit");
     g_menu_append(file,
                   roster ? "Export Voter Roster\xE2\x80\xA6" : "Export Voter List\xE2\x80\xA6",
                   "win.export");
@@ -5672,6 +5691,12 @@ typedef struct AppArgs
     } compare;
     int cvr_report;     /* --cvr-report <name>, with --cvr: -1 for none (EeGtkCvrSnapshot) */
     int merge_writeins; /* --merge-writeins 0|1, with --cvr: -1 for none */
+    gboolean audit;        /* --audit: open the files as audit logs */
+    const char *audit_log; /* --audit-log <name>, with --audit (EeGtkAuditSnapshot) */
+    int audit_copy;        /* --audit-copy <n>, with --audit: -1 for none */
+    int audit_view;        /* --audit-view events|batches, with --audit: -1 for none */
+    int select;            /* --select <row>, with --audit: -1 for none */
+    int goto_event;        /* --goto-event <row>, with --audit: -1 for none */
 } AppArgs;
 
 static void on_activate(GtkApplication *app, gpointer user)
@@ -5728,6 +5753,23 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.compare_diff = args->compare.diff;
         gtk_window_present(first->window);
         ee_gtk_open_cvr(app, first->window, args->files, &snap);
+        return;
+    }
+    if (args->audit && args->files->len > 0)
+    {
+        /* (each election in a window of its own, as Open Audit Logs... opens them; the empty
+         * voter list window stays, as on Windows) */
+        EeGtkAuditSnapshot snap;
+        snap.png = args->snapshot;
+        snap.log = args->audit_log;
+        snap.copy = args->audit_copy;
+        snap.view = args->audit_view;
+        snap.sort = args->sort_column;
+        snap.ascending = args->sort_ascending;
+        snap.select = args->select;
+        snap.goto_event = args->goto_event;
+        gtk_window_present(first->window);
+        ee_gtk_open_audit(app, first->window, args->files, &snap);
         return;
     }
     if (args->roster && args->files->len > 0)
@@ -5841,6 +5883,10 @@ int main(int argc, char **argv)
     int status, i;
     args.cvr_report = -1;
     args.merge_writeins = -1;
+    args.audit_copy = -1;
+    args.audit_view = -1;
+    args.select = -1;
+    args.goto_event = -1;
     args.quick = g_ptr_array_new_with_free_func(g_free);
     args.files = g_ptr_array_new();
     args.voting_rosters = g_ptr_array_new();
@@ -5886,6 +5932,10 @@ int main(int argc, char **argv)
                                            (const char *const *)&argv[i + 2],
                                            (uint32_t)(argc - i - 2));
         }
+        else if (strcmp(argv[i], "--selftest-audit") == 0 && i + 1 < argc)
+        {
+            return EeUiAudit_SelfTest((const char *const *)&argv[i + 1], (uint32_t)(argc - i - 1));
+        }
         else if (strcmp(argv[i], "--roster") == 0)
         {
             args.roster = TRUE;
@@ -5897,6 +5947,31 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--cvr") == 0)
         {
             args.cvr = TRUE;
+        }
+        else if (strcmp(argv[i], "--audit") == 0)
+        {
+            args.audit = TRUE;
+        }
+        else if (strcmp(argv[i], "--audit-log") == 0 && i + 1 < argc)
+        {
+            args.audit_log = argv[++i];
+        }
+        else if (strcmp(argv[i], "--audit-copy") == 0 && i + 1 < argc)
+        {
+            args.audit_copy = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "--audit-view") == 0 && i + 1 < argc)
+        {
+            i++;
+            args.audit_view = strcmp(argv[i], "batches") == 0 ? 1 : 0;
+        }
+        else if (strcmp(argv[i], "--select") == 0 && i + 1 < argc)
+        {
+            args.select = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "--goto-event") == 0 && i + 1 < argc)
+        {
+            args.goto_event = atoi(argv[++i]);
         }
         else if (strcmp(argv[i], "--turnout") == 0)
         {

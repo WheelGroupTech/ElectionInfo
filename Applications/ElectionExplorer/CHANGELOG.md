@@ -30,6 +30,18 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-11-29 — macOS and Linux: the Audit Log window (step 1)
+- **What:** File > Open Audit Logs... in every macOS and Linux window, as on Windows: ES&S and Hart audit log PDFs (and reloadable exports) load behind a progress window and each election opens a window of its own, with the Events view (the logs merged, or one copy as printed: View > Log, View > Copy; the events the final copy lacks in bold red), the Ballot Batches view (Hart: vDrive Reads; Go to Event), heading sorts, Reset View, Copy and Windows' two-part status line.
+- **Where:**
+  - `src/ui/ee_ui_audit.{h,c}` (new): the bridge (Windows' `Aud_BuildRows`, `Aud_BuildColumns`, `Aud_CellText`, `Aud_SortCmp`, `Aud_BatchSortCmp`, `Aud_UpdateStatus`, `Aud_UpdateSelectionStatus`, `Aud_CopySelected`, `Aud_GotoEvent`); `EeUiAudit_SelfTest` (`--selftest-audit`).
+  - `src/ui/gtk/audit_window.c` (new), `app_gtk.h`, `app_main.c` (`--audit` and its snapshot options), `results_window.c`, `cvr_window.c` (File > Open Audit Logs...).
+  - `src/ui/macos/audit_window.m` (new), `app_mac.h`, `app_main.m`: the same, the menu bar's View for an audit window (`EE_MENU_AUDIT`).
+  - `CMakeLists.txt`: the new files.
+  - `test/sample_audit.csv` (new): a made-up reloadable export (an Election log in three copies, an Admin log in two); `test/README.md` lists it.
+  - `.github/workflows/election-explorer.yml`: the self-test on both runners.
+- **Checked:** Linux and Mac, Debug and Release, no warnings; the self-test the same on both; snapshots; Travis G26 and G24, Dallas G24, Hays G26 and PR24, Parker G24 and Burnet P26 give the EMS ballots the audit work found equal to the results; Linux and Mac `ctest` and the CI step pass.
+- **Details:** [cross-platform-design.md, "The Audit Log windows"](docs/cross-platform-design.md#the-audit-log-windows-2026-11-29).
+
 ### 2026-11-29 — macOS and Linux: the CVR window's Compare with results (step 6)
 - **What:** Compare > Compare with <a results window> in the macOS and Linux CVR window, and Compare with <a CVR window> in the results window, as on Windows: the CVR's tabulation (per precinct when it has a Precinct column, write-ins as its option says; the filter's ballots or all of them, Windows' question while a rule is on) compared with the results in the results Compare window (Show Differences Only, Copy, Export Compare...).
 - **Where:**

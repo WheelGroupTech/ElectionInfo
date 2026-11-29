@@ -1,7 +1,8 @@
 /**
  * @file app_mac.h
  * @brief What the AppKit windows share: the voter list and roster windows (app_main.m), the
- *        Election Results window (results_window.m) and the CVR window (cvr_window.m).
+ *        Election Results window (results_window.m), the CVR window (cvr_window.m) and the Audit
+ *        Log window (audit_window.m).
  */
 #import <Cocoa/Cocoa.h>
 
@@ -67,6 +68,7 @@ enum
     EE_MENU_RESULTS = 2, /* Election Results windows */
     EE_MENU_RESCMP = 4,  /* a results Compare window (Windows' File, Edit and View) */
     EE_MENU_CVR = 8,     /* a CVR window */
+    EE_MENU_AUDIT = 16,  /* an Audit Log window */
 };
 
 /* --snapshot of an Election Results window */
@@ -199,4 +201,39 @@ enum
 /* a CVR window's tabulation or value report (cvr_window.m): its kind of window for the menu bar */
 @interface EeCvrReportWindow : NSObject
 @property(strong) NSWindow *window;
+@end
+
+/* --snapshot of an Audit Log window (of the first election's) */
+@interface EeAuditSnapshot : NSObject
+@property(copy) NSString *png;
+@property(copy) NSString *log;   /* --audit-log <name>: View > Log > that log ("All", "Election", ...) */
+@property(assign) int copy;      /* --audit-copy <n>: View > Copy > the n-th copy listed (from 0); -1 */
+@property(assign) int view;      /* --audit-view events|batches: View > Events or Ballot Batches; -1 */
+@property(assign) int sort;      /* --sort <column>[:desc]: heading clicks (-1: none) */
+@property(assign) BOOL ascending;
+@property(assign) int select;    /* --select <row>: that row selected (the status line's second part); -1 */
+@property(assign) int gotoEvent; /* --goto-event <row>: Go to Event from that batch row; -1 */
+@end
+
+/* Windows' Audit Log window (audit_window.m) */
+@interface EeAuditWindow : NSObject
+@property(strong) NSWindow *window;
+
+/* File > Open Audit Logs...: the open panel over @p parent (or on its own), then the files load
+ * behind a progress sheet and each election opens a window of its own */
++ (void)chooseOver:(NSWindow *)parent;
+
+/* open these files as audit logs, as the panel would; @p snap (or nil) for --snapshot */
++ (void)openPaths:(NSArray<NSString *> *)paths over:(NSWindow *)parent snapshot:(EeAuditSnapshot *)snap;
+
+/* the menu bar's View menu while an Audit Log window is in front: the batches item's name, the
+ * Log and Copy submenus (the items with identifiers "audit-log" and "audit-copy") */
++ (void)fillViewMenu:(NSMenu *)view;
+
+/* View (the menu bar's items) */
+- (IBAction)showAuditEvents:(id)sender;
+- (IBAction)showAuditBatches:(id)sender;
+- (IBAction)showAuditLog:(NSMenuItem *)sender;  /* (representedObject: the log kind, 0 All) */
+- (IBAction)showAuditCopy:(NSMenuItem *)sender; /* (representedObject: the copy, -1 merged) */
+- (IBAction)resetSort:(id)sender;
 @end

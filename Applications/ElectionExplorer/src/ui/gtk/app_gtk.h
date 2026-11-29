@@ -1,7 +1,8 @@
 /**
  * @file app_gtk.h
  * @brief What the GTK windows share: the voter list and roster windows (app_main.c), the
- *        Election Results window (results_window.c) and the CVR window (cvr_window.c).
+ *        Election Results window (results_window.c), the CVR window (cvr_window.c) and the Audit
+ *        Log window (audit_window.c).
  */
 #pragma once
 
@@ -228,3 +229,27 @@ void ee_gtk_open_cvr(GtkApplication *app,
                      GtkWindow *parent,
                      GPtrArray *paths,
                      const EeGtkCvrSnapshot *snap);
+
+/* --snapshot of an Audit Log window (audit_window.c): of the first election's window */
+typedef struct EeGtkAuditSnapshot
+{
+    const char *png;  /* NULL: no snapshot */
+    const char *log;  /* --audit-log <name>: View > Log > that log ("All", "Election", ...) */
+    int copy;         /* --audit-copy <n>: View > Copy > the n-th copy listed (from 0); -1 */
+    int view;         /* --audit-view events|batches: View > Events or Ballot Batches; -1 */
+    int sort;         /* --sort <column>[:desc]: a heading click (twice for desc) */
+    gboolean ascending;
+    int select;       /* --select <row>: that row selected (the status line's second part); -1 */
+    int goto_event;   /* --goto-event <row>: Go to Event from that batch row; -1 */
+} EeGtkAuditSnapshot;
+
+/* File > Open Audit Logs... (audit_window.c): the file dialog over @p parent, then the files
+ * load behind a progress window and each election opens a window of its own */
+void ee_gtk_choose_audit(GtkApplication *app, GtkWindow *parent);
+
+/* Open these files (char *, kept by the caller) as audit logs, as the dialog would; @p snap (or
+ * NULL) for --snapshot */
+void ee_gtk_open_audit(GtkApplication *app,
+                       GtkWindow *parent,
+                       GPtrArray *paths,
+                       const EeGtkAuditSnapshot *snap);

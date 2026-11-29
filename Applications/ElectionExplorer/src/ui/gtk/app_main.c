@@ -82,9 +82,11 @@
  *   (without the dialogs), and `--export-window` makes the PNG of its Export Election Results
  *   window. `--compare results <file>` opens that file in a second results window and does
  *   Compare > Compare with it: the PNG is of the Compare window, `--compare-diff` clicks View >
- *   Show Differences Only and `--export <file>` does Export Compare... (without the dialog).
+ *   Show Differences Only and `--export <file>` does Export Compare... (without the dialog);
+ *   `--compare cvr <file>` the same with that file opened as Cast Vote Records.
  * - `--selftest-cvr <files...>` loads the files as Cast Vote Records without a window and prints
- *   what the CVR window would show.
+ *   what the CVR window would show; `--selftest-compare-cvr <results file> <CVR files...>` what
+ *   Compare between a results window and a CVR window would show.
  * - `--cvr` (with --snapshot) opens the files named as Cast Vote Records (File > Open Cast Vote
  *   Records..., cvr_window.c); the PNG is of its window, after `--sort <column>[:desc]` and
  *   `--include` / `--exclude <column number>=<value>` (rules "is", as the Filter window's OK
@@ -92,7 +94,9 @@
  *   `--cvr-report tabulate|tabulate-filtered|rcv|rcv-filtered|batch|precinct|ballot-style|
  *   polling-place|device-serial|voting-type` makes it of that report (then `--sort` clicks its
  *   heading); `--export <file>` does File > Export Cast Vote Records... (with --cvr-report the
- *   report's Export All...) without the dialog;
+ *   report's Export All...) without the dialog; `--compare results <file>` opens that file in a
+ *   results window and does Compare > Compare with it (the PNG is of the Compare window, with
+ *   `--compare-diff` and `--export` as for results);
  *   `--options-window` of the Options window; `--merge-writeins 0|1` and `--party-first rep|dem`
  *   set the options, unsaved.
  *
@@ -5664,6 +5668,7 @@ typedef struct AppArgs
         const char *file; /* (NULL: none) */
         const char *show; /* --compare-show <row>[:b] */
         gboolean diff;    /* --compare-diff */
+        int cvr;          /* --compare cvr <file> (with --results): 1 */
     } compare;
     int cvr_report;     /* --cvr-report <name>, with --cvr: -1 for none (EeGtkCvrSnapshot) */
     int merge_writeins; /* --merge-writeins 0|1, with --cvr: -1 for none */
@@ -5695,8 +5700,9 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.export_to = args->export_to;
         snap.export_detail = args->export_detail;
         snap.export_window = args->export_window;
-        snap.compare_with = args->compare.file; /* (--compare results <file>) */
+        snap.compare_with = args->compare.file; /* (--compare results|cvr <file>) */
         snap.compare_diff = args->compare.diff;
+        snap.compare_cvr = args->compare.cvr;
         gtk_window_present(first->window);
         ee_gtk_open_results(app, first->window, args->files, &snap);
         return;
@@ -5718,6 +5724,8 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.merge_writeins = args->merge_writeins;
         snap.party_first = args->party_first;
         snap.export_to = args->export_to;
+        snap.compare_with = args->compare.file; /* (--compare results <file>) */
+        snap.compare_diff = args->compare.diff;
         gtk_window_present(first->window);
         ee_gtk_open_cvr(app, first->window, args->files, &snap);
         return;
@@ -5828,7 +5836,7 @@ int main(int argc, char **argv)
                     FALSE,
                     NULL,
                     FALSE,
-                    {0, NULL, NULL, FALSE}};
+                    {0, NULL, NULL, FALSE, 0}};
     GtkApplication *app;
     int status, i;
     args.cvr_report = -1;
@@ -5871,6 +5879,12 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--selftest-cvr") == 0 && i + 1 < argc)
         {
             return EeUiCvr_SelfTest((const char *const *)&argv[i + 1], (uint32_t)(argc - i - 1));
+        }
+        else if (strcmp(argv[i], "--selftest-compare-cvr") == 0 && i + 2 < argc)
+        {
+            return EeUiResults_SelfTestCvr(argv[i + 1],
+                                           (const char *const *)&argv[i + 2],
+                                           (uint32_t)(argc - i - 2));
         }
         else if (strcmp(argv[i], "--roster") == 0)
         {
@@ -5916,6 +5930,7 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--compare") == 0 && i + 2 < argc)
         {
             args.compare.roster = strcmp(argv[i + 1], "roster") == 0;
+            args.compare.cvr = strcmp(argv[i + 1], "cvr") == 0;
             args.compare.file = argv[i + 2];
             i += 2;
         }

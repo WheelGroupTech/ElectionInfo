@@ -7,6 +7,9 @@
 
 #include "ee_ui_voters.h" /* EeUiRule */
 
+@class EeCvrWindow;
+struct EeUiCvr;
+
 /* The Filter sheet's host (app_main.m): the window it filters. Windows' Filter window for a
  * voter list or roster, and its rule window for results (is / is not, a value chosen from the
  * column's). */
@@ -92,6 +95,8 @@ enum
                                          * window; the PNG is of the Compare window (--export:
                                          * Export Compare...) */
 @property(assign) BOOL compareDiff;     /* --compare-diff: then View > Show Differences Only */
+@property(assign) BOOL compareCvr;      /* --compare cvr <file>: compareWith is Cast Vote Records,
+                                         * opened in a CVR window, then Compare with it */
 @end
 
 /* a results window's Turnout Report (results_window.m): the menu bar shows the results menus
@@ -116,8 +121,20 @@ enum
 + (void)openPaths:(NSArray<NSString *> *)paths over:(NSWindow *)parent snapshot:(EeResultsSnapshot *)snap;
 
 /* the Compare menu while a results window (or its Turnout Report) is in front: Compare with each
- * other results window */
+ * other results window and each CVR window */
 + (void)fillCompareMenu:(NSMenu *)menu;
+
+/* the Compare menu while a CVR window (or one of its reports) is in front: Compare with each
+ * results window (Windows' question first while the CVR is filtered) */
++ (void)fillCompareMenu:(NSMenu *)menu forCvr:(EeCvrWindow *)cvrWindow;
+
+/* --compare results <file> with --cvr: that file in a results window of its own, then the CVR
+ * window's Compare with it (the filter's ballots while a rule is on), Show Differences Only with
+ * @p diff, Export Compare... to @p exportTo (or nil); the Compare window, or nil */
++ (NSWindow *)compareSnapshotForCvr:(EeCvrWindow *)cvrWindow
+                            results:(NSString *)path
+                           diffOnly:(BOOL)diff
+                           exportTo:(NSString *)exportTo;
 @end
 
 /* --snapshot of a CVR window */
@@ -136,8 +153,13 @@ enum
 @property(assign) int mergeWriteins;          /* --merge-writeins 0|1: as the sheet's OK, unsaved; -1 */
 @property(assign) int partyFirst;             /* --party-first rep|dem: the same; -1 for none */
 @property(copy) NSString *exportTo;           /* --export <file>: File > Export Cast Vote Records...
-                                               * (with --cvr-report the report's Export All...),
-                                               * without the sheet */
+                                               * (with --cvr-report the report's Export All...;
+                                               * with --compare Export Compare...), without the
+                                               * sheet */
+@property(copy) NSString *compareWith;        /* --compare results <file>: that file in a results
+                                               * window, then Compare with it; the PNG is of the
+                                               * Compare window */
+@property(assign) BOOL compareDiff;           /* --compare-diff: then View > Show Differences Only */
 @end
 
 /* Windows' CVR window (cvr_window.m) */
@@ -161,6 +183,17 @@ enum
 
 /* File > Export Cast Vote Records... */
 - (IBAction)exportCvr:(id)sender;
+
+/* Compare (results_window.m's): the open CVR windows, the one in front (or the CVR window of the
+ * report in front), its records, its write-in option (as its tabulations merge them), a message
+ * over it; --compare cvr <file> with --results: the file loaded as Cast Vote Records (blocking) in
+ * a window of its own, or nil */
++ (NSArray<EeCvrWindow *> *)openWindows;
++ (EeCvrWindow *)frontWindow;
+- (struct EeUiCvr *)records;
+- (int)mergeWriteins;
+- (void)alert:(NSString *)message;
++ (EeCvrWindow *)openNow:(NSString *)path;
 @end
 
 /* a CVR window's tabulation or value report (cvr_window.m): its kind of window for the menu bar */

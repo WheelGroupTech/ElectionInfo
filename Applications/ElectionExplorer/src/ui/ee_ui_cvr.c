@@ -1,13 +1,15 @@
 /**
  * @file ee_ui_cvr.c
  * @brief The CVR window's data for macOS and Linux (see ee_ui_cvr.h): loading, columns, cells,
- *        sorting, status line, Copy, the filter, the reports and the exports, as Windows'
- *        main.c builds them (CvrLoadThreadProc, App_BeginOpenCvr, App_CreateCvrWindow,
- *        CvrWndProc, Cvr_UpdateStatus, Cvr_CopySelected, Cvr_ApplyFilter, App_ShowCvrFilter,
- *        App_ExportCvrWindow, App_ExportReportModel).
+ *        sorting, status line, Copy, the filter, the reports, the exports and the tabulation
+ *        a Compare with results uses, as Windows' main.c builds them (CvrLoadThreadProc,
+ *        App_BeginOpenCvr, App_CreateCvrWindow, CvrWndProc, Cvr_UpdateStatus,
+ *        Cvr_CopySelected, Cvr_ApplyFilter, App_ShowCvrFilter, App_ExportCvrWindow,
+ *        App_ExportReportModel, Cvr_BuildResults).
  */
 #include "ee_ui_cvr.h"
 #include "ee_cvr.h"
+#include "ee_ui_bridge.h"
 #include "filter.h"
 #include "settings.h"
 
@@ -2183,6 +2185,282 @@ int EeUiCvr_ReportFilter(EeUiCvr *c,
         apply_filter(c);
     }
     return failed && added == 0 ? -1 : added;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Compare with a results window (Windows' Cvr_BuildResults and Cvr_Ballots;  */
+/* the Compare itself is ee_ui_results.c's EeUiResults_CompareCvr)            */
+/* -------------------------------------------------------------------------- */
+
+int EeUiCvr_MultiCard(const EeUiCvr *c)
+{
+    return c != NULL && c->multi_card;
+}
+
+/* ballots among the rows (all when @p rows is NULL): the rows, or for a multi-card CVR the
+ * first cards (EeCvr_CardCounts) */
+static int64_t cvr_ballots(const EeUiCvr *c, const uint32_t *rows, uint32_t nrows)
+{
+    EeCvrCardCounts cc;
+    if (!c->multi_card)
+    {
+        return rows != NULL ? (int64_t)nrows : (int64_t)c->table.nrows;
+    }
+    if (rows == NULL)
+    {
+        return (int64_t)c->cards.ballots;
+    }
+    return EeCvr_CardCounts(&c->table, rows, nrows, &cc) ? (int64_t)cc.ballots : EE_RES_UNKNOWN;
+}
+
+/* a precinct's records (Windows' CvrPrecinctGroup) */
+typedef struct PrecinctGroup
+{
+    wchar_t *name;
+    uint32_t *rows;
+    uint32_t n, cap;
+} PrecinctGroup;
+
+static int grow_items(EeResultsTallyItem **items, size_t *cap, size_t need)
+{
+    if (need > *cap)
+    {
+        size_t nc = *cap ? *cap * 2 : 1024;
+        EeResultsTallyItem *ni;
+        while (nc < need)
+        {
+            nc *= 2;
+        }
+        ni = (EeResultsTallyItem *)realloc(*items, nc * sizeof(EeResultsTallyItem));
+        if (ni == NULL)
+        {
+            return 0;
+        }
+        *items = ni;
+        *cap = nc;
+    }
+    return 1;
+}
+
+static uint32_t name_hash(const wchar_t *s)
+{
+    uint32_t h = 2166136261u;
+    for (; *s != L'\0'; s++)
+    {
+        h = (h ^ (uint32_t)*s) * 16777619u;
+    }
+    return h;
+}
+
+/* the records grouped by their precinct, in the order first seen (Windows' open-addressing hash
+ * of the names) */
+static int group_by_precinct(const EeUiCvr *c,
+                             const uint32_t *rows,
+                             uint32_t nrows,
+                             PrecinctGroup **out,
+                             size_t *nout)
+{
+    const EeCvrTable *t = &c->table;
+    uint32_t pcol = c->rep_col[EE_UI_CVRREP_PRECINCT];
+    PrecinctGroup *groups = NULL;
+    size_t ngroups = 0, gcap = 0;
+    uint32_t *slots = NULL; /* name -> group + 1 */
+    uint32_t nslots = 0, r, g, s0;
+    wchar_t cell[128];
+    int ok = 1;
+    for (r = 0; r < nrows && ok; r++)
+    {
+        uint32_t phys = rows != NULL ? rows[r] : r;
+        cell[0] = L'\0';
+        EeCvr_GetCellW(t, phys, pcol, cell, 128);
+        if ((ngroups + 1) * 2 > nslots)
+        {
+            /* (made again at twice the size) */
+            uint32_t ns = nslots ? nslots * 2 : 4096, k;
+            uint32_t *nt = (uint32_t *)calloc(ns, sizeof(uint32_t));
+            if (nt == NULL)
+            {
+                ok = 0;
+                break;
+            }
+            for (k = 0; k < ngroups; k++)
+            {
+                for (s0 = name_hash(groups[k].name) & (ns - 1); nt[s0] != 0;
+                     s0 = (s0 + 1) & (ns - 1))
+                {
+                }
+                nt[s0] = k + 1;
+            }
+            free(slots);
+            slots = nt;
+            nslots = ns;
+        }
+        for (s0 = name_hash(cell) & (nslots - 1); slots[s0] != 0; s0 = (s0 + 1) & (nslots - 1))
+        {
+            if (wcscmp(groups[slots[s0] - 1].name, cell) == 0)
+            {
+                break;
+            }
+        }
+        g = slots[s0] != 0 ? slots[s0] - 1 : (uint32_t)ngroups;
+        if (g == ngroups)
+        {
+            size_t len = wcslen(cell);
+            if (ngroups + 1 > gcap)
+            {
+                size_t nc = gcap ? gcap * 2 : 256;
+                PrecinctGroup *ng = (PrecinctGroup *)realloc(groups, nc * sizeof(PrecinctGroup));
+                if (ng == NULL)
+                {
+                    ok = 0;
+                    break;
+                }
+                groups = ng;
+                gcap = nc;
+            }
+            memset(&groups[ngroups], 0, sizeof(PrecinctGroup));
+            groups[ngroups].name = (wchar_t *)malloc((len + 1) * sizeof(wchar_t));
+            if (groups[ngroups].name == NULL)
+            {
+                ok = 0;
+                break;
+            }
+            memcpy(groups[ngroups].name, cell, (len + 1) * sizeof(wchar_t));
+            slots[s0] = (uint32_t)ngroups + 1;
+            ngroups++;
+        }
+        if (groups[g].n + 1 > groups[g].cap)
+        {
+            uint32_t nc = groups[g].cap ? groups[g].cap * 2 : 64;
+            uint32_t *nr = (uint32_t *)realloc(groups[g].rows, (size_t)nc * sizeof(uint32_t));
+            if (nr == NULL)
+            {
+                ok = 0;
+                break;
+            }
+            groups[g].rows = nr;
+            groups[g].cap = nc;
+        }
+        groups[g].rows[groups[g].n++] = phys;
+    }
+    free(slots);
+    *out = groups;
+    *nout = ngroups;
+    return ok;
+}
+
+BOOL EeUiCvr_BuildResults(const EeUiCvr *c,
+                          int filtered,
+                          int merge_writeins,
+                          const EeResults *names,
+                          EeResults *out)
+{
+    static const uint32_t none = 0; /* (a filter that shows no record) */
+    const EeCvrTable *t;
+    const uint32_t *rows;
+    uint32_t nrows, i;
+    int64_t ballots;
+    BOOL merge = merge_writeins ? TRUE : FALSE, ok = TRUE;
+    EeResultsTallyItem *items = NULL;
+    size_t nitems = 0, cap = 0;
+    if (c == NULL || out == NULL)
+    {
+        return FALSE;
+    }
+    t = &c->table;
+    filtered = filtered && c->filt_active;
+    rows = filtered ? (c->disp != NULL ? c->disp : &none) : NULL;
+    nrows = filtered ? c->disp_count : t->nrows;
+    ballots = cvr_ballots(c, rows, nrows);
+    if (!c->rep_avail[EE_UI_CVRREP_PRECINCT])
+    {
+        /* (no Precinct column: the totals) */
+        EeCvrTally *tal = NULL;
+        uint32_t ntal = 0;
+        ok = filtered ? EeCvr_TabulateRows(t, rows, nrows, merge, &tal, &ntal)
+                      : EeCvr_Tabulate(t, merge, &tal, &ntal);
+        if (!ok)
+        {
+            return FALSE;
+        }
+        items = (EeResultsTallyItem *)calloc((size_t)ntal + 1, sizeof(EeResultsTallyItem));
+        if (items == NULL)
+        {
+            EeCvr_FreeTally(tal, ntal);
+            return FALSE;
+        }
+        for (i = 0; i < ntal; i++)
+        {
+            items[i].contest_key = tal[i].group;
+            items[i].contest = tal[i].contest;
+            items[i].choice = tal[i].selection;
+            items[i].votes = tal[i].count;
+        }
+        ok = EeResults_FromTally(items, ntal, ballots, out);
+        free(items);
+        EeCvr_FreeTally(tal, ntal);
+        return ok;
+    }
+    {
+        /* each precinct's records tabulated; the tallies kept until the results are built */
+        PrecinctGroup *groups = NULL;
+        size_t ngroups = 0, g;
+        EeCvrTally **tals = NULL;
+        uint32_t *ntals = NULL;
+        ok = group_by_precinct(c, rows, nrows, &groups, &ngroups) ? TRUE : FALSE;
+        if (ok)
+        {
+            tals = (EeCvrTally **)calloc(ngroups + 1, sizeof(EeCvrTally *));
+            ntals = (uint32_t *)calloc(ngroups + 1, sizeof(uint32_t));
+            ok = tals != NULL && ntals != NULL;
+        }
+        for (g = 0; g < ngroups && ok; g++)
+        {
+            uint32_t k;
+            ok = EeCvr_TabulateRows(t, groups[g].rows, groups[g].n, merge, &tals[g], &ntals[g]);
+            for (k = 0; ok && k < ntals[g]; k++)
+            {
+                if (!grow_items(&items, &cap, nitems + 1))
+                {
+                    ok = FALSE;
+                    break;
+                }
+                items[nitems].contest_key = tals[g][k].group;
+                items[nitems].contest = tals[g][k].contest;
+                items[nitems].choice = tals[g][k].selection;
+                /* (a blank precinct cell still counts, under "(blank)") */
+                items[nitems].precinct = groups[g].name[0] != L'\0' ? groups[g].name : L"(blank)";
+                if (names != NULL && groups[g].name[0] != L'\0')
+                {
+                    const wchar_t *m = EeResults_MatchPrecinctName(names, groups[g].name);
+                    if (m != NULL)
+                    {
+                        items[nitems].precinct = m;
+                    }
+                }
+                items[nitems].votes = tals[g][k].count;
+                nitems++;
+            }
+        }
+        if (ok)
+        {
+            ok = EeResults_FromTally(items, (uint32_t)nitems, ballots, out);
+        }
+        for (g = 0; g < ngroups; g++)
+        {
+            if (tals != NULL)
+            {
+                EeCvr_FreeTally(tals[g], ntals != NULL ? ntals[g] : 0);
+            }
+            free(groups[g].name);
+            free(groups[g].rows);
+        }
+        free(tals);
+        free(ntals);
+        free(groups);
+    }
+    free(items);
+    return ok;
 }
 
 /* -------------------------------------------------------------------------- */

@@ -168,7 +168,7 @@ jobs:
           grep -qF "compare export to a missing folder: -1 Could not create the export file." results.txt
           grep -qF "compare with the last file status: 11 match  •  1 differ  •  0 only in this window  •  0 only in the other  •  1 not reported by one side" results.txt
           grep -qF "[1] DEM Governor | Ben Ortiz |  |  | 45 | 46 | +1 | Differs |" results.txt
-      - name: CVR window self-test, reports and exports (made-up ES&S CSVs)
+      - name: CVR window self-test, reports, exports and Compare (made-up ES&S CSVs, Clarity XML)
         run: |
           ../Build/linux-x64-release/ElectionExplorer/election-explorer --selftest-cvr test/sample_cvr.csv > cvr.txt
           cat cvr.txt
@@ -236,6 +236,21 @@ jobs:
           grep -qF "report export name: sample_cvr_rcv-All_RCV_Rounds.csv | sample_cvr_rcv-Selected_RCV_Rounds.csv" rcv.txt
           grep -qF "report export line: (BOM) Contest,Candidate,Result,Round 1,Round 2,Round 3 (CRLF)" rcv.txt
           grep -qF "report export line: Mayor,Ada Diaz,Winner (majority in round 3),4,5,7 (CRLF)" rcv.txt
+          ../Build/linux-x64-release/ElectionExplorer/election-explorer --selftest-compare-cvr test/sample_cvr_results.xml test/sample_cvr.csv > cmp.txt
+          cat cmp.txt
+          grep -qF "cvr window's compare menu: Compare with City of Sample Joint Election — Election Results | none: (open a results window to compare)" cmp.txt
+          grep -qF "results window's compare menu: Compare with sample_cvr.csv — Cast Vote Records | none: (open another results window or a CVR window to compare)" cmp.txt
+          grep -qF "compare from the cvr window: \"Compare: sample_cvr.csv (CVR) ↔ City of Sample Joint Election (results)\"" cmp.txt
+          grep -qF "compare from the cvr window status: 19 match  •  2 differ  •  0 only in this window  •  0 only in the other  •  1 precinct / vote type rows differ" cmp.txt
+          grep -qF "  [1] County Judge | Hal Ito | 102 |  | 2 | 3 | +1 | Differs |" cmp.txt
+          grep -qF "compare from the cvr window differences only: 2 rows" cmp.txt
+          grep -qF "compare export: sample_cvr_results-Compare.csv, 21 rows" cmp.txt
+          grep -qF "compare from the results window: \"Compare: City of Sample Joint Election (results) ↔ sample_cvr.csv (CVR)\"" cmp.txt
+          grep -qF "write-ins not merged status: 19 match  •  2 differ  •  0 only in this window  •  0 only in the other  •  1 precinct / vote type rows differ  •  CVR write-ins not merged" cmp.txt
+          grep -qF "question: The Cast Vote Records window is filtered (4 of 12 ballot records)." cmp.txt
+          grep -qF "compare filtered cvr: \"Compare: sample_cvr.csv (filtered CVR) ↔ City of Sample Joint Election (results)\"" cmp.txt
+          grep -qF "compare filtered cvr status: 1 match  •  12 differ  •  0 only in this window  •  14 only in the other  •  6 not reported by one side  •  13 precinct / vote type rows differ" cmp.txt
+          grep -qF "compare filtered results (precinct 101) status: 3 match  •  17 differ  •  14 only in this window  •  0 only in the other  •  14 precinct / vote type rows differ  •  results filter applied" cmp.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -379,7 +394,7 @@ jobs:
           grep -qF "compare export to a missing folder: -1 Could not create the export file." results.txt
           grep -qF "compare with the last file status: 11 match  •  1 differ  •  0 only in this window  •  0 only in the other  •  1 not reported by one side" results.txt
           grep -qF "[1] DEM Governor | Ben Ortiz |  |  | 45 | 46 | +1 | Differs |" results.txt
-      - name: CVR window self-test, reports and exports (made-up ES&S CSVs)
+      - name: CVR window self-test, reports, exports and Compare (made-up ES&S CSVs, Clarity XML)
         run: |
           "../Build/mac-universal-release/ElectionExplorer/Election Explorer.app/Contents/MacOS/Election Explorer" --selftest-cvr test/sample_cvr.csv > cvr.txt
           cat cvr.txt
@@ -447,3 +462,18 @@ jobs:
           grep -qF "report export name: sample_cvr_rcv-All_RCV_Rounds.csv | sample_cvr_rcv-Selected_RCV_Rounds.csv" rcv.txt
           grep -qF "report export line: (BOM) Contest,Candidate,Result,Round 1,Round 2,Round 3 (CRLF)" rcv.txt
           grep -qF "report export line: Mayor,Ada Diaz,Winner (majority in round 3),4,5,7 (CRLF)" rcv.txt
+          "../Build/mac-universal-release/ElectionExplorer/Election Explorer.app/Contents/MacOS/Election Explorer" --selftest-compare-cvr test/sample_cvr_results.xml test/sample_cvr.csv > cmp.txt
+          cat cmp.txt
+          grep -qF "cvr window's compare menu: Compare with City of Sample Joint Election — Election Results | none: (open a results window to compare)" cmp.txt
+          grep -qF "results window's compare menu: Compare with sample_cvr.csv — Cast Vote Records | none: (open another results window or a CVR window to compare)" cmp.txt
+          grep -qF "compare from the cvr window: \"Compare: sample_cvr.csv (CVR) ↔ City of Sample Joint Election (results)\"" cmp.txt
+          grep -qF "compare from the cvr window status: 19 match  •  2 differ  •  0 only in this window  •  0 only in the other  •  1 precinct / vote type rows differ" cmp.txt
+          grep -qF "  [1] County Judge | Hal Ito | 102 |  | 2 | 3 | +1 | Differs |" cmp.txt
+          grep -qF "compare from the cvr window differences only: 2 rows" cmp.txt
+          grep -qF "compare export: sample_cvr_results-Compare.csv, 21 rows" cmp.txt
+          grep -qF "compare from the results window: \"Compare: City of Sample Joint Election (results) ↔ sample_cvr.csv (CVR)\"" cmp.txt
+          grep -qF "write-ins not merged status: 19 match  •  2 differ  •  0 only in this window  •  0 only in the other  •  1 precinct / vote type rows differ  •  CVR write-ins not merged" cmp.txt
+          grep -qF "question: The Cast Vote Records window is filtered (4 of 12 ballot records)." cmp.txt
+          grep -qF "compare filtered cvr: \"Compare: sample_cvr.csv (filtered CVR) ↔ City of Sample Joint Election (results)\"" cmp.txt
+          grep -qF "compare filtered cvr status: 1 match  •  12 differ  •  0 only in this window  •  14 only in the other  •  6 not reported by one side  •  13 precinct / vote type rows differ" cmp.txt
+          grep -qF "compare filtered results (precinct 101) status: 3 match  •  17 differ  •  14 only in this window  •  0 only in the other  •  14 precinct / vote type rows differ  •  results filter applied" cmp.txt

@@ -9,7 +9,8 @@
  *        Filter sheet, Windows' CVR rules) and Reset Filter, Reports (Tabulate All / Filtered
  *        CVR Votes, Tabulate (Filtered) Ranked-Choice Contests, the Batch, Precinct, Ballot Style, Polling Place, Device Serial and Voting
  *        Type reports with Include / Exclude; each with Export Selected... / Export All...),
- *        Settings (Windows' CVR Report Options), and
+ *        Compare > Compare with <a results window> (results_window.m's Compare window, the
+ *        filter's ballots or all of them), Settings (Windows' CVR Report Options), and
  *        Windows' status line. The
  *        loader's note (a scanned Hart PDF's OCR) follows in a message. The rows come from the
  *        engine through ee_ui_cvr.h (plain C). Compiled with ARC.
@@ -699,6 +700,55 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
     });
 }
 
+/* ---- Compare (results_window.m's: the menu, the question and the Compare window) ---- */
+
++ (NSArray<EeCvrWindow *> *)openWindows
+{
+    NSMutableArray<EeCvrWindow *> *open = [NSMutableArray array];
+    for (EeCvrWindow *w in g_cvrs)
+    {
+        if (w.window.visible || w.window.miniaturized)
+        {
+            [open addObject:w];
+        }
+    }
+    return open;
+}
+
++ (EeCvrWindow *)frontWindow
+{
+    id d = NSApp.mainWindow.delegate;
+    if ([d isKindOfClass:[EeCvrWindow class]])
+    {
+        return d;
+    }
+    return [d isKindOfClass:[EeCvrReportWindow class]] ? ((EeCvrReportWindow *)d).owner : nil;
+}
+
+- (struct EeUiCvr *)records
+{
+    return self.cvr;
+}
+
+- (int)mergeWriteins
+{
+    return [self currentOptions].merge_writeins; /* (as its tabulations merge them) */
+}
+
++ (EeCvrWindow *)openNow:(NSString *)path
+{
+    const char *paths[1];
+    EeUiCvr *cvr = NULL;
+    char err[600];
+    paths[0] = path.fileSystemRepresentation;
+    if (EeUiCvr_Load(paths, 1, NULL, NULL, NULL, &cvr, err, sizeof(err)) != EE_UI_CVR_OK)
+    {
+        fprintf(stderr, "cvr: %s\n", err);
+        return nil;
+    }
+    return [[EeCvrWindow alloc] initWithCvr:cvr snapshot:nil];
+}
+
 /* ---- the table: cells on demand, sorting by a heading ---- */
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView
@@ -1251,6 +1301,7 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
 {
     EeCvrSnapshot *s = self.snap;
     EeCvrReportWindow *report = nil;
+    __block NSWindow *compareWindow = nil;
     if (s.mergeWriteins >= 0 || s.partyFirst >= 0)
     {
         /* --merge-writeins / --party-first: as the Settings sheet's OK, unsaved */
@@ -1329,7 +1380,16 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
             }
         }
     }
-    if (s.exportTo != nil)
+    if (s.compareWith != nil)
+    {
+        /* --compare results <file>: that file in a results window, then Compare with it
+         * (--compare-diff, and --export does Export Compare...) */
+        compareWindow = [EeResultsWindow compareSnapshotForCvr:self
+                                                       results:s.compareWith
+                                                      diffOnly:s.compareDiff
+                                                      exportTo:s.exportTo];
+    }
+    else if (s.exportTo != nil)
     {
         /* --export <file>: the report's Export All..., or File > Export Cast Vote Records... (the
          * rows shown), without the sheet */
@@ -1359,7 +1419,8 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
         }
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-      NSWindow *target = self.optionsSheet != nil  ? self.optionsSheet.sheet
+      NSWindow *target = compareWindow != nil      ? compareWindow
+                         : self.optionsSheet != nil  ? self.optionsSheet.sheet
                          : self.filterSheet != nil ? self.filterSheet.sheet
                          : report != nil           ? report.window
                                                    : self.window;

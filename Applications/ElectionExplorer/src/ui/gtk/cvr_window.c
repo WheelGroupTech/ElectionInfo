@@ -11,7 +11,8 @@
  *        Reports (Tabulate All / Filtered CVR Votes, Tabulate (Filtered) Ranked-Choice
  *        Contests, the Batch, Precinct, Ballot Style, Polling Place, Device Serial and Voting
  *        Type reports with Include / Exclude; each with Export Selected... / Export All...),
- *        Edit > Options...
+ *        Compare > Compare with <a results window> (results_window.c's Compare window, the
+ *        filter's ballots or all of them), Edit > Options...
  *        (CVR Report Options), and Windows' status line. The loader's note (a scanned Hart PDF's OCR) follows in a message.
  *        The rows come from the engine through ee_ui_cvr.h (plain C).
  */
@@ -40,6 +41,9 @@ typedef struct CvrWindow
     CvrReportWin *rcv;    /* the ranked-choice rounds' window while it is open */
     CvrReportWin *values[EE_UI_CVRREP_COUNT]; /* the value reports' windows */
     CvrOptionsWin *options;                   /* the Options window while it is open */
+    guint serial;                             /* the Compare menus' name for the window */
+    GMenu *compare_menu;                      /* the menu's Compare section: the results windows */
+    GtkWindow *snap_compare;                  /* --compare results: its Compare window (weak) */
     gboolean opts_set;     /* --merge-writeins / --party-first: opts, not the saved ones */
     EeUiCvrOptions opts;
     gboolean rebuilding;   /* the arrow being set: ignore the sorter */
@@ -56,6 +60,7 @@ static void cvr_unref(CvrWindow *cw)
     {
         EeUiCvr_Free(cw->cvr);
         g_clear_object(&cw->rows);
+        g_clear_object(&cw->compare_menu);
         g_free(cw->snap_png);
         g_free(cw);
     }
@@ -1093,6 +1098,33 @@ static void current_options(CvrWindow *cw, EeUiCvrOptions *o)
 
 /* the open tabulation made again (Options, or the other kind asked for), as Windows'
  * App_RefreshCvrReport: the old one stays when out of memory */
+gboolean ee_gtk_cvr_window_info(GtkWindow *w, EeGtkCvrInfo *out)
+{
+    CvrWindow *cw = w != NULL ? (CvrWindow *)g_object_get_data(G_OBJECT(w), "ee-cvr-window") : NULL;
+    EeUiCvrOptions o;
+    if (cw == NULL || cw->closed)
+    {
+        return FALSE;
+    }
+    current_options(cw, &o); /* (the write-ins merged as the tabulations merge them) */
+    out->cvr = cw->cvr;
+    out->serial = cw->serial;
+    out->compare_menu = cw->compare_menu;
+    out->merge_writeins = o.merge_writeins;
+    return TRUE;
+}
+
+/* Compare > Compare with <results window> */
+static void action_compare(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    CvrWindow *cw = (CvrWindow *)user;
+    (void)action;
+    if (!cw->closed)
+    {
+        ee_gtk_compare_from_cvr(cw->app, cw->window, g_variant_get_uint32(param));
+    }
+}
+
 static void refresh_tabulation(CvrWindow *cw, gboolean filtered)
 {
     EeUiCvrOptions o;
@@ -1375,6 +1407,7 @@ static void on_destroy(GtkWidget *widget, gpointer user)
     int k;
     (void)widget;
     cw->closed = TRUE;
+    ee_gtk_refresh_compare_menus(cw->app); /* (the results windows' Compare menus lose it) */
     if (cw->menu != NULL)
     {
         gtk_widget_unparent(cw->menu);
@@ -1505,7 +1538,21 @@ static gboolean snapshot_actions(gpointer user)
             g_list_model_items_changed(G_LIST_MODEL(rw->rows), 0, rw->rows->count, rw->rows->count);
         }
     }
-    if (s->export_to != NULL)
+    if (s->compare_with != NULL)
+    {
+        /* --compare results <file>: that file in a results window, then Compare with it
+         * (--compare-diff, and --export does Export Compare...) */
+        cw->snap_compare = ee_gtk_compare_cvr_snapshot(cw->app,
+                                                       cw->window,
+                                                       s->compare_with,
+                                                       s->compare_diff,
+                                                       s->export_to);
+        if (cw->snap_compare != NULL)
+        {
+            g_object_add_weak_pointer(G_OBJECT(cw->snap_compare), (gpointer *)&cw->snap_compare);
+        }
+    }
+    else if (s->export_to != NULL)
     {
         /* --export <file>: the report's Export All..., or File > Export Cast Vote Records...
          * (the rows shown), without the dialog */
@@ -1543,10 +1590,11 @@ static gboolean snapshot_png(gpointer user)
 {
     CvrWindow *cw = (CvrWindow *)user;
     CvrReportWin *report = snapshot_report(cw);
-    GtkWindow *target = cw->options != NULL  ? cw->options->win
-                        : cw->filter != NULL ? ee_gtk_filter_window_widget(cw->filter)
-                        : report != NULL     ? report->win
-                                             : cw->window;
+    GtkWindow *target = cw->snap_compare != NULL ? cw->snap_compare
+                        : cw->options != NULL    ? cw->options->win
+                        : cw->filter != NULL     ? ee_gtk_filter_window_widget(cw->filter)
+                        : report != NULL         ? report->win
+                                                 : cw->window;
     int wrote = cw->closed ? -1 : ee_gtk_window_png(target, cw->snap_png);
     if (wrote == 0 && ++cw->snap_tries < 15)
     {
@@ -1555,6 +1603,11 @@ static gboolean snapshot_png(gpointer user)
     if (wrote == 0)
     {
         fprintf(stderr, "nothing to write: the window has not drawn\n");
+    }
+    if (cw->snap_compare != NULL)
+    {
+        g_object_remove_weak_pointer(G_OBJECT(cw->snap_compare), (gpointer *)&cw->snap_compare);
+        cw->snap_compare = NULL;
     }
     g_application_quit(G_APPLICATION(cw->app));
     cvr_unref(cw);
@@ -1574,6 +1627,7 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
         {"copy", action_copy, NULL, NULL, NULL, {0}},
         {"export", action_export, NULL, NULL, NULL, {0}},
         {"export-selected", action_export, NULL, NULL, NULL, {0}},
+        {"compare", action_compare, "u", NULL, NULL, {0}},
         {"about", action_about, NULL, NULL, NULL, {0}},
         {"filter", action_filter, NULL, NULL, NULL, {0}},
         {"reset-filter", action_reset_filter, NULL, NULL, NULL, {0}},
@@ -1595,7 +1649,7 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     CvrWindow *cw = g_new0(CvrWindow, 1);
     GMenu *menu = g_menu_new(), *file = g_menu_new(), *edit = g_menu_new(), *options = g_menu_new(),
           *filt = g_menu_new(), *reports = g_menu_new(), *values = g_menu_new(),
-          *help = g_menu_new();
+          *compare = g_menu_new(), *help = g_menu_new();
     int k;
     GtkWidget *header = gtk_header_bar_new(), *menu_button = gtk_menu_button_new();
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), *scroll = gtk_scrolled_window_new();
@@ -1603,6 +1657,10 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     cw->app = app;
     cw->cvr = cvr;
     cw->refs = 1;
+    {
+        static guint serials;
+        cw->serial = ++serials;
+    }
     if (snap != NULL && snap->png != NULL)
     {
         cw->snap = *snap;
@@ -1621,8 +1679,7 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
                                           "win.filter",
                                           filter_accels); /* (Ctrl+L, as on Windows) */
 
-    /* the menu: Windows' File, Edit, Filter and Reports (Compare and Help come with their
-     * steps) */
+    /* the menu: Windows' File, Edit, Filter, Reports and Compare (its Help comes later) */
     g_menu_append(file, "Open Voter List\xE2\x80\xA6", "win.open");
     g_menu_append(file, "Open Cast Vote Records\xE2\x80\xA6", "win.open-cvr");
     g_menu_append(file, "Open Voter Roster\xE2\x80\xA6", "win.open-roster");
@@ -1652,7 +1709,8 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     g_menu_append_section(menu, NULL, G_MENU_MODEL(options)); /* (Windows' separator) */
     g_menu_append_section(menu, NULL, G_MENU_MODEL(filt));
     g_menu_append_section(menu, "Reports", G_MENU_MODEL(reports));
-    g_menu_append_section(menu, NULL, G_MENU_MODEL(values)); /* (Windows' separator) */
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(values));       /* (Windows' separator) */
+    g_menu_append_section(menu, "Compare", G_MENU_MODEL(compare)); /* (refresh_compare_menus) */
     g_menu_append_section(menu, NULL, G_MENU_MODEL(help));
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
@@ -1666,6 +1724,7 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     g_object_unref(reports);
     g_object_unref(values);
     g_object_unref(help);
+    cw->compare_menu = compare; /* (the menu keeps it too) */
     /* (grayed as on Windows: the value reports whose column the CVR lacks, the filtered
      * tabulation while no rule narrows the view) */
     for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
@@ -1715,6 +1774,7 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
 
     build_columns(cw);
     gtk_window_present(cw->window);
+    ee_gtk_refresh_compare_menus(app); /* (every Compare menu lists the new one) */
     if (EeUiCvr_LoadNote(cvr) != NULL)
     {
         /* (e.g. the OCR summary of a scanned Hart PDF: what was repaired, what needs review) */
@@ -1785,6 +1845,20 @@ static gboolean show_progress(gpointer user)
                          sizeof(text));
     gtk_label_set_text(job->count_label, text);
     return G_SOURCE_CONTINUE;
+}
+
+GtkWindow *ee_gtk_open_cvr_now(GtkApplication *app, const char *path)
+{
+    const char *paths[1];
+    EeUiCvr *cvr = NULL;
+    char err[600];
+    paths[0] = path;
+    if (EeUiCvr_Load(paths, 1, NULL, NULL, NULL, &cvr, err, sizeof(err)) != EE_UI_CVR_OK)
+    {
+        fprintf(stderr, "cvr: %s\n", err);
+        return NULL;
+    }
+    return cvr_window_new(app, cvr, NULL)->window;
 }
 
 static gboolean load_done(gpointer user)

@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--Election result snapshot (made up): test/sample_cvr.csv's counts, Hal Ito one more in 102-->
+<ElectionResult>
+<Timestamp>11/4/2026 9:15:00 PM CST</Timestamp>
+<ElectionName>City of Sample Joint Election</ElectionName>
+<ElectionDate>11/3/2026</ElectionDate>
+<Region>Sample County</Region>
+<VoterTurnout totalVoters="60" ballotsCast="12" voterTurnout="20.00"><Precincts>
+<Precinct name="101" totalVoters="20" ballotsCast="4" voterTurnout="20.00" />
+<Precinct name="102" totalVoters="20" ballotsCast="4" voterTurnout="20.00" />
+<Precinct name="103" totalVoters="20" ballotsCast="4" voterTurnout="20.00" />
+</Precincts></VoterTurnout>
+<Contest key="1" text="Governor" voteFor="1" isQuestion="false">
+<VoteType name="Undervotes" votes="1">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="1" />
+<Precinct name="103" votes="0" />
+</VoteType>
+<VoteType name="Overvotes" votes="1">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="0" />
+<Precinct name="103" votes="1" />
+</VoteType>
+<Choice key="1" text="Ann Lee" party="NON" totalVotes="6">
+<VoteType name="Early Voting" votes="5">
+<Precinct name="101" votes="2" />
+<Precinct name="102" votes="1" />
+<Precinct name="103" votes="2" />
+</VoteType>
+<VoteType name="Election Day" votes="1">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="1" />
+<Precinct name="103" votes="0" />
+</VoteType>
+</Choice>
+<Choice key="2" text="Ben Ortiz" party="NON" totalVotes="3">
+<VoteType name="Early Voting" votes="1">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="1" />
+<Precinct name="103" votes="0" />
+</VoteType>
+<VoteType name="Election Day" votes="2">
+<Precinct name="101" votes="1" />
+<Precinct name="102" votes="0" />
+<Precinct name="103" votes="1" />
+</VoteType>
+</Choice>
+<Choice key="3" text="Write-in" party="NON" totalVotes="1">
+<VoteType name="Early Voting" votes="0">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="0" />
+<Precinct name="103" votes="0" />
+</VoteType>
+<VoteType name="Election Day" votes="1">
+<Precinct name="101" votes="1" />
+<Precinct name="102" votes="0" />
+<Precinct name="103" votes="0" />
+</VoteType>
+</Choice>
+</Contest>
+<Contest key="2" text="Council Member, City of Sample" voteFor="2" isQuestion="false">
+<VoteType name="Undervotes" votes="2">
+<Precinct name="101" votes="1" />
+<Precinct name="102" votes="1" />
+</VoteType>
+<VoteType name="Overvotes" votes="2">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="2" />
+</VoteType>
+<Choice key="1" text="Dan Park" party="NON" totalVotes="5">
+<VoteType name="Early Voting" votes="2">
+<Precinct name="101" votes="1" />
+<Precinct name="102" votes="1" />
+</VoteType>
+<VoteType name="Election Day" votes="3">
+<Precinct name="101" votes="2" />
+<Precinct name="102" votes="1" />
+</VoteType>
+</Choice>
+<Choice key="2" text="Eve Moss" party="NON" totalVotes="4">
+<VoteType name="Early Voting" votes="2">
+<Precinct name="101" votes="2" />
+<Precinct name="102" votes="0" />
+</VoteType>
+<VoteType name="Election Day" votes="2">
+<Precinct name="101" votes="1" />
+<Precinct name="102" votes="1" />
+</VoteType>
+</Choice>
+<Choice key="3" text="Fay Wu" party="NON" totalVotes="3">
+<VoteType name="Early Voting" votes="0">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="0" />
+</VoteType>
+<VoteType name="Election Day" votes="3">
+<Precinct name="101" votes="1" />
+<Precinct name="102" votes="2" />
+</VoteType>
+</Choice>
+</Contest>
+<Contest key="3" text="City of Sample Proposition A" voteFor="1" isQuestion="true">
+<VoteType name="Undervotes" votes="1">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="1" />
+</VoteType>
+<VoteType name="Overvotes" votes="0">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="0" />
+</VoteType>
+<Choice key="1" text="Against" party="NON" totalVotes="3">
+<VoteType name="Early Voting" votes="1">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="1" />
+</VoteType>
+<VoteType name="Election Day" votes="2">
+<Precinct name="101" votes="2" />
+<Precinct name="102" votes="0" />
+</VoteType>
+</Choice>
+<Choice key="2" text="For" party="NON" totalVotes="4">
+<VoteType name="Early Voting" votes="2">
+<Precinct name="101" votes="2" />
+<Precinct name="102" votes="0" />
+</VoteType>
+<VoteType name="Election Day" votes="2">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="2" />
+</VoteType>
+</Choice>
+</Contest>
+<Contest key="4" text="County Judge" voteFor="1" isQuestion="false">
+<VoteType name="Undervotes" votes="1">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="1" />
+<Precinct name="103" votes="0" />
+</VoteType>
+<VoteType name="Overvotes" votes="0">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="0" />
+<Precinct name="103" votes="0" />
+</VoteType>
+<Choice key="1" text="Gus Hall" party="NON" totalVotes="6">
+<VoteType name="Early Voting" votes="3">
+<Precinct name="101" votes="2" />
+<Precinct name="102" votes="0" />
+<Precinct name="103" votes="1" />
+</VoteType>
+<VoteType name="Election Day" votes="3">
+<Precinct name="101" votes="1" />
+<Precinct name="102" votes="1" />
+<Precinct name="103" votes="1" />
+</VoteType>
+</Choice>
+<Choice key="2" text="Hal Ito" party="NON" totalVotes="5">
+<VoteType name="Early Voting" votes="2">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="2" />
+<Precinct name="103" votes="0" />
+</VoteType>
+<VoteType name="Election Day" votes="3">
+<Precinct name="101" votes="1" />
+<Precinct name="102" votes="1" />
+<Precinct name="103" votes="1" />
+</VoteType>
+</Choice>
+<Choice key="3" text="Write-in" party="NON" totalVotes="1">
+<VoteType name="Early Voting" votes="1">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="0" />
+<Precinct name="103" votes="1" />
+</VoteType>
+<VoteType name="Election Day" votes="0">
+<Precinct name="101" votes="0" />
+<Precinct name="102" votes="0" />
+<Precinct name="103" votes="0" />
+</VoteType>
+</Choice>
+</Contest>
+</ElectionResult>

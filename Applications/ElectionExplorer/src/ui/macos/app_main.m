@@ -81,7 +81,8 @@
  *   `--compare-diff` clicks View > Show Differences Only and `--export <file>` does Export
  *   Compare... (without the sheet).
  * - `--selftest-cvr <files...>` loads the files as Cast Vote Records without a window and prints
- *   what the CVR window would show.
+ *   what the CVR window would show; `--selftest-compare-cvr <results file> <CVR files...>` what
+ *   Compare between a results window and a CVR window would show.
  * - `--cvr` (with --snapshot) opens the files named as Cast Vote Records (File > Open Cast Vote
  *   Records..., cvr_window.m); the PNG is of its window, after `--sort <column>[:desc]` and
  *   `--include` / `--exclude <column number>=<value>` (rules "is", as the Filter sheet's OK
@@ -89,7 +90,9 @@
  *   `--cvr-report tabulate|tabulate-filtered|rcv|rcv-filtered|batch|precinct|ballot-style|
  *   polling-place|device-serial|voting-type` makes it of that report (then `--sort` clicks its
  *   heading); `--export <file>` does File > Export Cast Vote Records... (with --cvr-report the
- *   report's Export All...) without the sheet;
+ *   report's Export All...) without the sheet; `--compare results <file>` opens that file in a
+ *   results window and does Compare > Compare with it (the PNG is of the Compare window, with
+ *   `--compare-diff` and `--export` as for results);
  *   `--options-window` of the Settings sheet; `--merge-writeins 0|1` and `--party-first rep|dem`
  *   set the options, unsaved.
  *
@@ -3747,6 +3750,7 @@ static void app_window_closed(EeVoterWindow *w);
 @property(assign) BOOL snapshotTotals;  /* --voting-totals: the PNG is of the Voting Totals */
 @property(strong) NSMutableArray<NSString *> *votingRosters; /* --voting-roster: each a roster first */
 @property(assign) BOOL compareRoster;          /* --compare list|roster <file> */
+@property(assign) BOOL compareCvr;             /* --compare cvr <file> (with --results) */
 @property(copy) NSString *compareFile;
 @property(strong) EeVoterWindow *compareWith;  /* (its window) */
 @property(copy) NSString *compareShow;         /* --compare-show <row>[:b] */
@@ -3828,7 +3832,7 @@ static void app_window_closed(EeVoterWindow *w);
     view.delegate = self; /* (menuNeedsUpdate: shows the items of the window in front) */
     viewItem.submenu = view;
     viewItem.tag = EE_MENU_RESULTS | EE_MENU_RESCMP;
-    compareItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS;
+    compareItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR;
     filterItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR; /* (not a Compare window, as on Windows) */
     reportsItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR;
     /* Filter: Filter... and Reset Filter for every window; the duplicates views and Reset View...
@@ -4004,7 +4008,12 @@ static void app_window_closed(EeVoterWindow *w);
     }
     if ([self frontKind] == EE_MENU_RESULTS)
     {
-        [EeResultsWindow fillCompareMenu:menu]; /* (the other results windows, as on Windows) */
+        [EeResultsWindow fillCompareMenu:menu]; /* (the other results windows and the CVR windows) */
+        return;
+    }
+    if ([self frontKind] == EE_MENU_CVR)
+    {
+        [EeResultsWindow fillCompareMenu:menu forCvr:[EeCvrWindow frontWindow]]; /* (the results windows) */
         return;
     }
     [menu removeAllItems];
@@ -4062,8 +4071,9 @@ static void app_window_closed(EeVoterWindow *w);
         self.resultsSnapshot.loadFilter = self.snapshotLoadFilter;
         self.resultsSnapshot.exportFilter = self.snapshotExportFilter;
         self.resultsSnapshot.exportTo = self.snapshotExport;
-        self.resultsSnapshot.compareWith = self.compareFile; /* (--compare results <file>) */
+        self.resultsSnapshot.compareWith = self.compareFile; /* (--compare results|cvr <file>) */
         self.resultsSnapshot.compareDiff = self.compareDiff;
+        self.resultsSnapshot.compareCvr = self.compareCvr;
         [EeResultsWindow openPaths:self.pendingFiles
                               over:self.main.window
                           snapshot:self.snapshot != nil ? self.resultsSnapshot : nil];
@@ -4091,6 +4101,8 @@ static void app_window_closed(EeVoterWindow *w);
             snap.mergeWriteins = self.cvrMergeWriteins;
             snap.partyFirst = self.resultsSnapshot.partyFirst;
             snap.exportTo = self.snapshotExport;
+            snap.compareWith = self.compareFile; /* (--compare results <file>) */
+            snap.compareDiff = self.compareDiff;
         }
         [EeCvrWindow openPaths:self.pendingFiles over:self.main.window snapshot:snap];
         return;
@@ -4483,6 +4495,11 @@ int main(int argc, const char **argv)
             {
                 return EeUiCvr_SelfTest((const char *const *)&argv[i + 1], (uint32_t)(argc - i - 1));
             }
+            if (strcmp(argv[i], "--selftest-compare-cvr") == 0 && i + 2 < argc)
+            {
+                return EeUiResults_SelfTestCvr(argv[i + 1], (const char *const *)&argv[i + 2],
+                                               (uint32_t)(argc - i - 2));
+            }
         }
         [NSApplication sharedApplication];
         NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
@@ -4547,6 +4564,7 @@ int main(int argc, const char **argv)
             else if (strcmp(argv[i], "--compare") == 0 && i + 2 < argc)
             {
                 delegate.compareRoster = strcmp(argv[i + 1], "roster") == 0;
+                delegate.compareCvr = strcmp(argv[i + 1], "cvr") == 0;
                 delegate.compareFile = ns_utf8(argv[i + 2]);
                 i += 2;
             }

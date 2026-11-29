@@ -143,6 +143,8 @@ typedef struct EeGtkResultsSnapshot
     const char *compare_with;  /* --compare results <file>: Compare with that file's window; the
                                 * PNG is of the Compare window (--export: Export Compare...) */
     gboolean compare_diff;     /* --compare-diff: then View > Show Differences Only */
+    gboolean compare_cvr;      /* --compare cvr <file>: compare_with is Cast Vote Records,
+                                * opened in a CVR window, then Compare with it */
 } EeGtkResultsSnapshot;
 
 /* File > Open Election Results... (results_window.c): the file dialog over @p parent, then
@@ -174,13 +176,51 @@ typedef struct EeGtkCvrSnapshot
     int merge_writeins;        /* --merge-writeins 0|1: as the Options window's OK, unsaved; -1 */
     int party_first;           /* --party-first rep|dem: the same; -1 for none */
     const char *export_to;     /* --export <file>: File > Export Cast Vote Records... (with
-                                * --cvr-report: the report's Export All...), without the
-                                * dialog, before the PNG */
+                                * --cvr-report: the report's Export All...; with --compare:
+                                * Export Compare...), without the dialog, before the PNG */
+    const char *compare_with;  /* --compare results <file>: that file in a results window, then
+                                * Compare > Compare with it (the filter's ballots while a rule
+                                * is on); the PNG is of the Compare window */
+    gboolean compare_diff;     /* --compare-diff: then View > Show Differences Only */
 } EeGtkCvrSnapshot;
 
 /* File > Open Cast Vote Records... (cvr_window.c): the file dialog over @p parent, then the
  * files load behind a progress window and open in a window of their own */
 void ee_gtk_choose_cvr(GtkApplication *app, GtkWindow *parent);
+
+/* Compare between results and CVR windows (Windows' Res_FillCompareMenu and
+ * App_RunResultsCompare): a CVR window's records, name in its Compare menus, Compare section and
+ * write-in option (cvr_window.c); FALSE when @p w is not an open CVR window */
+typedef struct EeGtkCvrInfo
+{
+    struct EeUiCvr *cvr;
+    guint serial;
+    GMenu *compare_menu;
+    int merge_writeins;
+} EeGtkCvrInfo;
+gboolean ee_gtk_cvr_window_info(GtkWindow *w, EeGtkCvrInfo *out);
+
+/* every results and CVR window's Compare menu made again: a window opened or closed
+ * (results_window.c) */
+void ee_gtk_refresh_compare_menus(GtkApplication *app);
+
+/* a CVR window's Compare > Compare with <results window>: Windows' question first while the CVR
+ * is filtered, then the Compare window (results_window.c) */
+void ee_gtk_compare_from_cvr(GtkApplication *app, GtkWindow *cvr_window, guint results_serial);
+
+/* --compare results <file> with --cvr: that file in a results window of its own, then the CVR
+ * window's Compare with it (the filter's ballots while a rule is on), Show Differences Only with
+ * @p diff_only, Export Compare... to @p export_to (or NULL); the Compare window, or NULL
+ * (results_window.c) */
+GtkWindow *ee_gtk_compare_cvr_snapshot(GtkApplication *app,
+                                       GtkWindow *cvr_window,
+                                       const char *results_path,
+                                       gboolean diff_only,
+                                       const char *export_to);
+
+/* --compare cvr <file> with --results: the file loaded as Cast Vote Records (blocking) in a CVR
+ * window of its own; the window, or NULL (cvr_window.c) */
+GtkWindow *ee_gtk_open_cvr_now(GtkApplication *app, const char *path);
 
 /* Open these files (char *, kept by the caller) as Cast Vote Records, as the dialog would;
  * @p snap (or NULL) for --snapshot */

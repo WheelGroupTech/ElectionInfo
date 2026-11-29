@@ -12,13 +12,15 @@
  *        (a window of a row per precinct counted: sorted by a heading click, with Copy,
  *        Include / Exclude Precinct and Export Selected... / All...) and Display Load Summary...
  *        (open by itself when the files disagree), Compare > Compare with <another results
- *        window> (a window of every figure compared, colored as on Windows, with Show
- *        Differences Only, Copy and Export Compare...), Edit > Options... (zoom, a column per
+ *        window or a CVR window> (a window of every figure compared, colored as on Windows,
+ *        with Show Differences Only, Copy and Export Compare...; a CVR window's Compare menu
+ *        opens it too), Edit > Options... (zoom, a column per
  *        vote type, the party shown first in a primary) and Windows' status line. The rows
  *        come from the engine through ee_ui_results.h (plain C).
  */
 
 #include "app_gtk.h"
+#include "ee_ui_cvr.h"
 #include "ee_ui_results.h"
 
 #include <stdio.h>
@@ -1958,9 +1960,18 @@ static ResCmpWindow *run_compare(ResultsWindow *rw, ResultsWindow *other)
     return show_rescmp(rw->app, c, rw->zoom);
 }
 
-/* every results window's Compare section: Compare with each other results window (Windows'
- * Res_FillCompareMenu), or the grayed note when there is none */
-static void refresh_compare_menus(GtkApplication *app)
+static void menu_append_target(GMenu *menu, const char *label, const char *action, guint serial)
+{
+    GMenuItem *item = g_menu_item_new(label, NULL);
+    g_menu_item_set_action_and_target_value(item, action, g_variant_new_uint32(serial));
+    g_menu_append_item(menu, item);
+    g_object_unref(item);
+}
+
+/* every results window's Compare section: Compare with each other results window and each CVR
+ * window; every CVR window's: Compare with each results window (Windows' Res_FillCompareMenu);
+ * or the grayed note when there is none */
+void ee_gtk_refresh_compare_menus(GtkApplication *app)
 {
     GList *l, *m;
     char label[600];
@@ -1968,56 +1979,270 @@ static void refresh_compare_menus(GtkApplication *app)
     {
         ResultsWindow *rw =
             (ResultsWindow *)g_object_get_data(G_OBJECT(l->data), "ee-results-window");
+        EeGtkCvrInfo ci;
         guint items = 0;
-        if (rw == NULL || rw->closed || rw->compare_menu == NULL)
+        if (rw != NULL && !rw->closed && rw->compare_menu != NULL)
         {
-            continue;
-        }
-        g_menu_remove_all(rw->compare_menu);
-        for (m = gtk_application_get_windows(app); m != NULL; m = m->next)
-        {
-            ResultsWindow *o =
-                (ResultsWindow *)g_object_get_data(G_OBJECT(m->data), "ee-results-window");
-            GMenuItem *item;
-            if (o == NULL || o == rw || o->closed)
+            g_menu_remove_all(rw->compare_menu);
+            for (m = gtk_application_get_windows(app); m != NULL; m = m->next)
             {
-                continue;
+                ResultsWindow *o =
+                    (ResultsWindow *)g_object_get_data(G_OBJECT(m->data), "ee-results-window");
+                if (o == NULL || o == rw || o->closed)
+                {
+                    continue;
+                }
+                EeUiResults_CompareMenuLabel(o->res, label, sizeof(label));
+                menu_append_target(rw->compare_menu, label, "win.compare", o->serial);
+                items++;
             }
-            EeUiResults_CompareMenuLabel(o->res, label, sizeof(label));
-            item = g_menu_item_new(label, NULL);
-            g_menu_item_set_action_and_target_value(item,
-                                                    "win.compare",
-                                                    g_variant_new_uint32(o->serial));
-            g_menu_append_item(rw->compare_menu, item);
-            g_object_unref(item);
-            items++;
+            for (m = gtk_application_get_windows(app); m != NULL; m = m->next)
+            {
+                EeGtkCvrInfo oc;
+                if (!ee_gtk_cvr_window_info(GTK_WINDOW(m->data), &oc))
+                {
+                    continue;
+                }
+                EeUiResults_CompareMenuLabelCvr(oc.cvr, label, sizeof(label));
+                menu_append_target(rw->compare_menu, label, "win.compare-cvr", oc.serial);
+                items++;
+            }
+            if (items == 0)
+            {
+                EeUiResults_CompareMenuLabel(NULL, label, sizeof(label));
+                g_menu_append(rw->compare_menu,
+                              label,
+                              "win.compare-none"); /* (no such action: grayed) */
+            }
         }
-        if (items == 0)
+        else if (ee_gtk_cvr_window_info(GTK_WINDOW(l->data), &ci) && ci.compare_menu != NULL)
         {
-            EeUiResults_CompareMenuLabel(NULL, label, sizeof(label));
-            g_menu_append(rw->compare_menu,
-                          label,
-                          "win.compare-none"); /* (no such action: grayed) */
+            g_menu_remove_all(ci.compare_menu);
+            for (m = gtk_application_get_windows(app); m != NULL; m = m->next)
+            {
+                ResultsWindow *o =
+                    (ResultsWindow *)g_object_get_data(G_OBJECT(m->data), "ee-results-window");
+                if (o == NULL || o->closed)
+                {
+                    continue;
+                }
+                EeUiResults_CompareMenuLabel(o->res, label, sizeof(label));
+                menu_append_target(ci.compare_menu, label, "win.compare", o->serial);
+                items++;
+            }
+            if (items == 0)
+            {
+                EeUiResults_CompareMenuLabelCvr(NULL, label, sizeof(label));
+                g_menu_append(ci.compare_menu, label, "win.compare-none"); /* (grayed) */
+            }
         }
     }
 }
 
-static void action_compare(GSimpleAction *action, GVariant *param, gpointer user)
+static ResultsWindow *results_by_serial(GtkApplication *app, guint serial)
 {
-    ResultsWindow *rw = (ResultsWindow *)user;
-    guint serial = g_variant_get_uint32(param);
     GList *l;
-    (void)action;
-    for (l = gtk_application_get_windows(rw->app); l != NULL; l = l->next)
+    for (l = gtk_application_get_windows(app); l != NULL; l = l->next)
     {
         ResultsWindow *o =
             (ResultsWindow *)g_object_get_data(G_OBJECT(l->data), "ee-results-window");
         if (o != NULL && !o->closed && o->serial == serial)
         {
-            run_compare(rw, o);
-            return;
+            return o;
         }
     }
+    return NULL;
+}
+
+static GtkWindow *cvr_by_serial(GtkApplication *app, guint serial, EeGtkCvrInfo *ci)
+{
+    GList *l;
+    for (l = gtk_application_get_windows(app); l != NULL; l = l->next)
+    {
+        if (ee_gtk_cvr_window_info(GTK_WINDOW(l->data), ci) && ci->serial == serial)
+        {
+            return GTK_WINDOW(l->data);
+        }
+    }
+    return NULL;
+}
+
+static void action_compare(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    ResultsWindow *rw = (ResultsWindow *)user;
+    ResultsWindow *o = results_by_serial(rw->app, g_variant_get_uint32(param));
+    (void)action;
+    if (o != NULL)
+    {
+        run_compare(rw, o);
+    }
+}
+
+/* Compare a results window and a CVR window (Windows' App_RunResultsCompare with a CVR side):
+ * the CVR's records or the filter's, with the CVR window's write-in option; @p from (the window
+ * whose menu ran it) shows a message */
+static ResCmpWindow *run_compare_cvr(ResultsWindow *rw,
+                                     const EeGtkCvrInfo *ci,
+                                     GtkWindow *from,
+                                     gboolean filtered,
+                                     gboolean cvr_first)
+{
+    char err[256];
+    gint64 started = g_get_monotonic_time();
+    EeUiResultsCompare *c = EeUiResults_CompareCvr(rw->res,
+                                                   ci->cvr,
+                                                   filtered ? 1 : 0,
+                                                   ci->merge_writeins,
+                                                   cvr_first ? 1 : 0,
+                                                   err,
+                                                   sizeof(err));
+    if (c == NULL)
+    {
+        alert(from, err);
+        return NULL;
+    }
+    fprintf(stderr,
+            "compared: %u rows in %.3f s\n",
+            EeUiResultsCompare_Rows(c),
+            (g_get_monotonic_time() - started) / 1e6);
+    return show_rescmp(rw->app, c, rw->zoom);
+}
+
+typedef struct CvrCompareAsk
+{
+    GtkApplication *app;
+    guint results; /* the windows, by serial (either may close while it asks) */
+    guint cvr;
+    gboolean cvr_first;
+} CvrCompareAsk;
+
+static void on_cvr_compare_answer(GObject *source, GAsyncResult *result, gpointer user)
+{
+    CvrCompareAsk *q = (CvrCompareAsk *)user;
+    int button = gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(source), result, NULL);
+    ResultsWindow *rw = results_by_serial(q->app, q->results);
+    EeGtkCvrInfo ci;
+    GtkWindow *cvr_win = cvr_by_serial(q->app, q->cvr, &ci);
+    if ((button == 1 || button == 2) && rw != NULL && cvr_win != NULL)
+    {
+        /* (Yes: the filtered ballots, No: all ballots) */
+        run_compare_cvr(rw, &ci, q->cvr_first ? cvr_win : rw->window, button == 2, q->cvr_first);
+    }
+    g_free(q);
+}
+
+/* Windows' question while the CVR window is filtered (Yes: the filtered ballots, No: all
+ * ballots, Cancel), then the compare */
+static void compare_cvr(ResultsWindow *rw, GtkWindow *cvr_win, gboolean cvr_first)
+{
+    EeGtkCvrInfo ci;
+    char q[600];
+    char *gap;
+    GtkAlertDialog *d;
+    CvrCompareAsk *ask;
+    const char *buttons[] = {"Cancel", "No", "Yes", NULL};
+    if (rw == NULL || rw->closed || !ee_gtk_cvr_window_info(cvr_win, &ci))
+    {
+        return;
+    }
+    EeUiResults_CompareCvrQuestion(ci.cvr, q, sizeof(q));
+    if (q[0] == '\0')
+    {
+        run_compare_cvr(rw, &ci, cvr_first ? cvr_win : rw->window, FALSE, cvr_first);
+        return;
+    }
+    gap = strstr(q, "\n\n"); /* (the first paragraph the message, the rest its detail) */
+    if (gap != NULL)
+    {
+        *gap = '\0';
+    }
+    d = gtk_alert_dialog_new("%s", q);
+    if (gap != NULL)
+    {
+        gtk_alert_dialog_set_detail(d, gap + 2);
+    }
+    gtk_alert_dialog_set_buttons(d, buttons);
+    gtk_alert_dialog_set_cancel_button(d, 0);
+    gtk_alert_dialog_set_default_button(d, 2); /* (Yes, as on Windows) */
+    ask = g_new0(CvrCompareAsk, 1);
+    ask->app = rw->app;
+    ask->results = rw->serial;
+    ask->cvr = ci.serial;
+    ask->cvr_first = cvr_first;
+    gtk_alert_dialog_choose(d, cvr_first ? cvr_win : rw->window, NULL, on_cvr_compare_answer, ask);
+    g_object_unref(d);
+}
+
+/* Compare > Compare with <CVR window> */
+static void action_compare_cvr(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    ResultsWindow *rw = (ResultsWindow *)user;
+    EeGtkCvrInfo ci;
+    GtkWindow *cvr_win = cvr_by_serial(rw->app, g_variant_get_uint32(param), &ci);
+    (void)action;
+    if (cvr_win != NULL)
+    {
+        compare_cvr(rw, cvr_win, FALSE);
+    }
+}
+
+void ee_gtk_compare_from_cvr(GtkApplication *app, GtkWindow *cvr_window, guint results_serial)
+{
+    compare_cvr(results_by_serial(app, results_serial), cvr_window, TRUE);
+}
+
+static ResultsWindow *results_window_new(GtkApplication *app,
+                                         EeUiResults *res,
+                                         const EeGtkResultsSnapshot *snap);
+
+GtkWindow *ee_gtk_compare_cvr_snapshot(GtkApplication *app,
+                                       GtkWindow *cvr_window,
+                                       const char *results_path,
+                                       gboolean diff_only,
+                                       const char *export_to)
+{
+    const char *paths[1];
+    EeUiResults **out = NULL;
+    uint32_t nout = 0, k;
+    char err[600];
+    EeGtkCvrInfo ci;
+    ResCmpWindow *cw = NULL;
+    paths[0] = results_path;
+    if (!ee_gtk_cvr_window_info(cvr_window, &ci))
+    {
+        return NULL;
+    }
+    if (EeUiResults_Load(paths, 1, NULL, NULL, NULL, &out, &nout, err, sizeof(err)) !=
+            EE_UI_RESULTS_OK ||
+        nout == 0)
+    {
+        fprintf(stderr, "compare: %s\n", err);
+        free(out);
+        return NULL;
+    }
+    for (k = 1; k < nout; k++)
+    {
+        EeUiResults_Free(out[k]);
+    }
+    cw = run_compare_cvr(results_window_new(app, out[0], NULL),
+                         &ci,
+                         cvr_window,
+                         EeUiCvr_IsFiltered(ci.cvr),
+                         TRUE);
+    free(out);
+    if (cw == NULL)
+    {
+        return NULL;
+    }
+    if (diff_only)
+    {
+        rescmp_set_diff_only(cw, TRUE);
+    }
+    if (export_to != NULL)
+    {
+        rescmp_export_to(cw, export_to);
+    }
+    return cw->win;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2038,7 +2263,7 @@ static void on_destroy(GtkWidget *widget, gpointer user)
         gtk_widget_unparent(rw->menu);
         rw->menu = NULL;
     }
-    refresh_compare_menus(rw->app); /* (the other windows' Compare menus lose it) */
+    ee_gtk_refresh_compare_menus(rw->app); /* (the other windows' Compare menus lose it) */
     results_unref(rw);
 }
 
@@ -2146,7 +2371,30 @@ static gboolean snapshot_actions(gpointer user)
             turnout_export_to(rw->turnout, s->export_to, NULL, 0); /* (Export All..., no dialog) */
         }
     }
-    if (s->compare_with != NULL)
+    if (s->compare_with != NULL && s->compare_cvr)
+    {
+        /* --compare cvr <file>: that file in a CVR window of its own (as Open Cast Vote
+         * Records... opens it), then Compare with it; --compare-diff and --export as below */
+        GtkWindow *cvr_win = ee_gtk_open_cvr_now(rw->app, s->compare_with);
+        EeGtkCvrInfo ci;
+        ResCmpWindow *cw = cvr_win != NULL && ee_gtk_cvr_window_info(cvr_win, &ci)
+                               ? run_compare_cvr(rw, &ci, rw->window, FALSE, FALSE)
+                               : NULL;
+        if (cw != NULL)
+        {
+            rw->snap_compare = cw->win;
+            g_object_add_weak_pointer(G_OBJECT(cw->win), (gpointer *)&rw->snap_compare);
+            if (s->compare_diff)
+            {
+                rescmp_set_diff_only(cw, TRUE);
+            }
+            if (s->export_to != NULL)
+            {
+                rescmp_export_to(cw, s->export_to);
+            }
+        }
+    }
+    else if (s->compare_with != NULL)
     {
         /* --compare results <file>: that file in a window of its own (as Open Election
          * Results... opens it), then Compare with it; --compare-diff clicks Show Differences
@@ -2277,6 +2525,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
         {"report-turnout", action_turnout, NULL, NULL, NULL, {0}},
         {"report-summary", action_summary, NULL, NULL, NULL, {0}},
         {"compare", action_compare, "u", NULL, NULL, {0}},
+        {"compare-cvr", action_compare_cvr, "u", NULL, NULL, {0}},
         {"about", action_about, NULL, NULL, NULL, {0}},
     };
     const char *open_accels[] = {"<Control>o", NULL}, *close_accels[] = {"<Control>w", NULL},
@@ -2397,7 +2646,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     set_view(rw, FALSE, o.show_vote_types, o.party_first);
     show_filter_state(rw);
     gtk_window_present(rw->window);
-    refresh_compare_menus(app); /* (every results window's Compare menu lists the new one) */
+    ee_gtk_refresh_compare_menus(app); /* (every Compare menu lists the new one) */
     if (EeUiResults_HasDifferences(res))
     {
         show_load_summary(rw); /* (as on Windows: when the files disagree) */

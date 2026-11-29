@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ee_ui_cvr.h"
 #include "ee_ui_results.h"
 
 static NSString *ns_utf8(const char *s)
@@ -1642,11 +1643,169 @@ static NSMutableArray<EeResCompareWindow *> *g_rescmps; /* every open Compare wi
         item.representedObject = o;
         item.enabled = w != nil;
     }
+    for (EeCvrWindow *o in [EeCvrWindow openWindows])
+    {
+        NSMenuItem *item;
+        EeUiResults_CompareMenuLabelCvr([o records], label, sizeof(label));
+        item = [menu addItemWithTitle:ns_utf8(label) action:@selector(compareCvrFromMenu:) keyEquivalent:@""];
+        item.target = w;
+        item.representedObject = o;
+        item.enabled = w != nil;
+    }
     if (menu.numberOfItems == 0)
     {
         EeUiResults_CompareMenuLabel(NULL, label, sizeof(label));
         [menu addItemWithTitle:ns_utf8(label) action:NULL keyEquivalent:@""].enabled = NO;
     }
+}
+
++ (void)fillCompareMenu:(NSMenu *)menu forCvr:(EeCvrWindow *)cvrWindow
+{
+    char label[600];
+    [menu removeAllItems];
+    for (EeResultsWindow *o in g_results)
+    {
+        NSMenuItem *item;
+        if (!(o.window.visible || o.window.miniaturized))
+        {
+            continue;
+        }
+        EeUiResults_CompareMenuLabel(o.res, label, sizeof(label));
+        item = [menu addItemWithTitle:ns_utf8(label) action:@selector(compareFromCvrMenu:) keyEquivalent:@""];
+        item.target = o;
+        item.representedObject = cvrWindow;
+        item.enabled = cvrWindow != nil;
+    }
+    if (menu.numberOfItems == 0)
+    {
+        EeUiResults_CompareMenuLabelCvr(NULL, label, sizeof(label));
+        [menu addItemWithTitle:ns_utf8(label) action:NULL keyEquivalent:@""].enabled = NO;
+    }
+}
+
+/* this window and a CVR window compared (Windows' App_RunResultsCompare with a CVR side): the
+ * CVR's records or the filter's, with its write-in option; a message over the window whose menu
+ * ran it; the Compare window, or nil */
+- (EeResCompareWindow *)compareWithCvr:(EeCvrWindow *)cw filtered:(BOOL)filtered cvrFirst:(BOOL)first
+{
+    char err[256];
+    CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
+    EeUiResultsCompare *c = EeUiResults_CompareCvr(self.res, [cw records], filtered ? 1 : 0, [cw mergeWriteins],
+                                                   first ? 1 : 0, err, sizeof(err));
+    if (c == NULL)
+    {
+        if (first)
+        {
+            [cw alert:ns_utf8(err)];
+        }
+        else
+        {
+            [self alert:ns_utf8(err)];
+        }
+        return nil;
+    }
+    fprintf(stderr, "compared: %u rows in %.3f s\n", EeUiResultsCompare_Rows(c), CFAbsoluteTimeGetCurrent() - started);
+    return [[EeResCompareWindow alloc] initWithCompare:c from:self];
+}
+
+/* Windows' question while the CVR window is filtered (Yes: the filtered ballots, No: all ballots,
+ * Cancel), as a sheet on the window whose menu ran it; then the compare */
+- (void)askCompareWithCvr:(EeCvrWindow *)cw cvrFirst:(BOOL)first
+{
+    char q[600];
+    NSString *text, *message, *detail = @"";
+    NSRange gap;
+    NSAlert *a;
+    NSWindow *over = first ? cw.window : self.window;
+    if (cw == nil || [cw records] == NULL)
+    {
+        return;
+    }
+    EeUiResults_CompareCvrQuestion([cw records], q, sizeof(q));
+    if (q[0] == '\0')
+    {
+        [self compareWithCvr:cw filtered:NO cvrFirst:first];
+        return;
+    }
+    if (over.attachedSheet != nil)
+    {
+        return;
+    }
+    text = ns_utf8(q);
+    gap = [text rangeOfString:@"\n\n"]; /* (the first paragraph the message, the rest its detail) */
+    message = gap.location != NSNotFound ? [text substringToIndex:gap.location] : text;
+    if (gap.location != NSNotFound)
+    {
+        detail = [text substringFromIndex:gap.location + 2];
+    }
+    a = [[NSAlert alloc] init];
+    a.messageText = message;
+    a.informativeText = detail;
+    [a addButtonWithTitle:@"Yes"]; /* (the default, as on Windows) */
+    [a addButtonWithTitle:@"No"];
+    [a addButtonWithTitle:@"Cancel"].keyEquivalent = @"\033";
+    [a beginSheetModalForWindow:over
+              completionHandler:^(NSModalResponse r) {
+                if (r == NSAlertFirstButtonReturn || r == NSAlertSecondButtonReturn)
+                {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                      /* (after the sheet has gone, so a message can take its place) */
+                      [self compareWithCvr:cw filtered:r == NSAlertFirstButtonReturn cvrFirst:first];
+                    });
+                }
+              }];
+}
+
+/* a results window's Compare > Compare with <CVR window> */
+- (void)compareCvrFromMenu:(NSMenuItem *)item
+{
+    [self askCompareWithCvr:item.representedObject cvrFirst:NO];
+}
+
+/* a CVR window's Compare > Compare with <this window> */
+- (void)compareFromCvrMenu:(NSMenuItem *)item
+{
+    [self askCompareWithCvr:item.representedObject cvrFirst:YES];
+}
+
++ (NSWindow *)compareSnapshotForCvr:(EeCvrWindow *)cvrWindow
+                            results:(NSString *)path
+                           diffOnly:(BOOL)diff
+                           exportTo:(NSString *)exportTo
+{
+    const char *paths[1];
+    EeUiResults **out = NULL;
+    uint32_t nout = 0, k;
+    char err[600];
+    EeResultsWindow *rw;
+    EeResCompareWindow *cmp;
+    paths[0] = path.fileSystemRepresentation;
+    if (EeUiResults_Load(paths, 1, NULL, NULL, NULL, &out, &nout, err, sizeof(err)) != EE_UI_RESULTS_OK || nout == 0)
+    {
+        fprintf(stderr, "compare: %s\n", err);
+        free(out);
+        return nil;
+    }
+    for (k = 1; k < nout; k++)
+    {
+        EeUiResults_Free(out[k]);
+    }
+    rw = [[EeResultsWindow alloc] initWithResults:out[0] snapshot:nil];
+    free(out);
+    cmp = [rw compareWithCvr:cvrWindow filtered:EeUiCvr_IsFiltered([cvrWindow records]) cvrFirst:YES];
+    if (cmp == nil)
+    {
+        return nil;
+    }
+    if (diff)
+    {
+        [cmp setDiffOnly:YES];
+    }
+    if (exportTo != nil)
+    {
+        [cmp exportTo:exportTo delim:export_delim_of(exportTo)];
+    }
+    return cmp.window;
 }
 
 /* ---- --snapshot ---- */
@@ -1728,7 +1887,22 @@ static NSMutableArray<EeResCompareWindow *> *g_rescmps; /* every open Compare wi
             [self.turnout exportAllTo:s.exportTo];
         }
     }
-    if (s.compareWith != nil)
+    if (s.compareWith != nil && s.compareCvr)
+    {
+        /* --compare cvr <file>: that file in a CVR window of its own (as Open Cast Vote Records...
+         * opens it), then Compare with it; --compare-diff and --export as below */
+        EeCvrWindow *cw = [EeCvrWindow openNow:s.compareWith];
+        self.snapCompare = cw != nil ? [self compareWithCvr:cw filtered:NO cvrFirst:NO] : nil;
+        if (self.snapCompare != nil && s.compareDiff)
+        {
+            [self.snapCompare setDiffOnly:YES];
+        }
+        if (self.snapCompare != nil && s.exportTo != nil)
+        {
+            [self.snapCompare exportTo:s.exportTo delim:export_delim_of(s.exportTo)];
+        }
+    }
+    else if (s.compareWith != nil)
     {
         /* --compare results <file>: that file in a window of its own (as Open Election
          * Results... opens it), then Compare with it; --compare-diff clicks Show Differences

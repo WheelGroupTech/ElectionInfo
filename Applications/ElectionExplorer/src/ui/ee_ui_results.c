@@ -8,6 +8,7 @@
  */
 #include "ee_ui_results.h"
 #include "ee_results.h"
+#include "ee_ui_bridge.h" /* (a CVR window's tabulation, for Compare) */
 #include "filter.h"
 #include "settings.h"
 
@@ -2890,27 +2891,70 @@ void EeUiResults_CompareMenuLabel(const EeUiResults *other, char *out, size_t ca
     }
     if (other == NULL)
     {
-        /* (Windows' adds "a CVR window or an audit log window", which come later here) */
-        StringCchCopyA(out, cap, "(open another results window to compare)");
+        /* (Windows' adds "or an audit log window", which comes later here) */
+        StringCchCopyA(out, cap, "(open another results window or a CVR window to compare)");
         return;
     }
     utf8_prefix(EeUiResults_WindowTitle(other), 200, title, sizeof(title));
     StringCchPrintfA(out, cap, "Compare with %s", title);
 }
 
-/* the window's title without " — Election Results", then " (results)" (ResCmp_WindowLabel) */
-static char *compare_label(const EeUiResults *r)
+void EeUiResults_CompareMenuLabelCvr(const EeUiCvr *other, char *out, size_t cap)
 {
-    const char *t = EeUiResults_WindowTitle(r);
+    char title[1024];
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    if (other == NULL)
+    {
+        /* (the CVR window's; Windows' adds "or an audit log window", which comes later here) */
+        StringCchCopyA(out, cap, "(open a results window to compare)");
+        return;
+    }
+    utf8_prefix(EeUiCvr_WindowTitle(other), 200, title, sizeof(title));
+    StringCchPrintfA(out, cap, "Compare with %s", title);
+}
+
+/* (Windows' App_RunResultsCompare's question) */
+void EeUiResults_CompareCvrQuestion(const EeUiCvr *cvr, char *out, size_t cap)
+{
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    out[0] = '\0';
+    if (cvr != NULL && EeUiCvr_IsFiltered(cvr))
+    {
+        StringCchPrintfA(out,
+                         cap,
+                         "The Cast Vote Records window is filtered (%u of %u ballot records).\n\n"
+                         "Compare the results with only the filtered ballots?\n\n"
+                         "Yes: the filtered ballots.   No: all ballots.",
+                         EeUiCvr_Rows(cvr),
+                         EeUiCvr_AllRows(cvr));
+    }
+}
+
+/* a window's title without " — Election Results" (" — Cast Vote Records"), then " (<kind>)"
+ * (ResCmp_WindowLabel) */
+static char *window_label(const char *t, const char *kind)
+{
     const char *dash = strstr(t, " \xE2\x80\x94 ");
     size_t n = dash != NULL ? (size_t)(dash - t) : strlen(t);
-    char *s = (char *)malloc(n + 16);
+    size_t k = strlen(kind) + 4;
+    char *s = (char *)malloc(n + k);
     if (s != NULL)
     {
         memcpy(s, t, n);
-        StringCchCopyA(s + n, 16, " (results)");
+        StringCchPrintfA(s + n, k, " (%s)", kind);
     }
     return s;
+}
+
+static char *compare_label(const EeUiResults *r)
+{
+    return window_label(EeUiResults_WindowTitle(r), "results");
 }
 
 static void compare_rebuild(EeUiResultsCompare *c)
@@ -2978,36 +3022,25 @@ static void compare_rebuild(EeUiResultsCompare *c)
     }
 }
 
-EeUiResultsCompare *EeUiResults_Compare(const EeUiResults *a,
-                                        const EeUiResults *b,
-                                        char *err,
-                                        size_t errcap)
+/* the rest of a compare whose diff is made (labels taken over): its rows, export name, title
+ * and status line; NULL with Windows' message when out of memory (@p c freed) */
+static EeUiResultsCompare *compare_finish(EeUiResultsCompare *c,
+                                          char *label_a,
+                                          char *label_b,
+                                          const char *base,
+                                          char *err,
+                                          size_t errcap)
 {
-    EeUiResultsCompare *c;
     char *title;
     size_t cap;
-    set_msg(err, errcap, "");
-    if (a == NULL || b == NULL)
-    {
-        return NULL;
-    }
-    c = (EeUiResultsCompare *)calloc(1, sizeof(EeUiResultsCompare));
-    if (c == NULL ||
-        !EeResults_Compare(&a->res, a->pmask, a->vmask, &b->res, b->pmask, b->vmask, &c->d, &c->nd))
-    {
-        free(c);
-        set_msg(err, errcap, "Out of memory while comparing.");
-        return NULL;
-    }
+    base = base != NULL ? base : "Compare";
     c->rows = (uint32_t *)malloc(((size_t)c->nd + 1) * sizeof(uint32_t));
-    c->label_a = compare_label(a);
-    c->label_b = compare_label(b);
-    c->base = (char *)malloc(strlen(a->base != NULL ? a->base : "Compare") + 1);
+    c->label_a = label_a;
+    c->label_b = label_b;
+    c->base = (char *)malloc(strlen(base) + 1);
     if (c->base != NULL)
     {
-        StringCchCopyA(c->base,
-                       strlen(a->base != NULL ? a->base : "Compare") + 1,
-                       a->base != NULL ? a->base : "Compare");
+        StringCchCopyA(c->base, strlen(base) + 1, base);
     }
     if (c->rows == NULL || c->label_a == NULL || c->label_b == NULL || c->base == NULL)
     {
@@ -3025,12 +3058,96 @@ EeUiResultsCompare *EeUiResults_Compare(const EeUiResults *a,
     }
     StringCchPrintfA(title, cap, "Compare: %s \xE2\x86\x94 %s", c->label_a, c->label_b);
     c->title = title;
+    compare_rebuild(c);
+    return c;
+}
+
+EeUiResultsCompare *EeUiResults_Compare(const EeUiResults *a,
+                                        const EeUiResults *b,
+                                        char *err,
+                                        size_t errcap)
+{
+    EeUiResultsCompare *c;
+    set_msg(err, errcap, "");
+    if (a == NULL || b == NULL)
+    {
+        return NULL;
+    }
+    c = (EeUiResultsCompare *)calloc(1, sizeof(EeUiResultsCompare));
+    if (c == NULL ||
+        !EeResults_Compare(&a->res, a->pmask, a->vmask, &b->res, b->pmask, b->vmask, &c->d, &c->nd))
+    {
+        free(c);
+        set_msg(err, errcap, "Out of memory while comparing.");
+        return NULL;
+    }
     if (a->filt_active || b->filt_active)
     {
         StringCchCopyA(c->note, sizeof(c->note), "results filter applied");
     }
-    compare_rebuild(c);
-    return c;
+    return compare_finish(c, compare_label(a), compare_label(b), a->base, err, errcap);
+}
+
+/* (Windows' App_RunResultsCompare with a CVR window on one side) */
+EeUiResultsCompare *EeUiResults_CompareCvr(const EeUiResults *r,
+                                           const EeUiCvr *cvr,
+                                           int filtered,
+                                           int merge_writeins,
+                                           int cvr_first,
+                                           char *err,
+                                           size_t errcap)
+{
+    EeResults cres;
+    EeUiResultsCompare *c;
+    char *lr, *lc;
+    BOOL ok;
+    set_msg(err, errcap, "");
+    if (r == NULL || cvr == NULL)
+    {
+        return NULL;
+    }
+    filtered = filtered && EeUiCvr_IsFiltered(cvr);
+    EeResults_Init(&cres);
+    if (!EeUiCvr_BuildResults(cvr, filtered, merge_writeins, &r->res, &cres))
+    {
+        EeResults_Clear(&cres);
+        set_msg(err, errcap, "Out of memory while tabulating the Cast Vote Records.");
+        return NULL;
+    }
+    c = (EeUiResultsCompare *)calloc(1, sizeof(EeUiResultsCompare));
+    ok = c != NULL &&
+         (cvr_first
+              ? EeResults_Compare(&cres, NULL, NULL, &r->res, r->pmask, r->vmask, &c->d, &c->nd)
+              : EeResults_Compare(&r->res, r->pmask, r->vmask, &cres, NULL, NULL, &c->d, &c->nd));
+    EeResults_Clear(&cres); /* (the diff keeps its own names) */
+    if (!ok)
+    {
+        free(c);
+        set_msg(err, errcap, "Out of memory while comparing.");
+        return NULL;
+    }
+    /* the note (Windows'): what each side counts */
+    if (r->filt_active)
+    {
+        StringCchCopyA(c->note, sizeof(c->note), "results filter applied");
+    }
+    if (!merge_writeins)
+    {
+        StringCchCatA(c->note,
+                      sizeof(c->note),
+                      c->note[0] != '\0' ? "; CVR write-ins not merged"
+                                         : "CVR write-ins not merged");
+    }
+    if (EeUiCvr_MultiCard(cvr))
+    {
+        StringCchCatA(c->note,
+                      sizeof(c->note),
+                      c->note[0] != '\0' ? "; multi-card CVR: ballots are its first cards"
+                                         : "multi-card CVR: ballots are its first cards");
+    }
+    lr = compare_label(r);
+    lc = window_label(EeUiCvr_WindowTitle(cvr), filtered ? "filtered CVR" : "CVR");
+    return compare_finish(c, cvr_first ? lc : lr, cvr_first ? lr : lc, r->base, err, errcap);
 }
 
 void EeUiResultsCompare_Free(EeUiResultsCompare *c)
@@ -3864,6 +3981,184 @@ static double st_now(void)
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
+/* a CVR compare: the title, status line, columns and rows; then Show Differences Only's */
+static void st_cvr_compare(const char *what, EeUiResultsCompare *c, uint32_t max)
+{
+    int col;
+    if (c == NULL)
+    {
+        return;
+    }
+    printf("%s: \"%s\"\n", what, EeUiResultsCompare_Title(c));
+    printf("%s status: %s\n", what, EeUiResultsCompare_StatusText(c));
+    printf("%s columns:", what);
+    for (col = 0; col < EE_UI_RESCMP_COLUMNS; col++)
+    {
+        printf(" %s |", EeUiResultsCompare_ColumnTitle(c, col));
+    }
+    printf("\n%s rows: %u\n", what, EeUiResultsCompare_Rows(c));
+    st_compare_rows(c, max);
+    EeUiResultsCompare_SetDiffOnly(c, 1);
+    printf("%s differences only: %u rows\n", what, EeUiResultsCompare_Rows(c));
+    st_compare_rows(c, max);
+    EeUiResultsCompare_SetDiffOnly(c, 0);
+}
+
+static EeUiResultsCompare *st_cvr_run(const char *what,
+                                      const EeUiResults *r,
+                                      const EeUiCvr *cvr,
+                                      int filtered,
+                                      int merge,
+                                      int cvr_first)
+{
+    char err[256];
+    double t0 = st_now();
+    EeUiResultsCompare *c =
+        EeUiResults_CompareCvr(r, cvr, filtered, merge, cvr_first, err, sizeof(err));
+    fprintf(stderr, "time: %s %.3f s\n", what, st_now() - t0);
+    if (c == NULL)
+    {
+        printf("%s: failed: %s\n", what, err);
+    }
+    return c;
+}
+
+int EeUiResults_SelfTestCvr(const char *results_utf8, const char *const *cvr_utf8, uint32_t n)
+{
+    const char *paths[1];
+    EeUiResults **out = NULL;
+    EeUiResults *r;
+    EeUiCvr *cvr = NULL;
+    EeUiResultsCompare *c;
+    EeUiRule rule;
+    uint32_t nout = 0, k, big;
+    char err[600], text[600], value[512], path[256], name[600];
+    double t0 = st_now();
+    paths[0] = results_utf8;
+    if (EeUiResults_Load(paths, 1, NULL, NULL, NULL, &out, &nout, err, sizeof(err)) !=
+            EE_UI_RESULTS_OK ||
+        nout == 0)
+    {
+        printf("results: load failed: %s\n", err);
+        free(out);
+        return 1;
+    }
+    r = out[0];
+    for (k = 1; k < nout; k++)
+    {
+        EeUiResults_Free(out[k]);
+    }
+    free(out);
+    if (EeUiCvr_Load(cvr_utf8, n, NULL, NULL, NULL, &cvr, err, sizeof(err)) != EE_UI_CVR_OK)
+    {
+        printf("cvr: load failed: %s\n", err);
+        EeUiResults_Free(r);
+        return 1;
+    }
+    fprintf(stderr, "time: load %.2f s\n", st_now() - t0);
+    printf("results: \"%s\"\n", EeUiResults_WindowTitle(r));
+    printf("cvr: \"%s\", %s\n", EeUiCvr_WindowTitle(cvr), EeUiCvr_StatusText(cvr));
+    /* the Compare menus */
+    EeUiResults_CompareMenuLabel(r, text, sizeof(text));
+    printf("cvr window's compare menu: %s", text);
+    EeUiResults_CompareMenuLabelCvr(NULL, text, sizeof(text));
+    printf(" | none: %s\n", text);
+    EeUiResults_CompareMenuLabelCvr(cvr, text, sizeof(text));
+    printf("results window's compare menu: %s", text);
+    EeUiResults_CompareMenuLabel(NULL, text, sizeof(text));
+    printf(" | none: %s\n", text);
+    EeUiResults_CompareCvrQuestion(cvr, text, sizeof(text));
+    printf("question: %s\n", text[0] != '\0' ? text : "(none: not filtered)");
+    /* (real files: fewer rows printed) */
+    big = EeUiCvr_AllRows(cvr) > 1000 ? 12 : 200;
+    /* from the CVR window, then from the results window */
+    c = st_cvr_run("compare from the cvr window", r, cvr, 0, 1, 1);
+    st_cvr_compare("compare from the cvr window", c, big);
+    if (c != NULL)
+    {
+        StringCchPrintfA(path, sizeof(path), "/tmp/ee_cvr_cmp_selftest_%ld.csv", (long)getpid());
+        EeUiResultsCompare_ExportName(c, name, sizeof(name));
+        printf("compare export: %s, %ld rows\n",
+               name,
+               EeUiResultsCompare_Export(c, path, ',', err, sizeof(err)));
+        st_head("compare export", path, 3);
+        remove(path);
+        EeUiResultsCompare_Free(c);
+    }
+    c = st_cvr_run("compare from the results window", r, cvr, 0, 1, 0);
+    if (c != NULL)
+    {
+        printf("compare from the results window: \"%s\"\n", EeUiResultsCompare_Title(c));
+        printf("compare from the results window status: %s\n", EeUiResultsCompare_StatusText(c));
+        st_compare_rows(c, 3);
+        EeUiResultsCompare_Free(c);
+    }
+    /* write-ins not merged */
+    c = st_cvr_run("write-ins not merged", r, cvr, 0, 0, 1);
+    if (c != NULL)
+    {
+        printf("write-ins not merged status: %s\n", EeUiResultsCompare_StatusText(c));
+        EeUiResultsCompare_SetDiffOnly(c, 1);
+        st_compare_rows(c, big);
+        EeUiResultsCompare_Free(c);
+    }
+    /* the CVR filtered (the second column is the first record's): the question, then Yes and No */
+    if (EeUiCvr_Columns(cvr) > 1 && EeUiCvr_Rows(cvr) > 0)
+    {
+        memset(&rule, 0, sizeof(rule));
+        rule.column = 1;
+        rule.relation = EE_UI_REL_IS;
+        rule.enabled = 1;
+        StringCchCopyA(rule.value,
+                       sizeof(rule.value),
+                       EeUiCvr_Cell(cvr, 0, 1, value, sizeof(value)));
+        EeUiCvr_SetRules(cvr, &rule, 1);
+        EeUiResults_CompareCvrQuestion(cvr, text, sizeof(text));
+        printf("question: %s\n", text);
+        c = st_cvr_run("compare filtered cvr", r, cvr, 1, 1, 1);
+        st_cvr_compare("compare filtered cvr", c, big);
+        EeUiResultsCompare_Free(c);
+        c = st_cvr_run("compare all with a filter on", r, cvr, 0, 1, 1);
+        if (c != NULL)
+        {
+            printf("compare all with a filter on: \"%s\"\n", EeUiResultsCompare_Title(c));
+            printf("compare all with a filter on status: %s\n", EeUiResultsCompare_StatusText(c));
+            EeUiResultsCompare_Free(c);
+        }
+        EeUiCvr_SetRules(cvr, NULL, 0);
+    }
+    /* the results filtered: precinct is the first precinct's */
+    if (EeUiResults_Rows(r) > 0 && EeUiResults_FilterTitle(r, EE_UI_RF_PRECINCT) != NULL)
+    {
+        uint32_t nv = 0;
+        char **values = EeUiResults_FilterValues(r, EE_UI_RF_PRECINCT, &nv);
+        if (values != NULL && nv > 0)
+        {
+            memset(&rule, 0, sizeof(rule));
+            rule.column = EE_UI_RF_PRECINCT;
+            rule.relation = EE_UI_REL_IS;
+            rule.enabled = 1;
+            StringCchCopyA(rule.value, sizeof(rule.value), values[0]);
+            EeUiResults_SetRules(r, &rule, 1);
+            c = st_cvr_run("compare filtered results", r, cvr, 0, 1, 1);
+            if (c != NULL)
+            {
+                printf("compare filtered results (precinct %s) status: %s\n",
+                       values[0],
+                       EeUiResultsCompare_StatusText(c));
+                EeUiResultsCompare_SetDiffOnly(c, 1);
+                st_compare_rows(c, big);
+                EeUiResultsCompare_Free(c);
+            }
+            EeUiResults_SetRules(r, NULL, 0);
+        }
+        EeUiResults_FreeValues(values, nv);
+    }
+    EeUiCvr_Free(cvr);
+    EeUiResults_Free(r);
+    return 0;
 }
 
 int EeUiResults_SelfTest(const char *const *paths_utf8, uint32_t n)

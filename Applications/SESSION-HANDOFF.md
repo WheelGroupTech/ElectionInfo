@@ -4,7 +4,7 @@
 > Update this at the end of each session; read it at the start of the next.
 > Keep it short and current — git history is the permanent record.
 
-**Last updated:** 2026-12-02. **The CVR window's Export (step 5) is in the macOS/Linux port (uncommitted until the user commits it); next: its Compare.**
+**Last updated:** 2026-11-29. **The CVR window's Compare with results (step 6) is in the macOS/Linux port (uncommitted until the user commits it); next: the audit log windows.**
 - **UI decision (user, 2026-11-22):** AppKit (Objective-C) on macOS and GTK 4 (C) on Linux, not
   wxWidgets. Recorded as X7 in `ElectionExplorer/docs/cross-platform-design.md`.
 - **Voter list window prototype** (`src/ui/`, CMake target `ee_app`):
@@ -109,31 +109,37 @@
   from the column (typed for whole numbers), saved filters; status "K of N ballot records ...
   filtered". `EeUiCvr_SetRules` etc.; Mac Filter menu shown for CVR windows. Tried by hand on
   Linux and the Mac.
-- **CVR window, step 3 Reports (2026-11-30):** Tabulate All / Filtered CVR Votes (a window,
+- **CVR window, step 3 Reports (2026-11-29):** Tabulate All / Filtered CVR Votes (a window,
   Contest / Selection / Votes), the six value reports (sortable, Include / Exclude into the
   filter, grayed without their column), Copy, Edit > Options... "CVR Report Options" (merge
   write-ins, party first; saved). `EeUiCvr_Tabulate`, `EeUiCvr_ValueReport`, `EeUiCvrReport_*`;
   GTK `CvrReportWin`, Mac `EeCvrReportWindow` / `EeCvrOptionsSheet`. Tried by hand on Linux and
   the Mac.
-- **CVR window, step 4 ranked-choice rounds (2026-12-01):** Tabulate (Filtered) Ranked-Choice
+- **CVR window, step 4 ranked-choice rounds (2026-11-29):** Tabulate (Filtered) Ranked-Choice
   Contests: an "RCV Tabulation" window (candidates in finishing order with Result and each
   round, then the totals; scrolls sideways). `EeUiCvr_TabulateRcv` (`EE_UI_CVRREP_RCV`);
   `test/sample_cvr_rcv.csv`. Tried by hand on Linux and the Mac.
-- **CVR window, step 5 Export (2026-12-02):** File > Export Cast Vote Records..., the
+- **CVR window, step 5 Export (2026-11-29):** File > Export Cast Vote Records..., the
   right-click Export Selected..., and each report's Export Selected... / Export All... (CSV or
   TSV, Windows' names). `EeUiCvr_Export`, `EeUiCvrReport_Export`; the self-test opens the
-  export again and compares it. **Not yet tried by hand.** Step to come: 6 Compare with results
-  windows.
+  export again and compares it. Tried by hand on Linux and the Mac.
+- **CVR window, step 6 Compare (2026-11-29):** Compare > Compare with <results window> in a CVR
+  window and Compare with <CVR window> in a results window (Windows' question while the CVR is
+  filtered), into the results Compare window. `EeUiCvr_BuildResults` (bridge-only
+  `ee_ui_bridge.h`), `EeUiResults_CompareCvr`; `--selftest-compare-cvr`;
+  `test/sample_cvr_results.xml`. Travis G24, Hays G25, San Francisco G24 identical to their
+  results; Tarrant G24's CVR precinct values ("2112132") match none of its results' precincts
+  (engine, as on Windows). **Not yet tried by hand.** That was the CVR window's last planned step.
 - **CI:** builds and runs `ctest` plus the window's `--selftest` on Ubuntu 24.04 and `macos-14`;
   it now also checks the duplicates, report, options, saved-filter and link lines on
   `sample_duplicates.csv`, and the link count on `sample_links.csv`.
 - **Next steps:**
-  - the CVR window's Compare (with results windows); then the audit log windows
+  - the audit log windows
     (their Filter windows: hosts of the shared one);
   - tuning for poor scans (Cameron ERM).
 - **The Mac:** `ssh macmini 'zsh -l -c "..."'`. The clone is `~/dev/WheelGroupTech/ElectionInfo`,
   and `~/ee_check` holds my scripts and a source copy.
-- **Recent commits:** the CVR window's ranked-choice rounds (step 4), Reports (step 3), Filter (step 2) and window (step 1), the Election Results Compare (step 5), Export (step 4), Turnout Report (step 3), Filter (step 2) and window (step 1), Show Differences, Compare (menu and window), Show Duplicate Voters Voting, roster Voting Totals and the Voter Roster window (all tried on Linux and the Mac); Open link (tried on Linux and the Mac); Export Filter / Load Filter (tried in the VM and on the Mac); digits of one width (tried on the Mac); Options (tried in the VM and on the Mac); the Precinct and Address reports (tried in the VM and on the Mac); Remove in the Filter window (fixed, tried in the VM); Copy, Export and duplicates; filters and background sorting (d9d1cb7); GTK window checked on Linux;
+- **Recent commits:** the CVR window's Export (step 5), ranked-choice rounds (step 4), Reports (step 3), Filter (step 2) and window (step 1), the Election Results Compare (step 5), Export (step 4), Turnout Report (step 3), Filter (step 2) and window (step 1), Show Differences, Compare (menu and window), Show Duplicate Voters Voting, roster Voting Totals and the Voter Roster window (all tried on Linux and the Mac); Open link (tried on Linux and the Mac); Export Filter / Load Filter (tried in the VM and on the Mac); digits of one width (tried on the Mac); Options (tried in the VM and on the Mac); the Precinct and Address reports (tried in the VM and on the Mac); Remove in the Filter window (fixed, tried in the VM); Copy, Export and duplicates; filters and background sorting (d9d1cb7); GTK window checked on Linux;
   voter list window + CI.
 - **Open item:** Henderson's `S21_0928_Canvass Report (PDF)_1.pdf` is still refused. It is a
   court order followed by scanned ES&S reports with an OCR text layer.

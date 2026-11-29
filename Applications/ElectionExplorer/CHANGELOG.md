@@ -30,7 +30,19 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
-### 2026-12-02 — macOS and Linux: the CVR window's Export (step 5)
+### 2026-11-29 — macOS and Linux: the CVR window's Compare with results (step 6)
+- **What:** Compare > Compare with <a results window> in the macOS and Linux CVR window, and Compare with <a CVR window> in the results window, as on Windows: the CVR's tabulation (per precinct when it has a Precinct column, write-ins as its option says; the filter's ballots or all of them, Windows' question while a rule is on) compared with the results in the results Compare window (Show Differences Only, Copy, Export Compare...).
+- **Where:**
+  - `src/ui/ee_ui_cvr.c`, `src/ui/ee_ui_bridge.h` (new, between the bridge files only): `EeUiCvr_BuildResults` (Windows' `Cvr_BuildResults`, `Cvr_Ballots`), `EeUiCvr_MultiCard`.
+  - `src/ui/ee_ui_results.{h,c}`: `EeUiResults_CompareMenuLabelCvr`, `EeUiResults_CompareCvrQuestion`, `EeUiResults_CompareCvr` (Windows' `App_RunResultsCompare`); `EeUiResults_SelfTestCvr` (`--selftest-compare-cvr`).
+  - `src/ui/gtk/results_window.c`, `cvr_window.c`, `app_gtk.h`, `app_main.c`: the Compare sections (`ee_gtk_refresh_compare_menus`), the question, `--compare results|cvr <file>`.
+  - `src/ui/macos/results_window.m`, `cvr_window.m`, `app_main.m`, `app_mac.h`: the same, the Compare menu for a CVR window.
+  - `test/sample_cvr_results.xml` (new): a made-up Clarity `detail.xml` of `sample_cvr.csv`'s counts with one difference made on purpose; `test/README.md` lists it.
+  - `.github/workflows/election-explorer.yml`: the compare checked on both runners.
+- **Checked:** Linux and Mac, Debug and Release, no warnings; the self-test the same on both; snapshots from each side and filtered; Travis G24, Hays G25 and San Francisco G24 identical to their results; Tarrant G24's precinct values do not match its results' precinct names (the engine's, as on Windows); Linux `ctest` and the CI step pass on both.
+- **Details:** [cross-platform-design.md, "The CVR window"](docs/cross-platform-design.md#the-cvr-window-2026-11-28).
+
+### 2026-11-29 — macOS and Linux: the CVR window's Export (step 5)
 - **What:** File > Export Cast Vote Records... and the right-click Export Selected... in the macOS and Linux CVR window, and the right-click Export Selected... / Export All... in its tabulation, value report and ranked-choice rounds windows, as on Windows: UTF-8 CSV or TSV with a byte order mark, the rows shown in the order shown (the filter's while a rule is on), Windows' suggested names and messages. A CVR export opens again as the same contests.
 - **Where:**
   - `src/ui/ee_ui_cvr.{h,c}`: `EeUiCvr_ExportName`, `EeUiCvr_Export` (the engine's `EeCvr_FormatDelimitedUtf8`), `EeUiCvrReport_ExportName`, `EeUiCvrReport_Export` (Windows' `App_ExportCvrWindow`, `App_ExportReportModel`, `App_WriteExportUtf8`); the self-test's exports and the export opened again.
@@ -40,7 +52,7 @@ a bullet each.
 - **Checked:** Linux and Mac, Debug and Release, no warnings; `--selftest-cvr` the same on both for both samples; `--export` files the same byte for byte on both; Hays, Tarrant, Travis and San Francisco exports each opened again as the same records, cells and tabulation (San Francisco's 1.6 million records in 4.1 s); Linux `ctest` and the CI step pass on both.
 - **Details:** [cross-platform-design.md, "The CVR window"](docs/cross-platform-design.md#the-cvr-window-2026-11-28).
 
-### 2026-12-01 — macOS and Linux: the CVR window's ranked-choice rounds (step 4)
+### 2026-11-29 — macOS and Linux: the CVR window's ranked-choice rounds (step 4)
 - **What:** Reports > Tabulate Ranked-Choice Contests... and Tabulate Filtered Ranked-Choice Contests... in the macOS and Linux CVR window, as on Windows: each "(Rank N)" contest by single-winner instant runoff (the engine's San Francisco rules), for every record or the filter's, in an "RCV Tabulation" window: a row per candidate in finishing order with its result and each round's votes, then the continuing, blank, exhausted, overvote and non-transferable totals; Copy; one window per CVR window, counted again when asked for again.
 - **Where:**
   - `src/ui/ee_ui_cvr.{h,c}`: `EeUiCvr_RcvContests`, `EeUiCvr_TabulateRcv`, `EeUiCvrReport_ColumnFit`, the `EE_UI_CVRREP_RCV` report (Windows' `CvrRcv_Compute`, `CvrRcv_CellText`, `CvrRcv_BuildColumns`, `CvrRcv_UpdateStatus`); the self-test's rounds.
@@ -51,7 +63,7 @@ a bullet each.
 - **Checked:** Linux and Mac, Debug and Release, no warnings; `--selftest-cvr` the same on both for both samples; snapshots of the rounds on both; San Francisco G24's 11 contests in 0.78 s with the engine's results; Linux `ctest` and the CI step pass.
 - **Details:** [cross-platform-design.md, "The CVR window"](docs/cross-platform-design.md#the-cvr-window-2026-11-28).
 
-### 2026-11-30 — macOS and Linux: the CVR window's Reports (step 3)
+### 2026-11-29 — macOS and Linux: the CVR window's Reports (step 3)
 - **What:** the macOS and Linux CVR window's Reports menu and Edit > Options..., as on Windows: Tabulate All / Filtered CVR Votes... (a "CVR Tabulation" window: Contest, Selection, Votes; made again when asked for again or when the options change), the Batch, Precinct, Ballot Style, Polling Place, Device Serial and Voting Type reports (each value's number of ballot records, sortable, grayed when the column is missing or redacted; right-click Include / Exclude into the CVR window's filter), Copy in each, and "CVR Report Options" (merge image and text write-ins; the party shown first), kept between runs. The report windows close with the CVR window.
 - **Where:**
   - `src/ui/ee_ui_cvr.{h,c}`: `EeUiCvrOptions_Load` / `Save`, `EeUiCvr_ReportMenuText`, `ReportAvailable`, `Tabulate`, `ValueReport`, `ReportFilter`, `EeUiCvrReport_*` (Windows' `Cvr_FindReportColumn`, `Cvr_TabulateReport`, `Cvr_ReportTitle`, `App_ShowCvrValueReport`, `cvr_vreport_sort_cmp`, `CvrValueReport_FilterSelected`, the reports' Copy); the self-test's report part.

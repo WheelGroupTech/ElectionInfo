@@ -366,6 +366,7 @@ extern "C"
     /* ---------------------------------------------------------------------- */
 
     typedef struct EeUiResultsCompare EeUiResultsCompare;
+    typedef struct EeUiCvr EeUiCvr; /* (ee_ui_cvr.h: a CVR window's records) */
 
     /** A compared figure's status (EeResultsDiff.status): the row's color on Windows. */
     enum
@@ -386,10 +387,39 @@ extern "C"
 
     /**
      * The Compare menu's item for the window of @p other: "Compare with <its title>"
-     * (Windows' Res_FillCompareMenu); with @p other NULL, the grayed item shown when no other
-     * results window is open.
+     * (Windows' Res_FillCompareMenu); with @p other NULL, the grayed item a results window
+     * shows when no other results window and no CVR window is open.
      */
     void EeUiResults_CompareMenuLabel(const EeUiResults *other, char *out, size_t cap);
+
+    /** The Compare menu's item for the CVR window of @p other, "Compare with <its title>"; with
+     * @p other NULL, the grayed item a CVR window shows when no results window is open
+     * ("(open a results window to compare)"). */
+    void EeUiResults_CompareMenuLabelCvr(const EeUiCvr *other, char *out, size_t cap);
+
+    /** Windows' question when the CVR window is filtered: "The Cast Vote Records window is
+     * filtered (K of N ballot records). Compare the results with only the filtered ballots?"
+     * (Yes: the filtered ballots, No: all ballots, Cancel); "" when it is not filtered. */
+    void EeUiResults_CompareCvrQuestion(const EeUiCvr *cvr, char *out, size_t cap);
+
+    /**
+     * Compare results @p r with a CVR window's tabulation, as Windows' App_RunResultsCompare
+     * does with a CVR side: its records, or the filter's with @p filtered (the question's Yes),
+     * tabulated per precinct when it has a Precinct column (a precinct value counted for the
+     * results' precinct it stands for: Hart's "315BS14" for 315), write-ins merged with
+     * @p merge_writeins (the CVR window's option). With @p cvr_first the CVR window's Compare
+     * menu ran it and the CVR is "this window" (the first column of figures). The note says
+     * "results filter applied", "CVR write-ins not merged", "multi-card CVR: ballots are its
+     * first cards". The export's name is the results' first file's. NULL with Windows'
+     * message when out of memory.
+     */
+    EeUiResultsCompare *EeUiResults_CompareCvr(const EeUiResults *r,
+                                               const EeUiCvr *cvr,
+                                               int filtered,
+                                               int merge_writeins,
+                                               int cvr_first,
+                                               char *err,
+                                               size_t errcap);
 
     /**
      * Compare @p a (the window whose Compare menu ran it: "this window") with @p b, as Windows'
@@ -406,7 +436,7 @@ extern "C"
 
     void EeUiResultsCompare_Free(EeUiResultsCompare *c);
 
-    /** "Compare: <A> (results) ↔ <B> (results)". */
+    /** "Compare: <A> (results) ↔ <B> (results)" ("<B> (CVR)", "(filtered CVR)"). */
     const char *EeUiResultsCompare_Title(const EeUiResultsCompare *c);
 
     /** A column's heading (the two windows' are "<title> (results)"), Windows' width at 100%,
@@ -462,6 +492,15 @@ extern "C"
      * window would show them. Returns 0, or 1 when the load fails.
      */
     int EeUiResults_SelfTest(const char *const *paths_utf8, uint32_t n);
+
+    /**
+     * `--selftest-compare-cvr <results file> <CVR files...>`: load both, then print the
+     * Compare menus' items and the compares a CVR window and a results window would show: from
+     * the CVR window and from the results window, write-ins not merged, the CVR filtered (the
+     * question, its filtered ballots and all ballots), the results filtered, Show Differences
+     * Only and the export. Returns 0, or 1 when a load fails.
+     */
+    int EeUiResults_SelfTestCvr(const char *results_utf8, const char *const *cvr_utf8, uint32_t n);
 
 #ifdef __cplusplus
 }

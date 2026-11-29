@@ -214,6 +214,10 @@ Win32 C11 desktop app (no MFC, static CRT, x64 + ARM64) under `ElectionExplorer/
   - results PDF sweep: 1,340 of 1,941 load;
   - Travis G20 PDFs against the G20 CVR: 399 matches;
   - Hays G25 and PR26 match their CVRs exactly.
+  - Tarrant G24 vs its Hart CVR (2026-11-29, uncommitted until the user commits it):
+    `EeResults_MatchPrecinctName` now files Tarrant's precinct + ballot style codes (`2112132`)
+    under the precinct. 47 precinct rows are left, at 1-2 votes. Open follow-up: contests the CVR
+    titles without their entity (`Place 4` = `City of White Settlement Place 4`) don't pair.
 - **Scratch harness** (in the session scratchpad on the desktop, not in the repo): `res_probe.c`,
   `sweep9b.sh`/`sweep9c.sh`, `cvr_cmp.c`, `pdf_dump.c`. Freeze a probe copy after a step's last
   change before sweeping a baseline.

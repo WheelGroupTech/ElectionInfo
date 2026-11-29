@@ -7251,6 +7251,52 @@ const wchar_t *EeResults_MatchPrecinctName(const EeResults *r, const wchar_t *na
             best_len = len;
         }
     }
+    if (best == NULL && iswdigit(name[0]))
+    {
+        /* A Hart precinct and 3-digit ballot style with no separator (Tarrant G24's
+         * "2112132" is precinct 2112, style 132; the same CVR also writes "2112-132"): when
+         * every results precinct is N digits, an N + 3 digit name counts for the precinct
+         * its first N digits name. */
+        size_t n = wcslen(name), plen = 0, k;
+        BOOL uniform = TRUE;
+        for (k = 0; k < n; k++)
+        {
+            if (!iswdigit(name[k]))
+            {
+                return NULL;
+            }
+        }
+        for (p = 0; p < r->nprecincts && uniform; p++)
+        {
+            const wchar_t *pn = r->precincts[p].name;
+            size_t len;
+            if (pn == NULL || pn[0] == L'\0')
+            {
+                continue;
+            }
+            len = wcslen(pn);
+            for (k = 0; k < len && uniform; k++)
+            {
+                uniform = iswdigit(pn[k]) ? TRUE : FALSE;
+            }
+            if (plen == 0)
+            {
+                plen = len;
+            }
+            uniform = uniform && len == plen;
+        }
+        if (uniform && plen > 0 && n == plen + 3)
+        {
+            for (p = 0; p < r->nprecincts; p++)
+            {
+                const wchar_t *pn = r->precincts[p].name;
+                if (pn != NULL && pn[0] != L'\0' && wcsncmp(name, pn, plen) == 0)
+                {
+                    return pn;
+                }
+            }
+        }
+    }
     return best;
 }
 

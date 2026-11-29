@@ -30,6 +30,17 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-11-29 — Compare with results: Tarrant's Hart precinct + ballot style codes
+- **What:** Compare with results now files a Hart CVR's `2112132` (precinct 2112, ballot style 132, no separator, as Tarrant's CVR zips write it) under precinct 2112. Before this, Tarrant G24's precinct rows showed only in one side or the other. Rule: when every results precinct is N digits, an all-digit name of N + 3 digits counts for the precinct its first N digits name; it applies only when the exact and prefix rules find nothing, so "3150" is still not 315. Windows and the macOS/Linux port both get it (both call the engine).
+- **Where:** `src/ee_results.c` `EeResults_MatchPrecinctName` (a third rule), `src/ee_results.h` (its comment); `test/smoke_load.c` `test_results_pdf` (`112132` → 112; `11013` and `999132` match nothing), `test/README.md`.
+- **Checked:**
+  - Windows Release x64 builds with no warnings, and the Windows smoke test passes (`respdf`). On Linux Release (WSL), `ctest` passes.
+  - `--selftest-compare-cvr`, Tarrant G24: 47 precinct rows differ (was 81,556) and Ballots Cast is equal (828,544). The 47 are President, U.S. Senator and U.S. Rep 25 cells 1-2 votes higher in the results.
+  - Tarrant G25: 4 precinct rows differ (was 51,928).
+  - Travis G24, Hays G25 and San Francisco G24: output byte-identical to before (timings aside).
+  - Counts behind the rule: grouped by their first 4 digits, the G24 CVR's ballots equal the results' ballots cast in all 844 precincts.
+- **Details:** [election-results-design.md, "Precinct + ballot style with no separator"](docs/election-results-design.md).
+
 ### 2026-11-29 — macOS and Linux: the Audit Log window (step 1)
 - **What:** File > Open Audit Logs... in every macOS and Linux window, as on Windows: ES&S and Hart audit log PDFs (and reloadable exports) load behind a progress window and each election opens a window of its own, with the Events view (the logs merged, or one copy as printed: View > Log, View > Copy; the events the final copy lacks in bold red), the Ballot Batches view (Hart: vDrive Reads; Go to Event), heading sorts, Reset View, Copy and Windows' two-part status line.
 - **Where:**

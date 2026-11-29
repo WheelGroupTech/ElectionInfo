@@ -95,7 +95,8 @@ compound file to `EeXls_ReadAllSheetsMem`), and a voter-list and a Jefferson Cou
   " - Democratic Party" title (read as "DEM ..."), "110 - DEM" precincts and a voting instruction
   read as Vote For;
 - `EeResults_MatchPrecinctName` files a CVR's "110BS3" and "110-DEM" under precinct 110, but not
-  "1100";
+  "1100"; and, as every precinct is 3 digits, "112132" (precinct + 3-digit ballot style, Tarrant's
+  form) under 112, but not "11013" or "999132";
 - an Electionware summary with no "Report generated with Electionware" footer loads from its
   JasperReports Creator. The fixture has a status ("Final Unofficial") beside an election name that
   names the county, a number shown in pieces from one point ("104" "," "443", as Acrobat edits write

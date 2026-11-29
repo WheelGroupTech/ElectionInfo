@@ -601,6 +601,22 @@ Stein 5,886 / Oliver 4,631 / write-in 3,690.
   "315-BS14", "110DEM"). New `EeResults_MatchPrecinctName` gives the results precinct a name
   stands for (exact, else the longest precinct name it starts with when no digit follows), and
   `Cvr_BuildResults` files the CVR's rows under it when comparing.
+- **Precinct + ballot style with no separator (2026-11-29):** Tarrant's Hart CVR zips write
+  precinct 2112, ballot style 132 as `2112132` (G24: 764 of 2,216 codes, 799,090 of 828,544
+  ballots; the rest are `2699-170`, `2112L01` limited and `2112-F99`, which already matched). The
+  digit after `2112` kept it from matching, so the G24 compare had 81,556 precinct rows differing.
+  Grouped by their first 4 digits, the CVR's ballots equal the results' ballots cast in all 844
+  precincts. `EeResults_MatchPrecinctName` now has a last rule: when every results precinct is N
+  digits, an all-digit name of N + 3 digits counts for the precinct its first N digits name ("3150"
+  is still not 315). G20, G22, G25 and L26 use the same form; the primaries write bare precincts.
+  - Tarrant G24 (Hart zip with `G24_detailxml.zip`): 47 precinct rows differ (was 81,556). They are
+    President, U.S. Senator and U.S. Representative 25 cells 1-2 votes higher in the results, with
+    Ballots Cast equal (828,544). Contest totals are Trump +17, Harris +17, Cruz +9, Allred +4.
+    The other differences: the CVR's write-ins are unnamed, and two contests are titled differently
+    (`Place 4` / `Place 5` = `City of White Settlement Place 4/5`, `School Board, Place 6/7` =
+    `Lake Worth ISD School Board Place 6/7`, equal totals).
+  - Tarrant G25 (three zips): 4 precinct rows differ (was 51,928).
+  - Travis G24, Hays G25 and San Francisco G24 are unchanged (identical).
 - **Primary contests named with their party another way (1.6, 2026-10-30):** a Clarity
   combined primary (Tarrant, Hunt) titles both parties' contests alike ("United States Senator")
   and puts the party on the choices (party="REP"); a Hart CVR titles them "REP United States

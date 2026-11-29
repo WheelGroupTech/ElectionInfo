@@ -12316,7 +12316,7 @@ static BOOL rpdf_no_diffs(const EeResults *r)
  * the name, write-in rows, two numbers shown as one string, contests met in another order
  * precinct by precinct), and so do a Hart cumulative report and canvass (turned headings,
  * a primary's " - Democratic Party" title and "110 - DEM" precincts, a voting instruction
- * read as Vote For); EeResults_MatchPrecinctName files "110BS3" under precinct 110; an
+ * read as Vote For); EeResults_MatchPrecinctName files "110BS3" under precinct 110 and "112132" under 112; an
  * Electionware summary with no footer (JasperReports Creator) reads its pieced number, its
  * rows printed as one string with the percentage and its three-line headings (tag: respdf). */
 static int test_results_pdf(void)
@@ -12532,7 +12532,13 @@ static int test_results_pdf(void)
         const wchar_t *m1 = EeResults_MatchPrecinctName(&res[0], L"110BS3");
         const wchar_t *m2 = EeResults_MatchPrecinctName(&res[0], L"110-DEM");
         const wchar_t *m3 = EeResults_MatchPrecinctName(&res[0], L"1100");
-        if (m1 == NULL || wcscmp(m1, L"110") != 0 || m2 == NULL || wcscmp(m2, L"110") != 0 || m3 != NULL)
+        /* precinct + 3-digit ballot style with no separator (Tarrant's "2112132"): the
+         * precincts (110, 112) are all 3 digits, so a 6-digit name counts for its first 3 */
+        const wchar_t *m4 = EeResults_MatchPrecinctName(&res[0], L"112132");
+        const wchar_t *m5 = EeResults_MatchPrecinctName(&res[0], L"11013");
+        const wchar_t *m6 = EeResults_MatchPrecinctName(&res[0], L"999132");
+        if (m1 == NULL || wcscmp(m1, L"110") != 0 || m2 == NULL || wcscmp(m2, L"110") != 0 || m3 != NULL ||
+            m4 == NULL || wcscmp(m4, L"112") != 0 || m5 != NULL || m6 != NULL)
         {
             wprintf(L"respdf: precinct matching\n");
             goto done;

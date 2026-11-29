@@ -5,10 +5,13 @@
  *        Dominion) behind a progress window with the ballot records read and Cancel, and opens a
  *        window of its own: every column of the files, a heading click to sort (again to
  *        reverse), Copy (Ctrl+C, or the right-click menu), File > Close Cast Vote Records,
+ *        File > Export Cast Vote Records... and the right-click Export Selected... (CSV or
+ *        TSV),
  *        Filter... (Ctrl+L; the shared Filter window, Windows' CVR rules) and Reset Filter,
  *        Reports (Tabulate All / Filtered CVR Votes, Tabulate (Filtered) Ranked-Choice
  *        Contests, the Batch, Precinct, Ballot Style, Polling Place, Device Serial and Voting
- *        Type reports with Include / Exclude), Edit > Options...
+ *        Type reports with Include / Exclude; each with Export Selected... / Export All...),
+ *        Edit > Options...
  *        (CVR Report Options), and Windows' status line. The loader's note (a scanned Hart PDF's OCR) follows in a message.
  *        The rows come from the engine through ee_ui_cvr.h (plain C).
  */
@@ -149,6 +152,92 @@ static void copy_selection(CvrWindow *cw)
     g_free(rows);
 }
 
+/* -------------------------------------------------------------------------- */
+/* Export (Windows' File > Export Cast Vote Records... and the right-click    */
+/* Export Selected...: the rows shown, in the order shown, as CSV or TSV)     */
+/* -------------------------------------------------------------------------- */
+
+static void cvr_export_to(CvrWindow *cw, const char *path, const uint32_t *rows, guint n)
+{
+    char err[256];
+    gint64 started = g_get_monotonic_time();
+    long wrote = EeUiCvr_Export(cw->cvr, path, rows, n, export_delim(path), err, sizeof(err));
+    if (wrote < 0)
+    {
+        fprintf(stderr, "cvr export: %s\n", err);
+        alert(cw->window, err, NULL);
+        return;
+    }
+    fprintf(stderr,
+            "exported %ld records in %.2f s\n",
+            wrote,
+            (g_get_monotonic_time() - started) / 1e6);
+}
+
+typedef struct CvrExport
+{
+    CvrWindow *cw;
+    uint32_t *rows; /* Export Selected...'s (display rows), or NULL */
+    guint n;
+} CvrExport;
+
+static void on_cvr_export_chosen(GObject *source, GAsyncResult *result, gpointer user)
+{
+    CvrExport *e = (CvrExport *)user;
+    GFile *file = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(source), result, NULL);
+    if (file != NULL)
+    {
+        char *path = g_file_get_path(file);
+        if (path != NULL && !e->cw->closed)
+        {
+            char *named = export_named(path);
+            cvr_export_to(e->cw, named, e->rows, e->n);
+            g_free(named);
+        }
+        g_free(path);
+        g_object_unref(file);
+    }
+    cvr_unref(e->cw);
+    g_free(e->rows);
+    g_free(e);
+}
+
+/* where to save it (UTF-8 CSV or TSV, Windows' suggested name), then the file; nothing when
+ * no row is shown or selected, as on Windows */
+static void cvr_export(CvrWindow *cw, gboolean selection)
+{
+    CvrExport *e;
+    GtkFileDialog *d;
+    GListModel *filters;
+    char name[512];
+    if (EeUiCvr_Rows(cw->cvr) == 0 || EeUiCvr_Columns(cw->cvr) == 0)
+    {
+        return;
+    }
+    e = g_new0(CvrExport, 1);
+    if (selection)
+    {
+        e->rows = view_selection(cw->view, cw->rows->count, &e->n);
+        if (e->n == 0)
+        {
+            g_free(e->rows);
+            g_free(e);
+            return;
+        }
+    }
+    e->cw = cw;
+    cw->refs++;
+    d = gtk_file_dialog_new();
+    filters = export_filters();
+    EeUiCvr_ExportName(cw->cvr, selection, name, sizeof(name));
+    gtk_file_dialog_set_title(d, "Export");
+    gtk_file_dialog_set_filters(d, filters);
+    gtk_file_dialog_set_initial_name(d, name);
+    gtk_file_dialog_save(d, cw->window, NULL, on_cvr_export_chosen, e);
+    g_object_unref(filters);
+    g_object_unref(d);
+}
+
 static gboolean drop_menu(gpointer user)
 {
     CvrWindow *cw = (CvrWindow *)user;
@@ -169,8 +258,8 @@ static void on_menu_closed(GtkPopover *popover, gpointer user)
     g_idle_add(drop_menu, cw); /* (later: the menu's action runs after "closed") */
 }
 
-/* the right-click menu, as on Windows: Copy (the row clicked selected first; Export
- * Selected... comes with the export) */
+/* the right-click menu, as on Windows: Copy, Export Selected... (the row clicked selected
+ * first) */
 static void on_right_click(GtkGestureClick *g, int n_press, double x, double y, gpointer user)
 {
     CvrWindow *cw = (CvrWindow *)user;
@@ -191,6 +280,9 @@ static void on_right_click(GtkGestureClick *g, int n_press, double x, double y, 
     menu = g_menu_new();
     section = g_menu_new();
     g_menu_append(section, "Copy", "win.copy");
+    menu_section(menu, section);
+    section = g_menu_new();
+    g_menu_append(section, "Export Selected\xE2\x80\xA6", "win.export-selected");
     menu_section(menu, section);
     if (cw->menu != NULL)
     {
@@ -327,6 +419,17 @@ static void action_quit(GSimpleAction *action, GVariant *param, gpointer user)
     (void)action;
     (void)param;
     g_application_quit(G_APPLICATION(((CvrWindow *)user)->app));
+}
+
+/* File > Export Cast Vote Records... and the right-click Export Selected... */
+static void action_export(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    CvrWindow *cw = (CvrWindow *)user;
+    (void)param;
+    if (!cw->closed)
+    {
+        cvr_export(cw, strcmp(g_action_get_name(G_ACTION(action)), "export-selected") == 0);
+    }
 }
 
 static void action_copy(GSimpleAction *action, GVariant *param, gpointer user)
@@ -607,6 +710,83 @@ static void report_filter(CvrReportWin *rw, gboolean exclude)
     }
 }
 
+static void report_export_to(CvrReportWin *rw, const char *path, const uint32_t *rows, guint n)
+{
+    char err[256];
+    long wrote = EeUiCvrReport_Export(rw->rep, path, rows, n, export_delim(path), err, sizeof(err));
+    if (wrote < 0)
+    {
+        fprintf(stderr, "report export: %s\n", err);
+        alert(rw->win, err, NULL);
+        return;
+    }
+    fprintf(stderr, "exported %ld report rows\n", wrote);
+}
+
+typedef struct ReportExport
+{
+    CvrReportWin *rw;
+    uint32_t *rows; /* Export Selected...'s, or NULL: all */
+    guint n;
+} ReportExport;
+
+static void on_report_export_chosen(GObject *source, GAsyncResult *result, gpointer user)
+{
+    ReportExport *e = (ReportExport *)user;
+    GFile *file = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(source), result, NULL);
+    if (file != NULL)
+    {
+        char *path = g_file_get_path(file);
+        if (path != NULL && !e->rw->closed)
+        {
+            char *named = export_named(path);
+            report_export_to(e->rw, named, e->rows, e->n);
+            g_free(named);
+        }
+        g_free(path);
+        g_object_unref(file);
+    }
+    report_unref(e->rw);
+    g_free(e->rows);
+    g_free(e);
+}
+
+/* Export Selected... / Export All... (Windows' App_ExportCvrTabReport, App_ExportCvrValueReport,
+ * App_ExportCvrRcvReport): where to save it (CSV or TSV), then the file */
+static void report_export(CvrReportWin *rw, gboolean selection)
+{
+    ReportExport *e;
+    GtkFileDialog *d;
+    GListModel *filters;
+    char name[512];
+    if (EeUiCvrReport_Rows(rw->rep) == 0)
+    {
+        return;
+    }
+    e = g_new0(ReportExport, 1);
+    if (selection)
+    {
+        e->rows = view_selection(rw->view, rw->rows->count, &e->n);
+        if (e->n == 0)
+        {
+            g_free(e->rows);
+            g_free(e);
+            return;
+        }
+    }
+    e->rw = rw;
+    rw->refs++;
+    d = gtk_file_dialog_new();
+    filters = export_filters();
+    EeUiCvrReport_ExportName(rw->rep, selection, name, sizeof(name));
+    gtk_file_dialog_set_title(d, "Export");
+    gtk_file_dialog_set_filters(d, filters);
+    gtk_file_dialog_set_initial_name(d, name);
+    gtk_file_dialog_save(d, rw->win, NULL, on_report_export_chosen, e);
+    g_object_unref(filters);
+    g_object_unref(d);
+}
+
 static void report_action(GSimpleAction *action, GVariant *param, gpointer user)
 {
     CvrReportWin *rw = (CvrReportWin *)user;
@@ -623,6 +803,10 @@ static void report_action(GSimpleAction *action, GVariant *param, gpointer user)
     else if (strcmp(name, "include") == 0 || strcmp(name, "exclude") == 0)
     {
         report_filter(rw, name[0] == 'e');
+    }
+    else if (strcmp(name, "export-selected") == 0 || strcmp(name, "export-all") == 0)
+    {
+        report_export(rw, strcmp(name, "export-selected") == 0);
     }
 }
 
@@ -646,8 +830,8 @@ static void on_report_menu_closed(GtkPopover *popover, gpointer user)
     g_idle_add(report_drop_menu, rw); /* (later: the menu's action runs after "closed") */
 }
 
-/* the right-click menu, as on Windows: Copy; a value report's Include / Exclude "<value>"
- * (the row clicked selected first; Export Selected... and Export All... come with the export) */
+/* the right-click menu, as on Windows: Copy; a value report's Include / Exclude "<value>";
+ * Export Selected..., Export All... (the row clicked selected first) */
 static void on_report_right_click(GtkGestureClick *g,
                                   int n_press,
                                   double x,
@@ -683,6 +867,10 @@ static void on_report_right_click(GtkGestureClick *g,
         g_menu_append(section, text, "report.exclude");
         menu_section(menu, section);
     }
+    section = g_menu_new();
+    g_menu_append(section, "Export Selected\xE2\x80\xA6", "report.export-selected");
+    g_menu_append(section, "Export All\xE2\x80\xA6", "report.export-all");
+    menu_section(menu, section);
     if (rw->menu != NULL)
     {
         gtk_widget_unparent(rw->menu);
@@ -830,6 +1018,8 @@ static CvrReportWin *report_window_new(CvrWindow *cw, EeUiCvrReport *rep)
         {"copy", report_action, NULL, NULL, NULL, {0}},
         {"include", report_action, NULL, NULL, NULL, {0}},
         {"exclude", report_action, NULL, NULL, NULL, {0}},
+        {"export-selected", report_action, NULL, NULL, NULL, {0}},
+        {"export-all", report_action, NULL, NULL, NULL, {0}},
     };
     CvrReportWin *rw = g_new0(CvrReportWin, 1);
     GSimpleActionGroup *group;
@@ -1211,6 +1401,13 @@ static void on_destroy(GtkWidget *widget, gpointer user)
 
 static gboolean snapshot_png(gpointer user);
 
+/* --cvr-report's window (NULL: none, or it did not open) */
+static CvrReportWin *snapshot_report(CvrWindow *cw)
+{
+    int k = cw->snap.report;
+    return k >= 8 ? cw->rcv : k >= 6 ? cw->tab : k >= 0 ? cw->values[k] : NULL;
+}
+
 /* --snapshot: what the menus would do (a heading click, rules, the Filter window), then the
  * PNG */
 static gboolean snapshot_actions(gpointer user)
@@ -1308,6 +1505,19 @@ static gboolean snapshot_actions(gpointer user)
             g_list_model_items_changed(G_LIST_MODEL(rw->rows), 0, rw->rows->count, rw->rows->count);
         }
     }
+    if (s->export_to != NULL)
+    {
+        /* --export <file>: the report's Export All..., or File > Export Cast Vote Records...
+         * (the rows shown), without the dialog */
+        if (snapshot_report(cw) != NULL)
+        {
+            report_export_to(snapshot_report(cw), s->export_to, NULL, 0);
+        }
+        else if (s->report < 0)
+        {
+            cvr_export_to(cw, s->export_to, NULL, 0);
+        }
+    }
     if (s->options_window)
     {
         show_options(cw);
@@ -1332,10 +1542,7 @@ static gboolean snapshot_actions(gpointer user)
 static gboolean snapshot_png(gpointer user)
 {
     CvrWindow *cw = (CvrWindow *)user;
-    CvrReportWin *report = cw->snap.report >= 8   ? cw->rcv
-                           : cw->snap.report >= 6 ? cw->tab
-                           : cw->snap.report >= 0 ? cw->values[cw->snap.report]
-                                                  : NULL;
+    CvrReportWin *report = snapshot_report(cw);
     GtkWindow *target = cw->options != NULL  ? cw->options->win
                         : cw->filter != NULL ? ee_gtk_filter_window_widget(cw->filter)
                         : report != NULL     ? report->win
@@ -1365,6 +1572,8 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
         {"close", action_close, NULL, NULL, NULL, {0}},
         {"quit", action_quit, NULL, NULL, NULL, {0}},
         {"copy", action_copy, NULL, NULL, NULL, {0}},
+        {"export", action_export, NULL, NULL, NULL, {0}},
+        {"export-selected", action_export, NULL, NULL, NULL, {0}},
         {"about", action_about, NULL, NULL, NULL, {0}},
         {"filter", action_filter, NULL, NULL, NULL, {0}},
         {"reset-filter", action_reset_filter, NULL, NULL, NULL, {0}},
@@ -1412,13 +1621,14 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
                                           "win.filter",
                                           filter_accels); /* (Ctrl+L, as on Windows) */
 
-    /* the menu: Windows' File, Edit, Filter and Reports (its ranked-choice rounds, Compare and Help
-     * come with their steps) */
+    /* the menu: Windows' File, Edit, Filter and Reports (Compare and Help come with their
+     * steps) */
     g_menu_append(file, "Open Voter List\xE2\x80\xA6", "win.open");
     g_menu_append(file, "Open Cast Vote Records\xE2\x80\xA6", "win.open-cvr");
     g_menu_append(file, "Open Voter Roster\xE2\x80\xA6", "win.open-roster");
     g_menu_append(file, "Open Election Results\xE2\x80\xA6", "win.open-results");
     g_menu_append(file, "Close Cast Vote Records", "win.close");
+    g_menu_append(file, "Export Cast Vote Records\xE2\x80\xA6", "win.export");
     g_menu_append(file, "Quit", "win.quit");
     g_menu_append(edit, "Copy", "win.copy");
     g_menu_append(options, "Options\xE2\x80\xA6", "win.options");

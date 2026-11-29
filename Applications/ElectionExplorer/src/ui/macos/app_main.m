@@ -88,7 +88,8 @@
  *   applies them); `--filter-window`, `--load-filter` and `--export-filter` as for a voter list;
  *   `--cvr-report tabulate|tabulate-filtered|rcv|rcv-filtered|batch|precinct|ballot-style|
  *   polling-place|device-serial|voting-type` makes it of that report (then `--sort` clicks its
- *   heading);
+ *   heading); `--export <file>` does File > Export Cast Vote Records... (with --cvr-report the
+ *   report's Export All...) without the sheet;
  *   `--options-window` of the Settings sheet; `--merge-writeins 0|1` and `--party-first rep|dem`
  *   set the options, unsaved.
  *
@@ -3804,6 +3805,8 @@ static void app_window_closed(EeVoterWindow *w);
     [file addItemWithTitle:@"Export Election Results…" action:@selector(exportResults:) keyEquivalent:@""].tag =
         EE_MENU_RESULTS;
     [file addItemWithTitle:@"Export Compare…" action:@selector(exportCompare:) keyEquivalent:@""].tag = EE_MENU_RESCMP;
+    [file addItemWithTitle:@"Export Cast Vote Records…" action:@selector(exportCvr:) keyEquivalent:@""].tag =
+        EE_MENU_CVR;
     [file addItem:[NSMenuItem separatorItem]];
     [file addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
     fileItem.submenu = file;
@@ -4087,6 +4090,7 @@ static void app_window_closed(EeVoterWindow *w);
             snap.optionsWindow = self.snapshotOptionsWindow;
             snap.mergeWriteins = self.cvrMergeWriteins;
             snap.partyFirst = self.resultsSnapshot.partyFirst;
+            snap.exportTo = self.snapshotExport;
         }
         [EeCvrWindow openPaths:self.pendingFiles over:self.main.window snapshot:snap];
         return;

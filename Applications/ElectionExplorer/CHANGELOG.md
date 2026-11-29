@@ -30,6 +30,16 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-12-02 — macOS and Linux: the CVR window's Export (step 5)
+- **What:** File > Export Cast Vote Records... and the right-click Export Selected... in the macOS and Linux CVR window, and the right-click Export Selected... / Export All... in its tabulation, value report and ranked-choice rounds windows, as on Windows: UTF-8 CSV or TSV with a byte order mark, the rows shown in the order shown (the filter's while a rule is on), Windows' suggested names and messages. A CVR export opens again as the same contests.
+- **Where:**
+  - `src/ui/ee_ui_cvr.{h,c}`: `EeUiCvr_ExportName`, `EeUiCvr_Export` (the engine's `EeCvr_FormatDelimitedUtf8`), `EeUiCvrReport_ExportName`, `EeUiCvrReport_Export` (Windows' `App_ExportCvrWindow`, `App_ExportReportModel`, `App_WriteExportUtf8`); the self-test's exports and the export opened again.
+  - `src/ui/gtk/cvr_window.c`: the File item, the right-click items and the save dialog; `app_gtk.h`, `app_main.c`: `--export` with `--cvr`.
+  - `src/ui/macos/cvr_window.m`, `app_main.m`, `app_mac.h`: the same, with the save sheet.
+  - `.github/workflows/election-explorer.yml`: the export lines checked on both runners.
+- **Checked:** Linux and Mac, Debug and Release, no warnings; `--selftest-cvr` the same on both for both samples; `--export` files the same byte for byte on both; Hays, Tarrant, Travis and San Francisco exports each opened again as the same records, cells and tabulation (San Francisco's 1.6 million records in 4.1 s); Linux `ctest` and the CI step pass on both.
+- **Details:** [cross-platform-design.md, "The CVR window"](docs/cross-platform-design.md#the-cvr-window-2026-11-28).
+
 ### 2026-12-01 — macOS and Linux: the CVR window's ranked-choice rounds (step 4)
 - **What:** Reports > Tabulate Ranked-Choice Contests... and Tabulate Filtered Ranked-Choice Contests... in the macOS and Linux CVR window, as on Windows: each "(Rank N)" contest by single-winner instant runoff (the engine's San Francisco rules), for every record or the filter's, in an "RCV Tabulation" window: a row per candidate in finishing order with its result and each round's votes, then the continuing, blank, exhausted, overvote and non-transferable totals; Copy; one window per CVR window, counted again when asked for again.
 - **Where:**

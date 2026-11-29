@@ -168,7 +168,7 @@ jobs:
           grep -qF "compare export to a missing folder: -1 Could not create the export file." results.txt
           grep -qF "compare with the last file status: 11 match  •  1 differ  •  0 only in this window  •  0 only in the other  •  1 not reported by one side" results.txt
           grep -qF "[1] DEM Governor | Ben Ortiz |  |  | 45 | 46 | +1 | Differs |" results.txt
-      - name: CVR window self-test (made-up ES&S CSVs)
+      - name: CVR window self-test, reports and exports (made-up ES&S CSVs)
         run: |
           ../Build/linux-x64-release/ElectionExplorer/election-explorer --selftest-cvr test/sample_cvr.csv > cvr.txt
           cat cvr.txt
@@ -220,6 +220,22 @@ jobs:
           grep -qF "report row 8: Mayor | Non Transferable Total |  | 2 | 2 | 3" rcv.txt
           grep -qF "report: \"RCV Tabulation (Filtered) — sample_cvr_rcv.csv — Cast Vote Records\", 1000 wide, 9 rows, sortable 0, sorted by -1 ascending 1" rcv.txt
           grep -qF "report row 0: Mayor | Ada Diaz | Winner (majority in round 1) | 4 | 4 | 4" rcv.txt
+          grep -qF "export name: sample_cvr-All_Records.csv | sample_cvr-Selected_Records.csv" cvr.txt
+          grep -qF "export all: 12 records" cvr.txt
+          grep -qF "export line: (BOM) Cast Vote Record,Precinct,Ballot Style,Governor,\"Council Member, City of Sample\",,City of Sample Proposition A,County Judge (CRLF)" cvr.txt
+          grep -qF "export opened again: the same 12 records, 8 columns, cells and tabulation (17 rows)" cvr.txt
+          grep -qF "export selected (TSV): 2 records" cvr.txt
+          grep -qF "export line: 12|103|Ballot Style 3|overvote||||Gus Hall (CRLF)" cvr.txt
+          grep -qF "export filtered: sample_cvr-Filtered_Records.csv, 4 records" cvr.txt
+          grep -qF "report export name: sample_cvr-All_Contests.csv | sample_cvr-Selected_Contests.csv" cvr.txt
+          grep -qF "report export line: (BOM) Contest,Selection,Votes (CRLF)" cvr.txt
+          grep -qF "report export name: sample_cvr-All_Precincts.csv | sample_cvr-Selected_Precincts.csv" cvr.txt
+          grep -qF "report export line: (BOM) Precinct|Number of Ballot Records (CRLF)" cvr.txt
+          grep -qF "export to a missing folder: -1: Could not create the export file." cvr.txt
+          grep -qF "export opened again: the same 15 records, 7 columns, cells and tabulation (18 rows)" rcv.txt
+          grep -qF "report export name: sample_cvr_rcv-All_RCV_Rounds.csv | sample_cvr_rcv-Selected_RCV_Rounds.csv" rcv.txt
+          grep -qF "report export line: (BOM) Contest,Candidate,Result,Round 1,Round 2,Round 3 (CRLF)" rcv.txt
+          grep -qF "report export line: Mayor,Ada Diaz,Winner (majority in round 3),4,5,7 (CRLF)" rcv.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -363,7 +379,7 @@ jobs:
           grep -qF "compare export to a missing folder: -1 Could not create the export file." results.txt
           grep -qF "compare with the last file status: 11 match  •  1 differ  •  0 only in this window  •  0 only in the other  •  1 not reported by one side" results.txt
           grep -qF "[1] DEM Governor | Ben Ortiz |  |  | 45 | 46 | +1 | Differs |" results.txt
-      - name: CVR window self-test (made-up ES&S CSVs)
+      - name: CVR window self-test, reports and exports (made-up ES&S CSVs)
         run: |
           "../Build/mac-universal-release/ElectionExplorer/Election Explorer.app/Contents/MacOS/Election Explorer" --selftest-cvr test/sample_cvr.csv > cvr.txt
           cat cvr.txt
@@ -415,3 +431,19 @@ jobs:
           grep -qF "report row 8: Mayor | Non Transferable Total |  | 2 | 2 | 3" rcv.txt
           grep -qF "report: \"RCV Tabulation (Filtered) — sample_cvr_rcv.csv — Cast Vote Records\", 1000 wide, 9 rows, sortable 0, sorted by -1 ascending 1" rcv.txt
           grep -qF "report row 0: Mayor | Ada Diaz | Winner (majority in round 1) | 4 | 4 | 4" rcv.txt
+          grep -qF "export name: sample_cvr-All_Records.csv | sample_cvr-Selected_Records.csv" cvr.txt
+          grep -qF "export all: 12 records" cvr.txt
+          grep -qF "export line: (BOM) Cast Vote Record,Precinct,Ballot Style,Governor,\"Council Member, City of Sample\",,City of Sample Proposition A,County Judge (CRLF)" cvr.txt
+          grep -qF "export opened again: the same 12 records, 8 columns, cells and tabulation (17 rows)" cvr.txt
+          grep -qF "export selected (TSV): 2 records" cvr.txt
+          grep -qF "export line: 12|103|Ballot Style 3|overvote||||Gus Hall (CRLF)" cvr.txt
+          grep -qF "export filtered: sample_cvr-Filtered_Records.csv, 4 records" cvr.txt
+          grep -qF "report export name: sample_cvr-All_Contests.csv | sample_cvr-Selected_Contests.csv" cvr.txt
+          grep -qF "report export line: (BOM) Contest,Selection,Votes (CRLF)" cvr.txt
+          grep -qF "report export name: sample_cvr-All_Precincts.csv | sample_cvr-Selected_Precincts.csv" cvr.txt
+          grep -qF "report export line: (BOM) Precinct|Number of Ballot Records (CRLF)" cvr.txt
+          grep -qF "export to a missing folder: -1: Could not create the export file." cvr.txt
+          grep -qF "export opened again: the same 15 records, 7 columns, cells and tabulation (18 rows)" rcv.txt
+          grep -qF "report export name: sample_cvr_rcv-All_RCV_Rounds.csv | sample_cvr_rcv-Selected_RCV_Rounds.csv" rcv.txt
+          grep -qF "report export line: (BOM) Contest,Candidate,Result,Round 1,Round 2,Round 3 (CRLF)" rcv.txt
+          grep -qF "report export line: Mayor,Ada Diaz,Winner (majority in round 3),4,5,7 (CRLF)" rcv.txt

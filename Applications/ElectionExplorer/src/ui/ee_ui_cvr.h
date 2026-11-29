@@ -118,6 +118,32 @@ extern "C"
     char *EeUiCvr_CopyText(const EeUiCvr *c, const uint32_t *rows, uint32_t n);
 
     /* ---------------------------------------------------------------------- */
+    /* Export (Windows' File > Export Cast Vote Records... and the right-click */
+    /* Export Selected...)                                                    */
+    /* ---------------------------------------------------------------------- */
+
+    /** The export's suggested name, Windows': "<first file's name>-All_Records.csv"
+     * ("-Filtered_Records" while a rule narrows the view, "-Selected_Records" for Export
+     * Selected...), the name without its extension. */
+    void EeUiCvr_ExportName(const EeUiCvr *c, int selection, char *out, size_t cap);
+
+    /**
+     * Export display rows @p rows (NULL: every row shown, in the order shown) to @p path_utf8 as
+     * Windows' App_ExportCvrWindow writes it: a UTF-8 byte order mark, a heading row (a "vote for
+     * N" contest's later columns headed blank, as the files have them, so the export opens again
+     * as the same contests), every column, @p delim ',' (CSV) or '\t' (TSV) between fields,
+     * quoted when needed, "\r\n" lines. Returns the records written, or -1 with Windows'
+     * message in @p err.
+     */
+    long EeUiCvr_Export(const EeUiCvr *c,
+                        const char *path_utf8,
+                        const uint32_t *rows,
+                        uint32_t n,
+                        char delim,
+                        char *err,
+                        size_t errcap);
+
+    /* ---------------------------------------------------------------------- */
     /* Filter (Windows' CVR Filter window, "Election Explorer CVR Filter":     */
     /* "is" / "is not" rules on any column, Include or Exclude)                */
     /* ---------------------------------------------------------------------- */
@@ -307,6 +333,24 @@ extern "C"
     /** Copy: the rows given, every column, tab-separated, CR LF after each (malloc'd). */
     char *EeUiCvrReport_CopyText(const EeUiCvrReport *r, const uint32_t *rows, uint32_t n);
 
+    /** Export Selected... / Export All...'s suggested name, Windows': "<first file's
+     * name>-All_Contests.csv" for a tabulation, "-All_RCV_Rounds.csv" for the ranked-choice
+     * rounds, "-All_Precincts.csv" (Batches, Ballot_Styles, Polling_Places, Device_Serials,
+     * Voting_Types) for a value report; "Selected" for Export Selected.... */
+    void EeUiCvrReport_ExportName(const EeUiCvrReport *r, int selection, char *out, size_t cap);
+
+    /** Export Selected... (@p rows, shown positions) or Export All... (@p rows NULL) to
+     * @p path_utf8 as Windows' App_ExportReportModel writes it: a UTF-8 byte order mark, the
+     * headings, the rows in the order shown, @p delim between fields (quoted when needed),
+     * "\r\n" lines. Returns the rows written, or -1 with Windows' message in @p err. */
+    long EeUiCvrReport_Export(const EeUiCvrReport *r,
+                              const char *path_utf8,
+                              const uint32_t *rows,
+                              uint32_t n,
+                              char delim,
+                              char *err,
+                              size_t errcap);
+
     /** A value report's right-click item for @p row: Include "<value>" (Exclude with
      * @p exclude; a long value cut short, as on Windows). */
     void EeUiCvrReport_MenuText(const EeUiCvrReport *r,
@@ -327,7 +371,7 @@ extern "C"
     /**
      * --selftest-cvr: load the files as one CVR without a window and print what the CVR window
      * would show (the title, status line, columns, rows, sorts, Copy, filters and saved
-     * filters, reports); times on stderr. Returns
+     * filters, reports, the exports and the export opened again); times on stderr. Returns
      * 0 on success.
      */
     int EeUiCvr_SelfTest(const char *const *paths_utf8, uint32_t n);

@@ -135,6 +135,9 @@ enum
 @property(assign) BOOL optionsWindow;         /* --options-window: the PNG is of the Settings sheet */
 @property(assign) int mergeWriteins;          /* --merge-writeins 0|1: as the sheet's OK, unsaved; -1 */
 @property(assign) int partyFirst;             /* --party-first rep|dem: the same; -1 for none */
+@property(copy) NSString *exportTo;           /* --export <file>: File > Export Cast Vote Records...
+                                               * (with --cvr-report the report's Export All...),
+                                               * without the sheet */
 @end
 
 /* Windows' CVR window (cvr_window.m) */
@@ -155,6 +158,9 @@ enum
 - (IBAction)tabulateRcvFiltered:(id)sender;
 - (IBAction)showCvrReport:(NSMenuItem *)sender; /* (representedObject: EE_UI_CVRREP_*) */
 - (IBAction)showOptions:(id)sender;
+
+/* File > Export Cast Vote Records... */
+- (IBAction)exportCvr:(id)sender;
 @end
 
 /* a CVR window's tabulation or value report (cvr_window.m): its kind of window for the menu bar */

@@ -4,10 +4,12 @@
  *        "CVR loading"): File > Open Cast Vote Records... loads one vendor's files (ES&S, Hart,
  *        Dominion) behind a progress sheet with the ballot records read and Cancel, and opens a
  *        window of its own: every column of the files, a heading click to sort (again to
- *        reverse), Copy (Cmd-C, or the right-click menu), Close, Filter... (Cmd-L; the shared
+ *        reverse), Copy (Cmd-C, or the right-click menu), Close, File > Export Cast Vote
+ *        Records... and the right-click Export Selected... (CSV or TSV), Filter... (Cmd-L; the shared
  *        Filter sheet, Windows' CVR rules) and Reset Filter, Reports (Tabulate All / Filtered
  *        CVR Votes, Tabulate (Filtered) Ranked-Choice Contests, the Batch, Precinct, Ballot Style, Polling Place, Device Serial and Voting
- *        Type reports with Include / Exclude), Settings (Windows' CVR Report Options), and
+ *        Type reports with Include / Exclude; each with Export Selected... / Export All...),
+ *        Settings (Windows' CVR Report Options), and
  *        Windows' status line. The
  *        loader's note (a scanned Hart PDF's OCR) follows in a message. The rows come from the
  *        engine through ee_ui_cvr.h (plain C). Compiled with ARC.
@@ -24,6 +26,12 @@
 static NSString *ns_utf8(const char *s)
 {
     return [NSString stringWithUTF8String:s != NULL ? s : ""] ?: @"";
+}
+
+/* --export's field separator: tabs for a .tsv, else commas */
+static char snapshot_delim(NSString *path)
+{
+    return [path.pathExtension caseInsensitiveCompare:@"tsv"] == NSOrderedSame ? '\t' : ',';
 }
 
 @implementation EeCvrSnapshot
@@ -312,8 +320,91 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
     [self filterSelected:YES];
 }
 
-/* the right-click menu, as on Windows: Copy; a value report's Include / Exclude "<value>" (the
- * row clicked selected first; Export Selected... and Export All... come with the export) */
+- (void)alert:(NSString *)message
+{
+    NSAlert *a = [[NSAlert alloc] init];
+    a.messageText = message;
+    [a beginSheetModalForWindow:self.window completionHandler:nil];
+}
+
+/* Export Selected... (@p rows) or Export All... (nil) to @p path (Windows' App_ExportCvrTabReport,
+ * App_ExportCvrValueReport, App_ExportCvrRcvReport) */
+- (BOOL)exportTo:(NSString *)path rows:(NSData *)rows delim:(char)delim
+{
+    char err[256];
+    long wrote = EeUiCvrReport_Export(self.rep, path.fileSystemRepresentation,
+                                      rows != nil ? (const uint32_t *)rows.bytes : NULL,
+                                      (uint32_t)(rows.length / sizeof(uint32_t)), delim, err, sizeof(err));
+    if (wrote < 0)
+    {
+        fprintf(stderr, "report export: %s\n", err);
+        [self alert:ns_utf8(err)];
+        return NO;
+    }
+    fprintf(stderr, "exported %ld report rows\n", wrote);
+    return YES;
+}
+
+/* a save sheet with the file type (UTF-8 CSV or TSV) and Windows' suggested name */
+- (void)exportRows:(BOOL)selection
+{
+    NSSavePanel *panel;
+    NSView *extra;
+    NSPopUpButton *type;
+    NSMutableData *rows = nil;
+    char name[512];
+    if (EeUiCvrReport_Rows(self.rep) == 0 || self.window.attachedSheet != nil)
+    {
+        return;
+    }
+    if (selection)
+    {
+        rows = [self selectedRows];
+        if (rows.length == 0)
+        {
+            return;
+        }
+    }
+    panel = [NSSavePanel savePanel];
+    panel.title = @"Export";
+    EeUiCvrReport_ExportName(self.rep, selection, name, sizeof(name));
+    panel.nameFieldStringValue = ns_utf8(name);
+    extra = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 420, 36)];
+    type = export_type_popup(extra, self);
+    panel.accessoryView = extra;
+    [panel beginSheetModalForWindow:self.window
+                  completionHandler:^(NSModalResponse r) {
+                    NSString *path = panel.URL.path;
+                    char delim;
+                    if (r != NSModalResponseOK || path == nil)
+                    {
+                        return;
+                    }
+                    delim = export_delim(&path, type.indexOfSelectedItem);
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                      /* (after the panel has gone, so a message can take its place) */
+                      [self exportTo:path rows:rows delim:delim];
+                    });
+                  }];
+}
+
+- (void)exportTypeChanged:(NSPopUpButton *)type
+{
+    export_type_changed(type);
+}
+
+- (IBAction)exportSelected:(id)sender
+{
+    [self exportRows:YES];
+}
+
+- (IBAction)exportAll:(id)sender
+{
+    [self exportRows:NO];
+}
+
+/* the right-click menu, as on Windows: Copy; a value report's Include / Exclude "<value>";
+ * Export Selected..., Export All... (the row clicked selected first) */
 - (void)menuNeedsUpdate:(NSMenu *)menu
 {
     NSInteger row = self.table.clickedRow;
@@ -336,6 +427,9 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
         EeUiCvrReport_MenuText(self.rep, (uint32_t)row, 1, text, sizeof(text));
         [menu addItemWithTitle:ns_utf8(text) action:@selector(excludeSelected:) keyEquivalent:@""].target = self;
     }
+    [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItemWithTitle:@"Export Selected…" action:@selector(exportSelected:) keyEquivalent:@""].target = self;
+    [menu addItemWithTitle:@"Export All…" action:@selector(exportAll:) keyEquivalent:@""].target = self;
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item
@@ -344,6 +438,10 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
         item.action == @selector(excludeSelected:))
     {
         return self.table.numberOfSelectedRows > 0 && (item.action == @selector(copy:) || self.owner != nil);
+    }
+    if (item.action == @selector(exportSelected:))
+    {
+        return self.table.numberOfSelectedRows > 0;
     }
     return YES;
 }
@@ -678,8 +776,92 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
     }
 }
 
-/* the right-click menu, as on Windows: Copy (the row clicked selected first; Export Selected...
- * comes with the export) */
+/* ---- Export (Windows' File > Export Cast Vote Records... and the right-click Export
+ * Selected...: the rows shown, in the order shown, as CSV or TSV) ---- */
+
+/* the rows shown (or @p rows, display rows) to @p path */
+- (BOOL)exportTo:(NSString *)path rows:(NSData *)rows delim:(char)delim
+{
+    char err[256];
+    CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
+    long wrote = EeUiCvr_Export(self.cvr, path.fileSystemRepresentation,
+                                rows != nil ? (const uint32_t *)rows.bytes : NULL,
+                                (uint32_t)(rows.length / sizeof(uint32_t)), delim, err, sizeof(err));
+    if (wrote < 0)
+    {
+        fprintf(stderr, "cvr export: %s\n", err);
+        [self alert:ns_utf8(err)];
+        return NO;
+    }
+    fprintf(stderr, "exported %ld records in %.2f s\n", wrote, CFAbsoluteTimeGetCurrent() - started);
+    return YES;
+}
+
+/* a save sheet with the file type (UTF-8 CSV or TSV) and Windows' suggested name; nothing when
+ * no row is shown or selected, as on Windows */
+- (void)exportRows:(BOOL)selection
+{
+    NSSavePanel *panel;
+    NSView *extra;
+    NSPopUpButton *type;
+    NSMutableData *rows = nil;
+    char name[512];
+    if (EeUiCvr_Rows(self.cvr) == 0 || EeUiCvr_Columns(self.cvr) == 0 || self.window.attachedSheet != nil)
+    {
+        return;
+    }
+    if (selection)
+    {
+        rows = [NSMutableData data];
+        [self.table.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+          uint32_t r = (uint32_t)i;
+          [rows appendBytes:&r length:sizeof(r)];
+        }];
+        if (rows.length == 0)
+        {
+            return;
+        }
+    }
+    panel = [NSSavePanel savePanel];
+    panel.title = @"Export";
+    EeUiCvr_ExportName(self.cvr, selection, name, sizeof(name));
+    panel.nameFieldStringValue = ns_utf8(name);
+    extra = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 420, 36)];
+    type = export_type_popup(extra, self);
+    panel.accessoryView = extra;
+    [panel beginSheetModalForWindow:self.window
+                  completionHandler:^(NSModalResponse r) {
+                    NSString *path = panel.URL.path;
+                    char delim;
+                    if (r != NSModalResponseOK || path == nil)
+                    {
+                        return;
+                    }
+                    delim = export_delim(&path, type.indexOfSelectedItem);
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                      /* (after the panel has gone, so a message can take its place) */
+                      [self exportTo:path rows:rows delim:delim];
+                    });
+                  }];
+}
+
+- (void)exportTypeChanged:(NSPopUpButton *)type
+{
+    export_type_changed(type);
+}
+
+- (IBAction)exportCvr:(id)sender
+{
+    [self exportRows:NO];
+}
+
+- (IBAction)exportSelected:(id)sender
+{
+    [self exportRows:YES];
+}
+
+/* the right-click menu, as on Windows: Copy, Export Selected... (the row clicked selected
+ * first) */
 - (void)menuNeedsUpdate:(NSMenu *)menu
 {
     NSInteger row = self.table.clickedRow;
@@ -693,13 +875,19 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
         [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
     }
     [menu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@""].target = self;
+    [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItemWithTitle:@"Export Selected…" action:@selector(exportSelected:) keyEquivalent:@""].target = self;
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item
 {
-    if (item.action == @selector(copy:))
+    if (item.action == @selector(copy:) || item.action == @selector(exportSelected:))
     {
         return self.table.numberOfSelectedRows > 0;
+    }
+    if (item.action == @selector(exportCvr:))
+    {
+        return self.window.attachedSheet == nil; /* (not grayed without rows, as on Windows) */
     }
     if (item.action == @selector(showFilter:) || item.action == @selector(resetFilter:) ||
         item.action == @selector(showOptions:))
@@ -1139,6 +1327,19 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
                     break;
                 }
             }
+        }
+    }
+    if (s.exportTo != nil)
+    {
+        /* --export <file>: the report's Export All..., or File > Export Cast Vote Records... (the
+         * rows shown), without the sheet */
+        if (report != nil)
+        {
+            [report exportTo:s.exportTo rows:nil delim:snapshot_delim(s.exportTo)];
+        }
+        else if (s.report < 0)
+        {
+            [self exportTo:s.exportTo rows:nil delim:snapshot_delim(s.exportTo)];
         }
     }
     if (s.optionsWindow)

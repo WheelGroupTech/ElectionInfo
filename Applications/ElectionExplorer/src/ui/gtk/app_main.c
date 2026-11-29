@@ -91,7 +91,8 @@
  *   applies them); `--filter-window`, `--load-filter` and `--export-filter` as for a voter list;
  *   `--cvr-report tabulate|tabulate-filtered|rcv|rcv-filtered|batch|precinct|ballot-style|
  *   polling-place|device-serial|voting-type` makes it of that report (then `--sort` clicks its
- *   heading);
+ *   heading); `--export <file>` does File > Export Cast Vote Records... (with --cvr-report the
+ *   report's Export All...) without the dialog;
  *   `--options-window` of the Options window; `--merge-writeins 0|1` and `--party-first rep|dem`
  *   set the options, unsaved.
  *
@@ -5716,6 +5717,7 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.options_window = args->options_window;
         snap.merge_writeins = args->merge_writeins;
         snap.party_first = args->party_first;
+        snap.export_to = args->export_to;
         gtk_window_present(first->window);
         ee_gtk_open_cvr(app, first->window, args->files, &snap);
         return;

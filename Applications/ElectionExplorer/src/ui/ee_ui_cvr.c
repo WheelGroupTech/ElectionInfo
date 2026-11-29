@@ -1,9 +1,10 @@
 /**
  * @file ee_ui_cvr.c
  * @brief The CVR window's data for macOS and Linux (see ee_ui_cvr.h): loading, columns, cells,
- *        sorting, status line, Copy and the filter, as Windows' main.c builds them
- *        (CvrLoadThreadProc, App_BeginOpenCvr, App_CreateCvrWindow, CvrWndProc,
- *        Cvr_UpdateStatus, Cvr_CopySelected, Cvr_ApplyFilter, App_ShowCvrFilter).
+ *        sorting, status line, Copy, the filter, the reports and the exports, as Windows'
+ *        main.c builds them (CvrLoadThreadProc, App_BeginOpenCvr, App_CreateCvrWindow,
+ *        CvrWndProc, Cvr_UpdateStatus, Cvr_CopySelected, Cvr_ApplyFilter, App_ShowCvrFilter,
+ *        App_ExportCvrWindow, App_ExportReportModel).
  */
 #include "ee_ui_cvr.h"
 #include "ee_cvr.h"
@@ -617,6 +618,133 @@ char *EeUiCvr_CopyText(const EeUiCvr *c, const uint32_t *rows, uint32_t n)
 }
 
 /* -------------------------------------------------------------------------- */
+/* Export (Windows' App_ExportCvrWindow, App_ExportReportModel and             */
+/* App_WriteExportUtf8)                                                        */
+/* -------------------------------------------------------------------------- */
+
+static void set_msg(char *err, size_t errcap, const char *msg)
+{
+    if (err != NULL && errcap > 0)
+    {
+        StringCchCopyA(err, errcap, msg);
+    }
+}
+
+/* the first file's name without its extension (Windows' App_BaseNameNoExt) */
+static void base_name(const EeUiCvr *c, char *out, size_t cap)
+{
+    char *dot;
+    StringCchCopyA(out, cap, c != NULL && c->path != NULL ? leaf_of(c->path) : "");
+    dot = strrchr(out, '.');
+    if (dot != NULL)
+    {
+        *dot = '\0';
+    }
+}
+
+/* the export's bytes to @p path_utf8, a UTF-8 BOM first, with Windows' messages; 0 on
+ * failure */
+static int write_export(const char *path_utf8,
+                        const char *data,
+                        size_t len,
+                        char *err,
+                        size_t errcap)
+{
+    static const unsigned char bom[3] = {0xEF, 0xBB, 0xBF};
+    FILE *f = fopen(path_utf8, "wb");
+    int ok;
+    if (f == NULL)
+    {
+        set_msg(err, errcap, "Could not create the export file.");
+        return 0;
+    }
+    ok = fwrite(bom, 1, sizeof(bom), f) == sizeof(bom) &&
+         (len == 0 || fwrite(data, 1, len, f) == len);
+    if (fclose(f) != 0)
+    {
+        ok = 0;
+    }
+    if (!ok)
+    {
+        set_msg(err, errcap, "Could not write the export file.");
+        remove(path_utf8);
+    }
+    return ok;
+}
+
+void EeUiCvr_ExportName(const EeUiCvr *c, int selection, char *out, size_t cap)
+{
+    char base[256];
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    base_name(c, base, sizeof(base));
+    StringCchPrintfA(out,
+                     cap,
+                     "%s%s.csv",
+                     base,
+                     selection                     ? "-Selected_Records"
+                     : c != NULL && c->filt_active ? "-Filtered_Records"
+                                                   : "-All_Records");
+}
+
+long EeUiCvr_Export(const EeUiCvr *c,
+                    const char *path_utf8,
+                    const uint32_t *rows,
+                    uint32_t n,
+                    char delim,
+                    char *err,
+                    size_t errcap)
+{
+    uint32_t *phys, i, shown, count, k = 0;
+    char *text = NULL;
+    size_t len = 0;
+    set_msg(err, errcap, "");
+    if (c == NULL || path_utf8 == NULL)
+    {
+        return -1;
+    }
+    shown = EeUiCvr_Rows(c);
+    count = rows != NULL ? n : shown;
+    phys = (uint32_t *)malloc((count > 0 ? count : 1) * sizeof(uint32_t));
+    if (phys == NULL)
+    {
+        set_msg(err, errcap, "Out of memory building the export.");
+        return -1;
+    }
+    for (i = 0; i < count; i++)
+    {
+        /* (the shown rows' records, in the order shown) */
+        uint32_t d = rows != NULL ? rows[i] : i;
+        if (d < shown)
+        {
+            phys[k++] = c->filt_active ? c->disp[d] : c->table.view_index[d];
+        }
+    }
+    if (!EeCvr_FormatDelimitedUtf8(&c->table,
+                                   phys,
+                                   k,
+                                   delim == '\t' ? '\t' : ',',
+                                   TRUE,
+                                   &text,
+                                   &len))
+    {
+        free(phys);
+        set_msg(err, errcap, "Out of memory building the export.");
+        return -1;
+    }
+    free(phys);
+    if (!write_export(path_utf8, text != NULL ? text : "", len, err, errcap))
+    {
+        free(text);
+        return -1;
+    }
+    free(text);
+    return (long)k;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Filter (Windows' "CVR filter": is / is not, Include / Exclude)              */
 /* -------------------------------------------------------------------------- */
 
@@ -882,17 +1010,11 @@ int EeUiCvr_IsFiltered(const EeUiCvr *c)
 void EeUiCvr_FilterFileName(const EeUiCvr *c, char *out, size_t cap)
 {
     char base[256];
-    char *dot;
     if (out == NULL || cap == 0)
     {
         return;
     }
-    StringCchCopyA(base, sizeof(base), c != NULL && c->path != NULL ? leaf_of(c->path) : "");
-    dot = strrchr(base, '.');
-    if (dot != NULL)
-    {
-        *dot = '\0';
-    }
+    base_name(c, base, sizeof(base));
     StringCchPrintfA(out, cap, "%s Filter.filter.csv", base[0] != '\0' ? base : "Cast Vote Record");
 }
 
@@ -1116,6 +1238,7 @@ struct EeUiCvrReport
     uint32_t *row_res;       /* their rows: the contest */
     int32_t *row_kind;       /* and the candidate (>= 0) or the total (RCVROW_*) */
     uint32_t max_rounds;     /* the round columns */
+    char base[256];          /* the CVR's first file's name without its extension (exports) */
 };
 
 /* (Windows' Cvr_ReportColumnTitle) */
@@ -1280,6 +1403,7 @@ EeUiCvrReport *EeUiCvr_Tabulate(const EeUiCvr *c,
                                                                              : EE_TAB_PARTY_REP);
     r->kind = EE_UI_CVRREP_TABULATION;
     r->filtered = filtered != 0;
+    base_name(c, r->base, sizeof(r->base));
     r->tally = items;
     r->count = n;
     r->sort_col = -1;
@@ -1410,6 +1534,7 @@ EeUiCvrReport *EeUiCvr_ValueReport(const EeUiCvr *c, int kind, char *err, size_t
         return NULL;
     }
     r->kind = kind;
+    base_name(c, r->base, sizeof(r->base));
     r->values = items;
     r->count = count;
     r->column = c->rep_col[kind];
@@ -1493,6 +1618,7 @@ EeUiCvrReport *EeUiCvr_TabulateRcv(const EeUiCvr *c, int filtered, char *err, si
     if (r != NULL)
     {
         r->kind = EE_UI_CVRREP_RCV;
+        base_name(c, r->base, sizeof(r->base));
         r->filtered = filtered != 0;
         r->sort_col = -1;
         r->sort_asc = 1;
@@ -1908,6 +2034,116 @@ void EeUiCvrReport_MenuText(const EeUiCvrReport *r,
 
 /* (Windows' CvrValueReport_FilterSelected: "<column> is <value>" for each row, a blank one
  * "is" nothing, in the CVR's filter, which is applied again) */
+/* a field for an export, quoted when it holds the delimiter, a quote or a line break
+ * (Windows' Utf8Export_AppendFieldW) */
+static void export_field(CBuf *b, const char *s, char delim)
+{
+    const char *p;
+    if (strchr(s, delim) == NULL && strpbrk(s, "\"\r\n") == NULL)
+    {
+        cb_cat(b, s, strlen(s));
+        return;
+    }
+    cb_cat(b, "\"", 1);
+    for (p = s; *p != '\0'; p++)
+    {
+        cb_cat(b, p, 1);
+        if (*p == '"')
+        {
+            cb_cat(b, "\"", 1);
+        }
+    }
+    cb_cat(b, "\"", 1);
+}
+
+/* (Windows' App_ExportCvrTabReport, App_ExportCvrValueReport and App_ExportCvrRcvReport) */
+void EeUiCvrReport_ExportName(const EeUiCvrReport *r, int selection, char *out, size_t cap)
+{
+    static const char *const plural[EE_UI_CVRREP_COUNT] = {"Batches",
+                                                           "Precincts",
+                                                           "Ballot_Styles",
+                                                           "Polling_Places",
+                                                           "Device_Serials",
+                                                           "Voting_Types"};
+    const char *what;
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    if (r == NULL)
+    {
+        out[0] = '\0';
+        return;
+    }
+    what = r->kind == EE_UI_CVRREP_TABULATION             ? "Contests"
+           : r->kind == EE_UI_CVRREP_RCV                  ? "RCV_Rounds"
+           : r->kind >= 0 && r->kind < EE_UI_CVRREP_COUNT ? plural[r->kind]
+                                                          : "Precincts";
+    StringCchPrintfA(out, cap, "%s-%s_%s.csv", r->base, selection ? "Selected" : "All", what);
+}
+
+long EeUiCvrReport_Export(const EeUiCvrReport *r,
+                          const char *path_utf8,
+                          const uint32_t *rows,
+                          uint32_t n,
+                          char delim,
+                          char *err,
+                          size_t errcap)
+{
+    CBuf b = {NULL, 0, 0, 0};
+    char cell[4096];
+    uint32_t i, count, wrote = 0;
+    int c, nc;
+    set_msg(err, errcap, "");
+    if (r == NULL || path_utf8 == NULL)
+    {
+        return -1;
+    }
+    delim = delim == '\t' ? '\t' : ',';
+    nc = EeUiCvrReport_Columns(r);
+    count = rows != NULL ? n : r->count;
+    for (c = 0; c < nc; c++)
+    {
+        if (c > 0)
+        {
+            cb_cat(&b, &delim, 1);
+        }
+        export_field(&b, EeUiCvrReport_ColumnTitle(r, c), delim);
+    }
+    cb_cat(&b, "\r\n", 2);
+    for (i = 0; i < count; i++)
+    {
+        uint32_t row = rows != NULL ? rows[i] : i;
+        if (row >= r->count)
+        {
+            continue;
+        }
+        for (c = 0; c < nc; c++)
+        {
+            if (c > 0)
+            {
+                cb_cat(&b, &delim, 1);
+            }
+            export_field(&b, EeUiCvrReport_Cell(r, row, c, cell, sizeof(cell)), delim);
+        }
+        cb_cat(&b, "\r\n", 2);
+        wrote++;
+    }
+    if (b.failed)
+    {
+        free(b.p);
+        set_msg(err, errcap, "Out of memory building the export.");
+        return -1;
+    }
+    if (!write_export(path_utf8, b.p != NULL ? b.p : "", b.len, err, errcap))
+    {
+        free(b.p);
+        return -1;
+    }
+    free(b.p);
+    return (long)wrote;
+}
+
 int EeUiCvr_ReportFilter(EeUiCvr *c,
                          const EeUiCvrReport *r,
                          const uint32_t *rows,
@@ -2345,6 +2581,227 @@ static void st_reports(EeUiCvr *c)
     EeUiCvr_SetRules(c, NULL, 0);
 }
 
+/* a file's first lines (the BOM, tabs and CR LF shown; long lines cut at 160 bytes) */
+static void st_head(const char *what, const char *path, int max)
+{
+    FILE *f = fopen(path, "rb");
+    char line[8192];
+    int i = 0;
+    while (f != NULL && i < max && fgets(line, sizeof(line), f) != NULL)
+    {
+        size_t len = strlen(line);
+        int bom = i == 0 && (unsigned char)line[0] == 0xEF;
+        int crlf = len >= 2 && line[len - 2] == '\r';
+        char *t, *shown;
+        line[len - (crlf ? 2 : (len > 0 && line[len - 1] == '\n' ? 1 : 0))] = '\0';
+        for (t = line; *t != '\0'; t++)
+        {
+            if (*t == '\t')
+            {
+                *t = '|'; /* (a tab, shown) */
+            }
+        }
+        shown = line + (bom ? 3 : 0);
+        if (strlen(shown) > 160)
+        {
+            StringCchCopyA(shown + 157, 4, "...");
+        }
+        printf("%s line: %s%s%s\n", what, bom ? "(BOM) " : "", shown, crlf ? " (CRLF)" : "");
+        i++;
+    }
+    if (f != NULL)
+    {
+        fclose(f);
+    }
+}
+
+/* the export opened again as Cast Vote Records: the same columns, records (in the order
+ * exported), cells and tabulation, or the first difference */
+static void st_reload(const EeUiCvr *c, const char *path)
+{
+    const char *paths[1];
+    EeUiCvr *back = NULL;
+    EeUiCvrReport *ta, *tb;
+    char err[600], a[1024], b[1024];
+    uint32_t i, col;
+    int st, same = 1, k;
+    double t0 = st_now();
+    paths[0] = path;
+    st = EeUiCvr_Load(paths, 1, NULL, NULL, NULL, &back, err, sizeof(err));
+    fprintf(stderr, "time: export loaded again %.2f s\n", st_now() - t0);
+    if (st != EE_UI_CVR_OK)
+    {
+        printf("export opened again: load failed: %s\n", err);
+        return;
+    }
+    if (EeUiCvr_Rows(back) != EeUiCvr_Rows(c) || EeUiCvr_Columns(back) != EeUiCvr_Columns(c) ||
+        EeUiCvr_KeyColumns(back) != EeUiCvr_KeyColumns(c))
+    {
+        printf("export opened again: %u records, %u columns (%u key); here %u, %u (%u)\n",
+               EeUiCvr_Rows(back),
+               EeUiCvr_Columns(back),
+               EeUiCvr_KeyColumns(back),
+               EeUiCvr_Rows(c),
+               EeUiCvr_Columns(c),
+               EeUiCvr_KeyColumns(c));
+        EeUiCvr_Free(back);
+        return;
+    }
+    for (col = 0; col < EeUiCvr_Columns(c) && same; col++)
+    {
+        if (strcmp(EeUiCvr_ColumnTitle(c, col), EeUiCvr_ColumnTitle(back, col)) != 0)
+        {
+            printf("export opened again: column %u \"%s\", here \"%s\"\n",
+                   col,
+                   EeUiCvr_ColumnTitle(back, col),
+                   EeUiCvr_ColumnTitle(c, col));
+            same = 0;
+        }
+    }
+    for (i = 0; i < EeUiCvr_Rows(c) && same; i++)
+    {
+        for (col = 0; col < EeUiCvr_Columns(c) && same; col++)
+        {
+            if (strcmp(EeUiCvr_Cell(c, i, col, a, sizeof(a)),
+                       EeUiCvr_Cell(back, i, col, b, sizeof(b))) != 0)
+            {
+                printf("export opened again: record %u column %u differs\n", i, col);
+                same = 0;
+            }
+        }
+    }
+    ta = EeUiCvr_Tabulate(c, 0, NULL, 1, err, sizeof(err));
+    tb = EeUiCvr_Tabulate(back, 0, NULL, 1, err, sizeof(err));
+    if (same && (ta == NULL) != (tb == NULL))
+    {
+        printf("export opened again: one tabulation failed\n");
+        same = 0;
+    }
+    if (same && ta != NULL && EeUiCvrReport_Rows(ta) != EeUiCvrReport_Rows(tb))
+    {
+        printf("export opened again: tabulation %u rows, here %u\n",
+               EeUiCvrReport_Rows(tb),
+               EeUiCvrReport_Rows(ta));
+        same = 0;
+    }
+    for (i = 0; same && ta != NULL && i < EeUiCvrReport_Rows(ta); i++)
+    {
+        for (k = 0; k < 3 && same; k++)
+        {
+            if (strcmp(EeUiCvrReport_Cell(ta, i, k, a, sizeof(a)),
+                       EeUiCvrReport_Cell(tb, i, k, b, sizeof(b))) != 0)
+            {
+                printf("export opened again: tabulation row %u differs\n", i);
+                same = 0;
+            }
+        }
+    }
+    if (same)
+    {
+        printf("export opened again: the same %u records, %u columns, cells and tabulation "
+               "(%u rows)\n",
+               EeUiCvr_Rows(c),
+               EeUiCvr_Columns(c),
+               ta != NULL ? EeUiCvrReport_Rows(ta) : 0u);
+    }
+    EeUiCvrReport_Free(ta);
+    EeUiCvrReport_Free(tb);
+    EeUiCvr_Free(back);
+}
+
+/* a report's Export All... (TSV with @p tsv) and Export Selected... (its first and last rows) */
+static void st_report_export(EeUiCvrReport *r, const char *path, int tsv)
+{
+    char name[600], err[256];
+    uint32_t rows[2];
+    long wrote;
+    EeUiCvrReport_ExportName(r, 0, name, sizeof(name));
+    printf("report export name: %s", name);
+    EeUiCvrReport_ExportName(r, 1, name, sizeof(name));
+    printf(" | %s\n", name);
+    wrote = EeUiCvrReport_Export(r, path, NULL, 0, tsv ? '\t' : ',', err, sizeof(err));
+    printf("report export all: %ld rows%s%s\n", wrote, wrote < 0 ? ": " : "", wrote < 0 ? err : "");
+    st_head("report export", path, 4);
+    rows[0] = EeUiCvrReport_Rows(r) > 0 ? EeUiCvrReport_Rows(r) - 1 : 0;
+    rows[1] = 0;
+    wrote = EeUiCvrReport_Export(r, path, rows, 2, ',', err, sizeof(err));
+    printf("report export selected: %ld rows\n", wrote);
+    st_head("report export", path, 3);
+}
+
+/* Export: every record shown (after the self-test's sorts: in that order), the export opened
+ * again; Export Selected... (TSV); the filter's records; the reports' exports; a folder that
+ * is not there */
+static void st_export(EeUiCvr *c)
+{
+    char path[256], name[600], err[256], value[512];
+    uint32_t rows[2];
+    long wrote;
+    double t0;
+    EeUiRule rule;
+    EeUiCvrReport *r;
+    int k;
+    StringCchPrintfA(path, sizeof(path), "/tmp/ee_cvr_selftest_%ld.export.csv", (long)getpid());
+    EeUiCvr_ExportName(c, 0, name, sizeof(name));
+    printf("export name: %s", name);
+    EeUiCvr_ExportName(c, 1, name, sizeof(name));
+    printf(" | %s\n", name);
+    t0 = st_now();
+    wrote = EeUiCvr_Export(c, path, NULL, 0, ',', err, sizeof(err));
+    fprintf(stderr, "time: export %ld records %.2f s\n", wrote, st_now() - t0);
+    printf("export all: %ld records%s%s\n", wrote, wrote < 0 ? ": " : "", wrote < 0 ? err : "");
+    st_head("export", path, EeUiCvr_Rows(c) <= 20 ? 21 : 3);
+    if (wrote >= 0)
+    {
+        st_reload(c, path);
+    }
+    rows[0] = EeUiCvr_Rows(c) > 0 ? EeUiCvr_Rows(c) - 1 : 0;
+    rows[1] = 0;
+    wrote = EeUiCvr_Export(c, path, rows, 2, '\t', err, sizeof(err));
+    printf("export selected (TSV): %ld records\n", wrote);
+    st_head("export", path, 3);
+    if (EeUiCvr_Columns(c) > 1 && EeUiCvr_Rows(c) > 0)
+    {
+        /* (the filter: the second column is the first record's) */
+        st_rule(&rule, 1, EE_UI_REL_IS, EeUiCvr_Cell(c, 0, 1, value, sizeof(value)), 0);
+        EeUiCvr_SetRules(c, &rule, 1);
+        EeUiCvr_ExportName(c, 0, name, sizeof(name));
+        wrote = EeUiCvr_Export(c, path, NULL, 0, ',', err, sizeof(err));
+        printf("export filtered: %s, %ld records (%s)\n", name, wrote, EeUiCvr_StatusText(c));
+        EeUiCvr_SetRules(c, NULL, 0);
+    }
+    /* the reports */
+    r = EeUiCvr_Tabulate(c, 0, NULL, 0, err, sizeof(err));
+    if (r != NULL)
+    {
+        st_report_export(r, path, 0);
+        EeUiCvrReport_Free(r);
+    }
+    for (k = 0; k < EE_UI_CVRREP_COUNT; k++)
+    {
+        if (EeUiCvr_ReportAvailable(c, k))
+        {
+            r = EeUiCvr_ValueReport(c, k, err, sizeof(err));
+            if (r != NULL)
+            {
+                st_report_export(r, path, 1);
+                EeUiCvrReport_Free(r);
+            }
+            break; /* (the first offered) */
+        }
+    }
+    r = EeUiCvr_TabulateRcv(c, 0, err, sizeof(err));
+    if (r != NULL)
+    {
+        st_report_export(r, path, 0);
+        EeUiCvrReport_Free(r);
+    }
+    remove(path);
+    /* a folder that is not there: Windows' message */
+    wrote = EeUiCvr_Export(c, "/nonexistent-ee-folder/x.csv", NULL, 0, ',', err, sizeof(err));
+    printf("export to a missing folder: %ld: %s\n", wrote, err);
+}
+
 int EeUiCvr_SelfTest(const char *const *paths_utf8, uint32_t n)
 {
     EeUiCvr *c = NULL;
@@ -2438,6 +2895,7 @@ int EeUiCvr_SelfTest(const char *const *paths_utf8, uint32_t n)
     free(copy);
     st_filter(c);
     st_reports(c);
+    st_export(c);
     EeUiCvr_Free(c);
     return 0;
 }

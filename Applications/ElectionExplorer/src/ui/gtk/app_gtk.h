@@ -173,6 +173,9 @@ typedef struct EeGtkCvrSnapshot
     gboolean options_window;   /* --options-window: the PNG is of the Options window */
     int merge_writeins;        /* --merge-writeins 0|1: as the Options window's OK, unsaved; -1 */
     int party_first;           /* --party-first rep|dem: the same; -1 for none */
+    const char *export_to;     /* --export <file>: File > Export Cast Vote Records... (with
+                                * --cvr-report: the report's Export All...), without the
+                                * dialog, before the PNG */
 } EeGtkCvrSnapshot;
 
 /* File > Open Cast Vote Records... (cvr_window.c): the file dialog over @p parent, then the

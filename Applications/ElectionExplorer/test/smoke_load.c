@@ -12547,18 +12547,22 @@ static int test_results_pdf(void)
     {
         /* Tarrant L26: the results also list entity portions ("1158 - SAR", empty there)
          * beside the 4-digit precincts; they do not count toward N, and are never the match
-         * (listed first here). With precincts of two lengths (1158, 110) the rule is off. */
+         * (listed first here). With precincts of two lengths (1158, 110) the rule is off.
+         * Tarrant G20: the CVR's limited ballot split "2112L01" is the results' "2112 - L01";
+         * its federal ballots ("2112F99", "2112-F99") have no split there and count for 2112. */
         static const EeResultsTallyItem k_split[] = {
             {1, L"Mayor", L"Ann", L"1158 - SAR", 1},
             {1, L"Mayor", L"Ann", L"1158", 5},
             {1, L"Mayor", L"Ann", L"1030", 3},
+            {1, L"Mayor", L"Ann", L"2112", 4},
+            {1, L"Mayor", L"Ann", L"2112 - L01", 2},
         };
         static const EeResultsTallyItem k_mixed[] = {
             {1, L"Mayor", L"Ann", L"1158", 5},
             {1, L"Mayor", L"Ann", L"110", 3},
         };
         EeResults rs, rm;
-        const wchar_t *s1, *s2, *s3, *s4;
+        const wchar_t *s1, *s2, *s3, *s4, *s5, *s6, *s7, *s8;
         BOOL okt;
         EeResults_Init(&rs);
         EeResults_Init(&rm);
@@ -12568,13 +12572,19 @@ static int test_results_pdf(void)
         s2 = okt ? EeResults_MatchPrecinctName(&rs, L"1030010") : NULL;
         s3 = okt ? EeResults_MatchPrecinctName(&rs, L"115802") : NULL;
         s4 = okt ? EeResults_MatchPrecinctName(&rm, L"1158024") : NULL;
+        s5 = okt ? EeResults_MatchPrecinctName(&rs, L"2112L01") : NULL;
+        s6 = okt ? EeResults_MatchPrecinctName(&rs, L"2112-L01") : NULL;
+        s7 = okt ? EeResults_MatchPrecinctName(&rs, L"2112F99") : NULL;
+        s8 = okt ? EeResults_MatchPrecinctName(&rs, L"2112-F99") : NULL;
         okt = okt && s1 != NULL && wcscmp(s1, L"1158") == 0 && s2 != NULL && wcscmp(s2, L"1030") == 0 &&
-              s3 == NULL && s4 == NULL;
+              s3 == NULL && s4 == NULL && s5 != NULL && wcscmp(s5, L"2112 - L01") == 0 && s6 != NULL &&
+              wcscmp(s6, L"2112 - L01") == 0 && s7 != NULL && wcscmp(s7, L"2112") == 0 && s8 != NULL &&
+              wcscmp(s8, L"2112") == 0;
         EeResults_Clear(&rs);
         EeResults_Clear(&rm);
         if (!okt)
         {
-            wprintf(L"respdf: precinct matching beside entity portions\n");
+            wprintf(L"respdf: precinct matching beside entity portions and limited splits\n");
             goto done;
         }
     }

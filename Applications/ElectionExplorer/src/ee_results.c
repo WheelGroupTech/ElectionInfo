@@ -7178,12 +7178,30 @@ typedef struct TallyContest
     int64_t over, under;
 } TallyContest;
 
+/* After a hyphen and any spaces past it, when a letter follows: where it starts, else NULL. */
+static const wchar_t *pct_hyphen_letter(const wchar_t *s)
+{
+    if (*s != L'-')
+    {
+        return NULL;
+    }
+    do
+    {
+        s++;
+    } while (*s == L' ');
+    return iswalpha(*s) ? s : NULL;
+}
+
 /* The same precinct name, ignoring case and spaces beside a hyphen ("9-MFISD" in a Hart HVS
- * CVR, "9 - MFISD" in its results). */
+ * CVR, "9 - MFISD" in its results). Between a digit and a letter the hyphen may be missing
+ * on one side (Tarrant G20's Hart CVR writes limited ballot split "2112L01", its Clarity
+ * results "2112 - L01"). */
 static BOOL pct_name_eq(const wchar_t *a, const wchar_t *b)
 {
+    wchar_t prev = L'\0';
     for (;;)
     {
+        const wchar_t *t;
         if (*a == L' ' && (a[1] == L'-' || (a[1] == L' ' && a[2] == L'-')))
         {
             a++;
@@ -7194,6 +7212,17 @@ static BOOL pct_name_eq(const wchar_t *a, const wchar_t *b)
             b++;
             continue;
         }
+        if (iswdigit(prev) && *a != *b)
+        {
+            if ((t = pct_hyphen_letter(a)) != NULL && iswalpha(*b))
+            {
+                a = t;
+            }
+            else if ((t = pct_hyphen_letter(b)) != NULL && iswalpha(*a))
+            {
+                b = t;
+            }
+        }
         if (towupper(*a) != towupper(*b))
         {
             return FALSE;
@@ -7202,6 +7231,7 @@ static BOOL pct_name_eq(const wchar_t *a, const wchar_t *b)
         {
             return TRUE;
         }
+        prev = *a;
         if (*a == L'-')
         {
             do

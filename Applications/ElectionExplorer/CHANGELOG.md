@@ -30,6 +30,16 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-11-29 — Compare with results: limited and federal ballot splits (Tarrant G20, P24)
+- **What:** A precinct name now matches when one side leaves out the hyphen between a digit and a letter. Tarrant G20's Hart CVR writes the limited ballot split `2112L01`, and its Clarity results write `2112 - L01`. Before this, the prefix rule filed `2112L01` under precinct 2112, so 2112 differed and `2112 - L01` showed only in the results. Federal ballots (`2112F99`, `2112-F99`) still count for 2112 when the results have no such split, as in G20. P24's results do list `- F99` splits, and now get them.
+- **Where:** `src/ee_results.c` `pct_name_eq` and new `pct_hyphen_letter`, `src/ee_results.h` (`EeResults_MatchPrecinctName`'s comment); `test/smoke_load.c` `test_results_pdf` (tag `respdf`: `2112L01` and `2112-L01` are `2112 - L01`; `2112F99` and `2112-F99` are 2112), `test/README.md`.
+- **Checked:**
+  - Windows Release x64 builds with no warnings, and the Windows smoke test passes. On Linux Release (WSL), `ctest` passes.
+  - `--selftest-compare-cvr`, Tarrant G20: 76 differ and 69 precinct rows differ (was 7,496 and 16,548; 43,235 and 107,857 before today's three earlier changes). Ballots Cast is equal (838,968). The 69 are President and U.S. Senator cells 1-2 votes higher in the results.
+  - Tarrant P24 (Democratic): every Democratic contest and precinct matches (was 98 differ, 194 precinct rows). Ballots Cast and the Republican contests show in one side, as only the Democratic CVR is loaded.
+  - Unchanged (output identical, timings aside): Tarrant G22, G24, G25 and L26, Travis G24, Hays G25, San Francisco G24.
+- **Details:** [election-results-design.md, "Precinct + ballot style with no separator"](docs/election-results-design.md).
+
 ### 2026-11-29 — Compare with results: Tarrant L26's entity portions
 - **What:** The precinct + ballot style rule (`2112132` → 2112) now also works when the results list entity portions beside the precincts. Tarrant L26's Clarity results have 596 names like `1158 - SAR`, with no ballots or votes. They had turned the rule off ("every results precinct is N digits"). Now N comes from the all-digit names only, and only one of those can be the match. Precincts of two lengths still turn it off.
 - **Where:** `src/ee_results.c` `EeResults_MatchPrecinctName`, `src/ee_results.h` (its comment); `test/smoke_load.c` `test_results_pdf` (tag `respdf`: `1158024` is 1158 beside `1158 - SAR`; `115802`, and precincts 1158 + 110, match nothing), `test/README.md`.

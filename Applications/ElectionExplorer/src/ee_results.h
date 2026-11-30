@@ -273,7 +273,8 @@ extern "C"
 
     /**
      * The precinct of @p r that a precinct value from another source stands for: the same
-     * name, or else the longest precinct name it starts with when what follows is not a
+     * name (ignoring case, spaces beside a hyphen, and a hyphen missing between a digit and
+     * a letter: Hart's "2112L01" is Clarity's limited ballot split "2112 - L01"), or else the longest precinct name it starts with when what follows is not a
      * digit (a Hart CVR files ballots under precinct and ballot style, "315BS14" and
      * "315-BS14" for precinct 315; "3150" is not 315). Failing those, when every all-digit
      * precinct of @p r is N digits (names such as "1158 - SAR" aside), a name of N + 3 digits

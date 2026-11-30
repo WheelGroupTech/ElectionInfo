@@ -617,6 +617,24 @@ Stein 5,886 / Oliver 4,631 / write-in 3,690.
     be the match. L26 (three zips): 0 differ and no precinct rows differ (was 12,648 and 28,642).
     What is left is write-ins (Arlington Mayor, Pelican Bay Place 2) and over / under votes that
     five contests' results do not report.
+  - **Limited and federal splits (G20 and P24, same day):** G20's Clarity results list 729
+    precincts, 3,366 limited ballot splits (`2112 - L01`) and 729 `- P01` splits (2 ballots in
+    all). The CVR writes the limited splits `2112L01` (629 names, each with exactly the results'
+    ballots) and federal ballots `2112F99` / `2112-F99` (325 names). The results have no F splits:
+    those ballots are in the precinct, and then all 729 precincts' ballots are equal. The prefix
+    rule had filed `2112L01` under 2112. `pct_name_eq` now lets one side leave out the hyphen
+    between a digit and a letter, so `2112L01` is `2112 - L01`; `2112F99` still falls through to
+    2112. P24's results do list `- F99` splits, and its Democratic CVR now matches in every
+    precinct (was 194 precinct rows differing).
+    - G20: 76 differ and 69 precinct rows differ (was 7,496 and 16,548). The 69 are President and
+      U.S. Senator cells 1-2 votes higher in the results; Ballots Cast is equal (838,968).
+    - G20 contests are still left unpaired: the CVR loader groups Hart contests by name, so 14
+      local titles (`Mayor`, `City Council, Mayor`, `School Board Trustee, Place 6`, ...) each
+      merge 2-5 cities' or ISDs' races, which the XML keeps apart by contest `Id`. Kennedale ISD's
+      `For School Trustee, Place 6` does not pair because the results name a write-in (Reggie
+      Brown, 19) and the CVR's write-ins are unnamed.
+    - G22: 15 differ and 10 precinct rows differ (was 42,860 and 93,923): statewide cells 1-4
+      votes higher in the results (Governor: Abbott +3, O'Rourke +4), and write-ins.
   - Tarrant G24 (Hart zip with `G24_detailxml.zip`): 47 precinct rows differ (was 81,556). They are
     President, U.S. Senator and U.S. Representative 25 cells 1-2 votes higher in the results, with
     Ballots Cast equal (828,544). Contest totals are Trump +17, Harris +17, Cruz +9, Allred +4.

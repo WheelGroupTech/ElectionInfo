@@ -98,7 +98,8 @@ compound file to `EeXls_ReadAllSheetsMem`), and a voter-list and a Jefferson Cou
   "1100"; and, as every precinct is 3 digits, "112132" (precinct + 3-digit ballot style, Tarrant's
   form) under 112, but not "11013" or "999132"; beside empty entity portions ("1158 - SAR", as
   Tarrant L26's results list them) "1158024" is still precinct 1158, but not when the all-digit
-  precincts have two lengths;
+  precincts have two lengths; "2112L01" and "2112-L01" are the limited split "2112 - L01", while
+  "2112F99" and "2112-F99", with no such split, are precinct 2112 (Tarrant G20);
 - an Electionware summary with no "Report generated with Electionware" footer loads from its
   JasperReports Creator. The fixture has a status ("Final Unofficial") beside an election name that
   names the county, a number shown in pieces from one point ("104" "," "443", as Acrobat edits write

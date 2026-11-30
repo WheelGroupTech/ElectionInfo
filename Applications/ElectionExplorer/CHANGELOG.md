@@ -83,6 +83,17 @@ a bullet each.
   - Counts behind the rule: grouped by their first 4 digits, the G24 CVR's ballots equal the results' ballots cast in all 844 precincts.
 - **Details:** [election-results-design.md, "Precinct + ballot style with no separator"](docs/election-results-design.md).
 
+### 2026-11-29 — macOS and Linux: the Audit Log window's Filter (step 2)
+- **What:** Filter > Filter... (Ctrl+L / Cmd-L) and Reset Filter in the macOS and Linux Audit Log window, as on Windows. Log, Event, Module, User Id and Vote Type: is / is not a value of the logs. Description: contains / does not contain. Timestamp: on or after / before a typed date and time, with the days that have events as suggestions. A batch is matched by its commit event and its vote type. Export Filter... and Load Filter... use Windows' filter files.
+- **Where:**
+  - `src/ui/ee_ui_audit.{h,c}`: the filter (Windows' `Aud_ParseTime`, `Aud_FieldsPass`, `Aud_CompileFilter`, `Aud_FilterCollect`, `Aud_FilterRelations`, `Aud_FilterRelText`, `Aud_FilterValidate`), its rows, the saved filters, `EeUiAudit_ParseRule`; the self-test's filter part.
+  - `src/ui/gtk/audit_window.c`: the Filter section and its host; `app_gtk.h` and `app_main.c`: the Filter window's `relation_text` and `typed` (Windows' rule order, a typed box with a suggestions button), and `--audit`'s `--include` / `--exclude`, `--filter-window`, `--load-filter`, `--export-filter`.
+  - `src/ui/macos/audit_window.m`: the host; `app_mac.h` and `app_main.m`: the Filter sheet's optional `filterRelationText:column:` and `filterTyped:` (a combo box of suggestions), the menu bar's Filter for an audit window, and the same options.
+  - A bold red row's Timestamp and Log are no longer cut short (GTK and Mac).
+  - `.github/workflows/election-explorer.yml`: 16 more self-test checks on both runners.
+- **Checked:** Linux and Mac, Debug and Release, no warnings. The self-test is the same on both, and `ctest` and the CI step pass on both. Snapshots on both. Travis G26's 151,753 events filter in 18 ms at most (Release).
+- **Details:** [cross-platform-design.md, "Step 2: the Filter"](docs/cross-platform-design.md#step-2-the-filter-2026-11-29).
+
 ### 2026-11-29 — macOS and Linux: the Audit Log window (step 1)
 - **What:** File > Open Audit Logs... in every macOS and Linux window, as on Windows: ES&S and Hart audit log PDFs (and reloadable exports) load behind a progress window and each election opens a window of its own, with the Events view (the logs merged, or one copy as printed: View > Log, View > Copy; the events the final copy lacks in bold red), the Ballot Batches view (Hart: vDrive Reads; Go to Event), heading sorts, Reset View, Copy and Windows' two-part status line.
 - **Where:**

@@ -1281,7 +1281,7 @@ static BOOL hart_tick(HartProgress *pg)
 typedef BOOL (*HartEntryFn)(void *ctx, char *xml /*NUL-terminated, BOM-skipped*/);
 
 /* Iterate every *.xml entry of one zip, extracting into a reusable growable buffer
- * (*buf/*buf_cap) and invoking @p fn. Returns EeLoadStatus. */
+ * (*buf, *buf_cap) and invoking @p fn. Returns EeLoadStatus. */
 static EeLoadStatus hart_iterate_zip(const wchar_t *path,
                                      char **buf,
                                      size_t *buf_cap,

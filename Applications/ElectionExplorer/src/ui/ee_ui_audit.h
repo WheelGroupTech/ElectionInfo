@@ -19,6 +19,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "ee_ui_voters.h" /* (EeUiRule) */
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -209,7 +211,102 @@ extern "C"
     long EeUiAudit_GotoEvent(EeUiAudit *a, uint32_t row, int *hidden);
 
     /* ---------------------------------------------------------------------- */
-    /* Checking                                                               */
+    /* Filter (Windows' "Election Explorer Audit Log Filter": Aud_FilterCollect, */
+    /* Aud_FilterRelations, Aud_FilterRelText, Aud_FilterValidate,            */
+    /* Aud_FieldsPass)                                                        */
+    /* ---------------------------------------------------------------------- */
+
+    /** EeUiRule.column of an audit filter rule (Windows' AF_*). */
+    enum
+    {
+        EE_UI_AUDF_TIMESTAMP = 0,
+        EE_UI_AUDF_LOG,
+        EE_UI_AUDF_EVENT,
+        EE_UI_AUDF_MODULE,
+        EE_UI_AUDF_USER,
+        EE_UI_AUDF_DESC,
+        EE_UI_AUDF_VOTETYPE, /* the Ballot Batches view's */
+        EE_UI_AUDF_COUNT
+    };
+
+    /** "Timestamp", "Log", "Event", "Module", "User Id", "Description", "Vote Type" (also for
+     * Hart logs, as on Windows). */
+    const char *EeUiAudit_FilterColumnTitle(uint32_t col);
+
+    /** A column's relations (1u << EE_UI_REL_*): Description contains / does not contain
+     * (EXCLUDES), Timestamp on or after (MORE_THAN) / before (LESS_THAN), the others is / is
+     * not. */
+    unsigned EeUiAudit_FilterRelations(uint32_t col);
+
+    /** Windows' words: "does not contain", "on or after", "before", else the Filter window's. */
+    const char *EeUiAudit_RelationText(int relation);
+
+    /** 1 when the value is typed (Timestamp, Description); a Timestamp's values are then only
+     * suggestions. */
+    int EeUiAudit_FilterTyped(uint32_t col);
+
+    /**
+     * The values to choose from (Windows' Aud_FilterCollect), @p *n of them (free with
+     * EeUiAudit_FreeValues): Log, the logs loaded; Vote Type, Early voting, Election Day, Mail,
+     * Provisional, Other; Event, Module, User Id, the logs' distinct values, sorted; Timestamp,
+     * the days that have events, newest first ("MM/DD/YYYY"). NULL for Description (or none).
+     */
+    char **EeUiAudit_FilterValues(const EeUiAudit *a, uint32_t col, uint32_t *n);
+    void EeUiAudit_FreeValues(char **values, uint32_t n);
+
+    /** 1 when @p rule can be added; else 0 with Windows' message ("Choose a value to filter
+     * on.", or for a time it cannot read "Enter a date as MM/DD/YYYY, ..."). */
+    int EeUiAudit_RuleIsValid(const EeUiRule *rule, char *why, size_t whycap);
+
+    /**
+     * Filter by these rules (OK, Apply, Reset Filter; Windows' Aud_ApplyFilter): a matching
+     * Exclude hides a row; Include rules on one column are alternatives, except Timestamp rules,
+     * which all apply (a range); columns all apply. Text is compared without regard to case. A
+     * batch is matched by its commit event and its vote type; a rule on Vote Type leaves the
+     * Events view as it is. The sort is kept. Returns 0 when out of memory (every row is then
+     * shown).
+     */
+    int EeUiAudit_SetRules(EeUiAudit *a, const EeUiRule *rules, uint32_t n);
+
+    uint32_t EeUiAudit_RuleCount(const EeUiAudit *a);
+    int EeUiAudit_GetRule(const EeUiAudit *a, uint32_t i, EeUiRule *out);
+
+    /** 1 while a rule is on (the status line says "(filtered)", Ballot Batches "filtered: N
+     * shown"). */
+    int EeUiAudit_IsFiltered(const EeUiAudit *a);
+
+    /** Export Filter's suggested name: "<first copy's file name> Filter.filter.csv". */
+    void EeUiAudit_FilterFileName(const EeUiAudit *a, char *out, size_t cap);
+
+    /** Save @p rules (Export Filter...: all listed, on or off), columns by title, as the other
+     * windows' filters. */
+    int EeUiAudit_SaveFilter(const char *path_utf8,
+                             const EeUiRule *rules,
+                             uint32_t n,
+                             char delim,
+                             char *err,
+                             size_t errcap);
+
+    /** Load Filter...: the rules for these columns (is / is not, contains / does not contain,
+     * more than / less than, as on Windows; the rules it cannot use are listed). Returns 1 with
+     * the rules (free() them), 0 with none (a message), -1 failed (a message). */
+    int EeUiAudit_LoadFilter(const char *path_utf8,
+                             EeUiRule **rules,
+                             uint32_t *n,
+                             char *msg,
+                             size_t msgcap,
+                             char *detail,
+                             size_t detailcap);
+
+    /**
+     * --include / --exclude: "<column><op><value>" with op "=" (is), "!=" (is not), "~"
+     * (contains), "!~" (does not contain), ">=" (on or after) or "<" (before), the column by its
+     * title. Returns 1 with @p out filled (on, Include), else 0.
+     */
+    int EeUiAudit_ParseRule(const char *text, EeUiRule *out);
+
+    /* ---------------------------------------------------------------------- */
+    /* Checking                                                            */
     /* ---------------------------------------------------------------------- */
 
     /** --selftest-audit <files...>: load the files and print what the windows would show (the

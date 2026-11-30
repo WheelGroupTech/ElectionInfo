@@ -275,6 +275,22 @@ jobs:
           grep -qxF "sort by Ballots (descending):" aud.txt
           grep -qxF "go to event: row 24, view Events" aud.txt
           grep -qxF "selection (row 24): First in copy 2 of 3: G26 Election Audit Log 2026-11-04.pdf, page 2" aud.txt
+          grep -qxF "filter column Timestamp: [before] [on or after] typed, 7 values: 11/09/2026 | 11/04/2026 | 11/03/2026 | 10/31/2026 | 10/30/2026 | 10/20/2026 | 10/15/2026" aud.txt
+          grep -qxF "filter column Event: [is] [is not], 3 values: Error | Info | Warning" aud.txt
+          grep -qxF "filter column Description: [contains] [does not contain] typed, 0 values" aud.txt
+          grep -qxF "filter column Vote Type: [is] [is not], 5 values: Early voting | Election Day | Mail | Provisional | Other" aud.txt
+          grep -qxF "timestamp \"13/40/2026\": 0 Enter a date as MM/DD/YYYY, or a date and time such as 11/05/2024 7:00 PM (or 19:00)." aud.txt
+          grep -qxF "filter 11/03/2026: Election log: 3 copies  •  Admin log: 2 copies  •  12 of 42 events (filtered)  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "filter Warning or Error, not cleared: Election log: 3 copies  •  Admin log: 2 copies  •  3 of 42 events (filtered)  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "sorted by 2 (ascending 1)" aud.txt
+          grep -qxF "filter jsmith's batches, not Admin: Election log: 3 copies  •  Admin log: 2 copies  •  5 of 42 events (filtered)  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "filter rule off: Election log: 3 copies  •  Admin log: 2 copies  •  42 of 42 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "Ballot Batches: Session 2 of 2 (Election session)  •  9 batches, 8 counted  •  EMS ballots: 11,380  •  1 media clear  •  filtered: 4 shown" aud.txt
+          grep -qxF "filter file name: G26 Election Audit Log 2026-10-30 Filter.filter.csv" aud.txt
+          grep -qxF "  file: Timestamp,1,less than,11/03/2026 7:00 PM,Include,Yes" aud.txt
+          grep -qxF "loaded rule 1: Description does not contain \"batch\" then Exclude" aud.txt
+          grep -qxF "Rule 2 (User Id begins with \"j\"): this window filters only with \"is\" and \"is not\"." aud.txt
+          grep -qxF "reset filter: Election log: 3 copies  •  Admin log: 2 copies  •  42 of 42 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event (filtered 0, rules 0)" aud.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -525,3 +541,19 @@ jobs:
           grep -qxF "sort by Ballots (descending):" aud.txt
           grep -qxF "go to event: row 24, view Events" aud.txt
           grep -qxF "selection (row 24): First in copy 2 of 3: G26 Election Audit Log 2026-11-04.pdf, page 2" aud.txt
+          grep -qxF "filter column Timestamp: [before] [on or after] typed, 7 values: 11/09/2026 | 11/04/2026 | 11/03/2026 | 10/31/2026 | 10/30/2026 | 10/20/2026 | 10/15/2026" aud.txt
+          grep -qxF "filter column Event: [is] [is not], 3 values: Error | Info | Warning" aud.txt
+          grep -qxF "filter column Description: [contains] [does not contain] typed, 0 values" aud.txt
+          grep -qxF "filter column Vote Type: [is] [is not], 5 values: Early voting | Election Day | Mail | Provisional | Other" aud.txt
+          grep -qxF "timestamp \"13/40/2026\": 0 Enter a date as MM/DD/YYYY, or a date and time such as 11/05/2024 7:00 PM (or 19:00)." aud.txt
+          grep -qxF "filter 11/03/2026: Election log: 3 copies  •  Admin log: 2 copies  •  12 of 42 events (filtered)  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "filter Warning or Error, not cleared: Election log: 3 copies  •  Admin log: 2 copies  •  3 of 42 events (filtered)  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "sorted by 2 (ascending 1)" aud.txt
+          grep -qxF "filter jsmith's batches, not Admin: Election log: 3 copies  •  Admin log: 2 copies  •  5 of 42 events (filtered)  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "filter rule off: Election log: 3 copies  •  Admin log: 2 copies  •  42 of 42 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event" aud.txt
+          grep -qxF "Ballot Batches: Session 2 of 2 (Election session)  •  9 batches, 8 counted  •  EMS ballots: 11,380  •  1 media clear  •  filtered: 4 shown" aud.txt
+          grep -qxF "filter file name: G26 Election Audit Log 2026-10-30 Filter.filter.csv" aud.txt
+          grep -qxF "  file: Timestamp,1,less than,11/03/2026 7:00 PM,Include,Yes" aud.txt
+          grep -qxF "loaded rule 1: Description does not contain \"batch\" then Exclude" aud.txt
+          grep -qxF "Rule 2 (User Id begins with \"j\"): this window filters only with \"is\" and \"is not\"." aud.txt
+          grep -qxF "reset filter: Election log: 3 copies  •  Admin log: 2 copies  •  42 of 42 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event (filtered 0, rules 0)" aud.txt

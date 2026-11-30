@@ -6,8 +6,10 @@
  *        view (the logs merged, or one copy as printed: View > Log, View > Copy) and the Ballot
  *        Batches view (Hart: vDrive Reads), a heading click to sort (again to reverse), View >
  *        Reset View, Copy (Ctrl+C, or the right-click menu), Go to Event from a batch (a
- *        double-click or the right-click menu), File > Close Audit Logs, and Windows' status
- *        line in two parts. The rows come from the engine through ee_ui_audit.h (plain C).
+ *        double-click or the right-click menu), File > Close Audit Logs, Filter > Filter...
+ *        (Ctrl+L; the shared Filter window with Windows' audit rules: is / is not, contains /
+ *        does not contain, on or after / before) and Reset Filter, and Windows' status line in
+ *        two parts. The rows come from the engine through ee_ui_audit.h (plain C).
  */
 
 #include "app_gtk.h"
@@ -28,6 +30,7 @@ typedef struct AuditWindow
     GtkLabel *selection;     /* part 2: where the focused row comes from */
     GtkWidget *menu;         /* the right-click menu while it is open */
     GMenu *copy_menu;        /* View > Copy: the copies */
+    FilterDialog *filter;    /* the Filter window while it is open */
     int zoom;                /* the list's text size (the saved zoom, as on Windows) */
     long focus;              /* the row the second part names, or -1 */
     gboolean rebuilding;     /* the arrow being set: ignore the sorter */
@@ -133,6 +136,7 @@ static void sync_menus(AuditWindow *aw)
         set_state(aw, name, EeUiAudit_CopyItemChecked(aw->aud, (int)i));
     }
     set_enabled(aw, "reset-view", EeUiAudit_IsSorted(aw->aud));
+    set_enabled(aw, "reset-filter", EeUiAudit_RuleCount(aw->aud) > 0); /* (as on Windows) */
 }
 
 /* -------------------------------------------------------------------------- */
@@ -436,10 +440,11 @@ static void build_columns(AuditWindow *aw)
         /* (the heading in bold, and the arrow) */
         int need = text_width(GTK_WIDGET(aw->window), title) * 11 / 10 * aw->zoom / 100 + 40;
         const char *fit = EeUiAudit_ColumnFit(aw->aud, c);
-        if (fit != NULL && (text_width(GTK_WIDGET(aw->window), fit) + 16) * aw->zoom / 100 > need)
+        /* (GTK's font is wider; a bold red row's text a tenth wider again) */
+        int fit_w = fit != NULL ? text_width(GTK_WIDGET(aw->window), fit) * 11 / 10 : 0;
+        if (fit != NULL && (fit_w + 16) * aw->zoom / 100 > need)
         {
-            need = (text_width(GTK_WIDGET(aw->window), fit) + 16) * aw->zoom /
-                   100; /* (GTK's font is wider) */
+            need = (fit_w + 16) * aw->zoom / 100;
         }
         width = need > width ? need : width;
         g_object_set_data(G_OBJECT(f), "column", GUINT_TO_POINTER((guint)c));
@@ -613,6 +618,177 @@ static void action_goto_event(GSimpleAction *action, GVariant *param, gpointer u
 }
 
 /* -------------------------------------------------------------------------- */
+/* Filter (Windows' "Election Explorer Audit Log Filter", the shared Filter    */
+/* window of app_main.c)                                                      */
+/* -------------------------------------------------------------------------- */
+
+/* the rules applied (OK, Apply, Reset Filter): the rows shown, in the sort order */
+static void set_rules(AuditWindow *aw, const EeUiRule *rules, uint32_t n)
+{
+    if (!EeUiAudit_SetRules(aw->aud, rules, n))
+    {
+        alert(aw->window, "Out of memory.", NULL);
+    }
+    rows_changed(aw);
+}
+
+static const char *filter_title(void *ctx, uint32_t column)
+{
+    (void)ctx;
+    return EeUiAudit_FilterColumnTitle(column);
+}
+
+static unsigned filter_relations(void *ctx, uint32_t column)
+{
+    (void)ctx;
+    return EeUiAudit_FilterRelations(column);
+}
+
+static const char *filter_relation_text(void *ctx, uint32_t column, int relation)
+{
+    (void)ctx;
+    (void)column;
+    return EeUiAudit_RelationText(relation);
+}
+
+static int filter_typed(void *ctx, uint32_t column)
+{
+    (void)ctx;
+    return EeUiAudit_FilterTyped(column);
+}
+
+/* the column's values to choose from (a Timestamp's days: suggestions), or NULL to type one */
+static char **filter_values(void *ctx, uint32_t column)
+{
+    uint32_t n = 0, i;
+    char **vals = EeUiAudit_FilterValues(((AuditWindow *)ctx)->aud, column, &n);
+    char **out;
+    if (vals == NULL)
+    {
+        return NULL;
+    }
+    out = g_new0(char *, n + 1);
+    for (i = 0; i < n; i++)
+    {
+        out[i] = g_strdup(vals[i]);
+    }
+    EeUiAudit_FreeValues(vals, n);
+    return out;
+}
+
+static int filter_rule_is_valid(void *ctx, const EeUiRule *rule, char *why, size_t whycap)
+{
+    (void)ctx;
+    return EeUiAudit_RuleIsValid(rule, why, whycap);
+}
+
+static void filter_apply(void *ctx, const EeUiRule *rules, uint32_t n)
+{
+    AuditWindow *aw = (AuditWindow *)ctx;
+    if (!aw->closed)
+    {
+        set_rules(aw, rules, n);
+    }
+}
+
+static void filter_file_name(void *ctx, char *out, size_t cap)
+{
+    EeUiAudit_FilterFileName(((AuditWindow *)ctx)->aud, out, cap);
+}
+
+static int filter_save(void *ctx,
+                       const char *path,
+                       const EeUiRule *rules,
+                       uint32_t n,
+                       char delim,
+                       char *err,
+                       size_t errcap)
+{
+    (void)ctx;
+    return EeUiAudit_SaveFilter(path, rules, n, delim, err, errcap);
+}
+
+static int filter_load(void *ctx,
+                       const char *path,
+                       EeUiRule **rules,
+                       uint32_t *n,
+                       char *msg,
+                       size_t msgcap,
+                       char *detail,
+                       size_t detailcap)
+{
+    (void)ctx;
+    return EeUiAudit_LoadFilter(path, rules, n, msg, msgcap, detail, detailcap);
+}
+
+static void filter_closed(void *ctx)
+{
+    AuditWindow *aw = (AuditWindow *)ctx;
+    aw->filter = NULL;
+    audit_unref(aw);
+}
+
+/* Filter > Filter... (Ctrl+L): Windows' "Election Explorer Audit Log Filter" */
+static void show_filter(AuditWindow *aw)
+{
+    EeGtkFilterHost host;
+    EeUiRule *rules;
+    uint32_t i, n = EeUiAudit_RuleCount(aw->aud);
+    if (aw->filter != NULL)
+    {
+        gtk_window_present(ee_gtk_filter_window_widget(aw->filter));
+        return;
+    }
+    memset(&host, 0, sizeof(host));
+    host.title = "Election Explorer Audit Log Filter";
+    host.prompt = "Show events (and ballot batches) matching these conditions:";
+    host.ncols = EE_UI_AUDF_COUNT;
+    host.column_title = filter_title;
+    host.relations = filter_relations;
+    host.relation_text = filter_relation_text;
+    host.typed = filter_typed;
+    host.values = filter_values;
+    host.rule_is_valid = filter_rule_is_valid;
+    host.apply = filter_apply;
+    host.file_name = filter_file_name;
+    host.save = filter_save;
+    host.load = filter_load;
+    host.closed = filter_closed;
+    host.ctx = aw;
+    rules = g_new0(EeUiRule, n > 0 ? n : 1);
+    for (i = 0; i < n; i++)
+    {
+        EeUiAudit_GetRule(aw->aud, i, &rules[i]);
+    }
+    aw->refs++; /* (filter_closed) */
+    aw->filter = ee_gtk_filter_window(aw->window, &host, rules, n);
+    g_free(rules);
+}
+
+static void action_filter(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)action;
+    (void)param;
+    if (!aw->closed)
+    {
+        show_filter(aw);
+    }
+}
+
+/* Filter > Reset Filter: every rule removed (grayed while there are none, as on Windows) */
+static void action_reset_filter(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)action;
+    (void)param;
+    if (!aw->closed)
+    {
+        set_rules(aw, NULL, 0);
+    }
+}
+
+/* -------------------------------------------------------------------------- */
 /* The window                                                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -676,6 +852,29 @@ static gboolean snapshot_actions(gpointer user)
             }
         }
     }
+    if (s->rules != NULL && s->rules->len > 0)
+    {
+        /* --include / --exclude <column><op><value>: rules, as the Filter window's OK applies
+         * them */
+        GArray *rules = g_array_new(FALSE, TRUE, sizeof(EeUiRule));
+        guint i;
+        for (i = 0; i < s->rules->len; i++)
+        {
+            const char *q = (const char *)g_ptr_array_index(s->rules, i);
+            EeUiRule r;
+            if (EeUiAudit_ParseRule(q + 1, &r))
+            {
+                r.exclude = q[0] == '-';
+                g_array_append_val(rules, r);
+            }
+            else
+            {
+                fprintf(stderr, "not a rule: %s\n", q + 1);
+            }
+        }
+        EeUiAudit_SetRules(aw->aud, (const EeUiRule *)(void *)rules->data, rules->len);
+        g_array_unref(rules);
+    }
     build_columns(aw);
     if (s->goto_event >= 0)
     {
@@ -694,6 +893,18 @@ static gboolean snapshot_actions(gpointer user)
             "audit status: %s | %s\n",
             gtk_label_get_text(aw->status),
             gtk_label_get_text(aw->selection));
+    if (s->filter_window || s->load_filter != NULL || s->export_filter != NULL)
+    {
+        show_filter(aw);
+        if (aw->filter != NULL && s->load_filter != NULL)
+        {
+            ee_gtk_filter_load(aw->filter, s->load_filter);
+        }
+        if (aw->filter != NULL && s->export_filter != NULL)
+        {
+            ee_gtk_filter_export(aw->filter, s->export_filter);
+        }
+    }
     audit_unref(aw);
     g_timeout_add(500, snapshot_png, aw); /* (once drawn) */
     return G_SOURCE_REMOVE;
@@ -702,7 +913,8 @@ static gboolean snapshot_actions(gpointer user)
 static gboolean snapshot_png(gpointer user)
 {
     AuditWindow *aw = (AuditWindow *)user;
-    int wrote = aw->closed ? -1 : ee_gtk_window_png(aw->window, aw->snap_png);
+    GtkWindow *target = aw->filter != NULL ? ee_gtk_filter_window_widget(aw->filter) : aw->window;
+    int wrote = aw->closed ? -1 : ee_gtk_window_png(target, aw->snap_png);
     if (wrote == 0 && ++aw->snap_tries < 15)
     {
         return G_SOURCE_CONTINUE;
@@ -772,12 +984,16 @@ static AuditWindow *audit_window_new(GtkApplication *app,
         {"copy-merged", action_copy_shown, NULL, "false", NULL, {0}},
         {"reset-view", action_reset_view, NULL, NULL, NULL, {0}},
         {"goto-event", action_goto_event, "u", NULL, NULL, {0}},
+        {"filter", action_filter, NULL, NULL, NULL, {0}},
+        {"reset-filter", action_reset_filter, NULL, NULL, NULL, {0}},
     };
     const char *open_accels[] = {"<Control>o", NULL}, *close_accels[] = {"<Control>w", NULL},
-               *quit_accels[] = {"<Control>q", NULL}, *copy_accels[] = {"<Control>c", NULL};
+               *quit_accels[] = {"<Control>q", NULL}, *copy_accels[] = {"<Control>c", NULL},
+               *filter_accels[] = {"<Control>l", NULL};
     AuditWindow *aw = g_new0(AuditWindow, 1);
     GMenu *menu = g_menu_new(), *file = g_menu_new(), *edit = g_menu_new(), *views = g_menu_new(),
-          *subs = g_menu_new(), *logs = g_menu_new(), *reset = g_menu_new(), *help = g_menu_new();
+          *subs = g_menu_new(), *logs = g_menu_new(), *reset = g_menu_new(), *filt = g_menu_new(),
+          *help = g_menu_new();
     GtkWidget *header = gtk_header_bar_new(), *menu_button = gtk_menu_button_new();
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), *scroll = gtk_scrolled_window_new();
     GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
@@ -819,8 +1035,11 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     gtk_application_set_accels_for_action(app, "win.close", close_accels);
     gtk_application_set_accels_for_action(app, "win.quit", quit_accels);
     gtk_application_set_accels_for_action(app, "win.copy", copy_accels);
+    gtk_application_set_accels_for_action(app,
+                                          "win.filter",
+                                          filter_accels); /* (Ctrl+L, as on Windows) */
 
-    /* the menu: Windows' File, Edit and View (its Filter, Reports, Compare and Help come with
+    /* the menu: Windows' File, Edit, View and Filter (its Reports, Compare and Help come with
      * their steps) */
     g_menu_append(file, "Open Voter List\xE2\x80\xA6", "win.open");
     g_menu_append(file, "Open Cast Vote Records\xE2\x80\xA6", "win.open-cvr");
@@ -844,12 +1063,15 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     g_menu_append_submenu(subs, "Log", G_MENU_MODEL(logs));
     g_menu_append_submenu(subs, "Copy", G_MENU_MODEL(aw->copy_menu));
     g_menu_append(reset, "Reset View", "win.reset-view");
+    g_menu_append(filt, "Filter\xE2\x80\xA6", "win.filter");
+    g_menu_append(filt, "Reset Filter", "win.reset-filter");
     g_menu_append(help, "About Election Explorer", "win.about");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(file));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(edit));
     g_menu_append_section(menu, "View", G_MENU_MODEL(views));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(subs)); /* (Windows' separators) */
     g_menu_append_section(menu, NULL, G_MENU_MODEL(reset));
+    g_menu_append_section(menu, "Filter", G_MENU_MODEL(filt));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(help));
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
@@ -862,6 +1084,7 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     g_object_unref(subs);
     g_object_unref(logs);
     g_object_unref(reset);
+    g_object_unref(filt);
     g_object_unref(help);
 
     /* the table: Windows' list with grid lines */

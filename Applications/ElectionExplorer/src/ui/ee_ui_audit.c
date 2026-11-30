@@ -9,12 +9,14 @@
  */
 #include "ee_ui_audit.h"
 #include "ee_audit.h"
+#include "filter.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strsafe.h>
 #include <time.h> /* (clock_gettime: the self-test's times, on stderr; the bridge is POSIX-only) */
+#include <unistd.h> /* (getpid: the self-test's scratch filter file) */
 
 /* Columns of the Events view (Windows' AC_*). */
 enum
@@ -68,9 +70,13 @@ struct EeUiAudit
     int session;            /* the session the Ballot Batches view shows; -1 none */
     AudRow *rows;
     uint32_t nrows;
-    uint32_t nrows_all; /* rows of the view before the filter */
-    int filt_active;    /* (the Filter comes with its step) */
-    int sort_col;       /* -1 = printed order */
+    uint32_t nrows_all;    /* rows of the view before the filter */
+    int filt_active;       /* a rule is on: the filter narrows the view */
+    EeUiRule *rules;       /* the Filter window's rules (on or off) */
+    uint32_t nrules;
+    struct AudRule *match; /* the rules on, ready to match */
+    uint32_t nmatch;
+    int sort_col;          /* -1 = printed order */
     int sort_asc;
     int ncols;
     uint8_t col_kind[AUD_MAX_COLS];
@@ -652,6 +658,265 @@ static void sort_rows(EeUiAudit *a)
     }
 }
 
+/* -------------------------------------------------------------------------- */
+/* Filter: matching (Windows' Aud_ParseTime, Aud_RuleMatches, Aud_FieldsPass,  */
+/* Aud_EventPasses, Aud_BatchPasses, Aud_CompileFilter)                       */
+/* -------------------------------------------------------------------------- */
+
+/* a rule that is on, ready to match: its text, or its time */
+typedef struct AudRule
+{
+    uint32_t column;
+    int relation;
+    int exclude;
+    const char *text; /* (in a->rules) */
+    int64_t ts;
+} AudRule;
+
+/* A typed time: "MM/DD/YYYY", optionally followed by "hh:mm[:ss]" and AM / PM (24-hour without),
+ * or "YYYY-MM-DD[ hh:mm[:ss]]". 0 when it is not one. */
+static int parse_time(const char *s, int64_t *out)
+{
+    unsigned y = 0, mo = 0, d = 0, h = 0, mi = 0, sec = 0;
+    int used = 0;
+    const char *p;
+    while (*s == ' ')
+    {
+        s++;
+    }
+    if (sscanf(s, "%4u-%2u-%2u%n", &y, &mo, &d, &used) == 3 ||
+        sscanf(s, "%2u/%2u/%4u%n", &mo, &d, &y, &used) == 3)
+    {
+        p = s + used;
+    }
+    else
+    {
+        return 0;
+    }
+    if (y < 1900 || y > 2199 || mo < 1 || mo > 12 || d < 1 || d > 31)
+    {
+        return 0;
+    }
+    while (*p == ' ')
+    {
+        p++;
+    }
+    if (*p != '\0')
+    {
+        used = 0;
+        if (sscanf(p, "%2u:%2u%n", &h, &mi, &used) != 2)
+        {
+            return 0;
+        }
+        p += used;
+        if (*p == ':')
+        {
+            used = 0;
+            if (sscanf(p + 1, "%2u%n", &sec, &used) != 1)
+            {
+                return 0;
+            }
+            p += 1 + used;
+        }
+        while (*p == ' ')
+        {
+            p++;
+        }
+        if ((p[0] == 'A' || p[0] == 'a' || p[0] == 'P' || p[0] == 'p') &&
+            (p[1] == 'M' || p[1] == 'm'))
+        {
+            if (h < 1 || h > 12)
+            {
+                return 0;
+            }
+            h = (h % 12) + ((p[0] == 'P' || p[0] == 'p') ? 12u : 0u);
+            p += 2;
+        }
+        while (*p == ' ')
+        {
+            p++;
+        }
+        if (*p != '\0' || h > 23 || mi > 59 || sec > 59)
+        {
+            return 0;
+        }
+    }
+    *out = EeAudit_MakeTime((int)y, (int)mo, (int)d, (int)h, (int)mi, (int)sec);
+    return 1;
+}
+
+static char lower_ascii(char c)
+{
+    return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+}
+
+/* @p needle in @p hay, ASCII letters compared without case */
+static int contains_i(const char *hay, const char *needle)
+{
+    size_t i, k;
+    if (needle[0] == '\0')
+    {
+        return 1;
+    }
+    for (i = 0; hay[i] != '\0'; i++)
+    {
+        for (k = 0; needle[k] != '\0' && hay[i + k] != '\0' &&
+                    lower_ascii(hay[i + k]) == lower_ascii(needle[k]);
+             k++)
+        {
+        }
+        if (needle[k] == '\0')
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int rule_matches(const AudRule *r, const char *text, int64_t ts)
+{
+    switch (r->relation)
+    {
+        case EE_UI_REL_IS_NOT:
+            return _stricmp(text, r->text) != 0;
+        case EE_UI_REL_CONTAINS:
+            return contains_i(text, r->text);
+        case EE_UI_REL_EXCLUDES:
+            return !contains_i(text, r->text);
+        case EE_UI_REL_MORE_THAN: /* on or after */
+            return ts >= r->ts;
+        case EE_UI_REL_LESS_THAN: /* before */
+            return ts < r->ts;
+        default:
+            return _stricmp(text, r->text) == 0;
+    }
+}
+
+/* A row's fields (@p text indexed by EE_UI_AUDF_*; NULL = not in this view) pass the rules: a
+ * matching Exclude hides it; Include rules on one column are alternatives, except Timestamp
+ * rules, which all apply (so "on or after" and "before" give a range); columns all apply. */
+static int fields_pass(const EeUiAudit *a, const char *const *text, int64_t ts)
+{
+    int any_inc[EE_UI_AUDF_COUNT] = {0}, inc[EE_UI_AUDF_COUNT] = {0};
+    uint32_t i;
+    int c;
+    for (i = 0; i < a->nmatch; i++)
+    {
+        const AudRule *r = &a->match[i];
+        int m;
+        if (r->column >= EE_UI_AUDF_COUNT || text[r->column] == NULL)
+        {
+            continue; /* a rule for the other view */
+        }
+        m = rule_matches(r, text[r->column], ts);
+        if (r->exclude)
+        {
+            if (m)
+            {
+                return 0;
+            }
+        }
+        else if (r->column == EE_UI_AUDF_TIMESTAMP)
+        {
+            if (!m)
+            {
+                return 0;
+            }
+        }
+        else
+        {
+            any_inc[r->column] = 1;
+            inc[r->column] = inc[r->column] || m;
+        }
+    }
+    for (c = 0; c < EE_UI_AUDF_COUNT; c++)
+    {
+        if (any_inc[c] && !inc[c])
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int event_passes(const EeUiAudit *a, int li, const EeAuditCopy *copy, const EeAuditEvent *ev)
+{
+    const char *text[EE_UI_AUDF_COUNT];
+    text[EE_UI_AUDF_TIMESTAMP] = "";
+    text[EE_UI_AUDF_LOG] = EeAudit_LogNameA(log_of(a, li)->kind);
+    text[EE_UI_AUDF_EVENT] = EeAudit_Str(copy, ev->level);
+    text[EE_UI_AUDF_MODULE] = EeAudit_Str(copy, ev->module);
+    text[EE_UI_AUDF_USER] = EeAudit_Str(copy, ev->user);
+    text[EE_UI_AUDF_DESC] = EeAudit_Desc(copy, ev);
+    text[EE_UI_AUDF_VOTETYPE] = NULL;
+    return fields_pass(a, text, ev->ts);
+}
+
+/* a batch passes by its commit event's fields and its vote type */
+static int batch_passes(const EeUiAudit *a, const EeAuditBatch *b)
+{
+    static const char *const k_vt[EE_AUDIT_VT_COUNT] = {"Other",
+                                                        "Early voting",
+                                                        "Election Day",
+                                                        "Mail",
+                                                        "Provisional"};
+    const EeAuditCopy *copy = NULL;
+    const EeAuditEvent *ev = batch_event(a, b, &copy);
+    const char *text[EE_UI_AUDF_COUNT];
+    text[EE_UI_AUDF_TIMESTAMP] = "";
+    text[EE_UI_AUDF_LOG] = EeAudit_LogNameA(a->acct.log + 1);
+    text[EE_UI_AUDF_EVENT] = EeAudit_Str(copy, ev->level);
+    text[EE_UI_AUDF_MODULE] = EeAudit_Str(copy, ev->module);
+    text[EE_UI_AUDF_USER] = EeAudit_Str(copy, ev->user);
+    text[EE_UI_AUDF_DESC] = EeAudit_Desc(copy, ev);
+    text[EE_UI_AUDF_VOTETYPE] =
+        (b->vote_type >= 0 && b->vote_type < EE_AUDIT_VT_COUNT) ? k_vt[b->vote_type] : "Other";
+    return fields_pass(a, text, b->ts);
+}
+
+/* the rules that are on, ready to match; 0 when out of memory (no filter then) */
+static int compile_filter(EeUiAudit *a)
+{
+    uint32_t i;
+    free(a->match);
+    a->match = NULL;
+    a->nmatch = 0;
+    a->filt_active = 0;
+    for (i = 0; i < a->nrules; i++)
+    {
+        a->filt_active = a->filt_active || a->rules[i].enabled;
+    }
+    if (!a->filt_active)
+    {
+        return 1;
+    }
+    a->match = (AudRule *)calloc(a->nrules, sizeof(AudRule));
+    if (a->match == NULL)
+    {
+        a->filt_active = 0;
+        return 0;
+    }
+    for (i = 0; i < a->nrules; i++)
+    {
+        const EeUiRule *f = &a->rules[i];
+        AudRule *r = &a->match[a->nmatch];
+        if (!f->enabled || f->column >= EE_UI_AUDF_COUNT)
+        {
+            continue;
+        }
+        r->column = f->column;
+        r->relation = f->relation;
+        r->exclude = f->exclude != 0;
+        r->text = f->value;
+        if (f->column == EE_UI_AUDF_TIMESTAMP && !parse_time(f->value, &r->ts))
+        {
+            continue; /* (refused when added; a loaded file's bad time is skipped) */
+        }
+        a->nmatch++;
+    }
+    return 1;
+}
+
 /* the rows of the view in printed order: the session's batches in load order, one copy as
  * printed, or the merged events of the logs shown, the logs interleaved newest first */
 static int build_rows(EeUiAudit *a)
@@ -747,6 +1012,31 @@ static int build_rows(EeUiAudit *a)
         }
     }
     a->nrows_all = n;
+    if (a->filt_active)
+    {
+        /* the rows that pass the filter, in order */
+        uint32_t i, k = 0;
+        for (i = 0; i < n; i++)
+        {
+            const AudRow *row = &a->rows[i];
+            int pass;
+            if (a->view == EE_UI_AUDIT_BATCHES)
+            {
+                pass = batch_passes(a, &a->acct.batches[row->idx]);
+            }
+            else
+            {
+                const EeAuditCopy *copy = NULL;
+                const EeAuditEvent *ev = row_event(a, row, &copy);
+                pass = event_passes(a, row->log, copy, ev);
+            }
+            if (pass)
+            {
+                a->rows[k++] = *row;
+            }
+        }
+        n = k;
+    }
     a->nrows = n;
     return 1;
 }
@@ -892,6 +1182,8 @@ void EeUiAudit_Free(EeUiAudit *a)
         return;
     }
     free(a->rows);
+    free(a->rules);
+    free(a->match);
     if (a->have_notes)
     {
         EeAudit_FreeNotes(&a->notes);
@@ -1799,6 +2091,642 @@ long EeUiAudit_GotoEvent(EeUiAudit *a, uint32_t row, int *hidden)
 }
 
 /* -------------------------------------------------------------------------- */
+/* Filter: the Filter window's host (Windows' Aud_FilterCollect,              */
+/* Aud_FilterRelations, Aud_FilterRelText, Aud_FilterValidate, App_ShowAuditFilter) */
+/* -------------------------------------------------------------------------- */
+
+static const char *const k_filter_titles[EE_UI_AUDF_COUNT] =
+    {"Timestamp", "Log", "Event", "Module", "User Id", "Description", "Vote Type"};
+static const wchar_t *const k_filter_wtitles[EE_UI_AUDF_COUNT] =
+    {L"Timestamp", L"Log", L"Event", L"Module", L"User Id", L"Description", L"Vote Type"};
+
+const char *EeUiAudit_FilterColumnTitle(uint32_t col)
+{
+    return col < EE_UI_AUDF_COUNT ? k_filter_titles[col] : NULL;
+}
+
+unsigned EeUiAudit_FilterRelations(uint32_t col)
+{
+    if (col == EE_UI_AUDF_DESC)
+    {
+        return (1u << EE_UI_REL_CONTAINS) | (1u << EE_UI_REL_EXCLUDES);
+    }
+    if (col == EE_UI_AUDF_TIMESTAMP)
+    {
+        return (1u << EE_UI_REL_MORE_THAN) | (1u << EE_UI_REL_LESS_THAN);
+    }
+    return (1u << EE_UI_REL_IS) | (1u << EE_UI_REL_IS_NOT);
+}
+
+const char *EeUiAudit_RelationText(int relation)
+{
+    switch (relation)
+    {
+        case EE_UI_REL_EXCLUDES:
+            return "does not contain";
+        case EE_UI_REL_MORE_THAN:
+            return "on or after";
+        case EE_UI_REL_LESS_THAN:
+            return "before";
+        default:
+            return EeUiVoters_RelationName(relation);
+    }
+}
+
+int EeUiAudit_FilterTyped(uint32_t col)
+{
+    return (EeUiAudit_FilterRelations(col) & (1u << EE_UI_REL_IS)) == 0;
+}
+
+/* Windows' Res_CompareText: two runs of digits as numbers, else without regard to case */
+static int value_cmp(const void *pa, const void *pb)
+{
+    const char *a = *(const char *const *)pa, *b = *(const char *const *)pb;
+    if (a[0] >= '0' && a[0] <= '9' && b[0] >= '0' && b[0] <= '9')
+    {
+        char *ea, *eb;
+        unsigned long long na = strtoull(a, &ea, 10), nb = strtoull(b, &eb, 10);
+        if (*ea == '\0' && *eb == '\0')
+        {
+            return na < nb ? -1 : (na > nb ? 1 : 0);
+        }
+    }
+    return _stricmp(a, b);
+}
+
+/* @p v added unless blank or present (without regard to case), at most 8,000 (Windows'
+ * Res_AddValue); 0 when out of memory */
+static int add_value(char ***vals, uint32_t *n, uint32_t *cap, const char *v)
+{
+    uint32_t i;
+    if (v == NULL || v[0] == '\0' || *n >= EE_FILTER_MAX_DISTINCT)
+    {
+        return 1;
+    }
+    for (i = 0; i < *n; i++)
+    {
+        if (_stricmp((*vals)[i], v) == 0)
+        {
+            return 1;
+        }
+    }
+    if (*n + 1 > *cap)
+    {
+        uint32_t nc = *cap ? *cap * 2 : 64;
+        char **p = (char **)realloc(*vals, (size_t)nc * sizeof(char *));
+        if (p == NULL)
+        {
+            return 0;
+        }
+        *vals = p;
+        *cap = nc;
+    }
+    if (((*vals)[*n] = dup_utf8(v)) == NULL)
+    {
+        return 0;
+    }
+    (*n)++;
+    return 1;
+}
+
+static int i64_cmp(const void *pa, const void *pb)
+{
+    int64_t a = *(const int64_t *)pa, b = *(const int64_t *)pb;
+    return a < b ? -1 : (a > b ? 1 : 0);
+}
+
+/* the days that have events, newest first: suggestions for a typed date */
+static int collect_days(const EeUiAudit *a, char ***vals, uint32_t *n, uint32_t *cap)
+{
+    int64_t *days;
+    uint32_t nd = 0, total = 0, i, k;
+    int li, ok = 1;
+    for (li = 0; li < EE_AUDIT_NLOGS; li++)
+    {
+        total += log_of(a, li)->nevents;
+    }
+    if (total == 0)
+    {
+        return 1;
+    }
+    if ((days = (int64_t *)malloc((size_t)total * sizeof(int64_t))) == NULL)
+    {
+        return 0;
+    }
+    for (li = 0; li < EE_AUDIT_NLOGS; li++)
+    {
+        const EeAuditLog *log = log_of(a, li);
+        for (i = 0; i < log->nevents; i++)
+        {
+            const EeAuditCopy *c = NULL;
+            int64_t ts = EeAudit_MergedEvent(log, i, &c)->ts;
+            days[nd++] = ts >= 0 ? ts / 86400 : (ts - 86399) / 86400;
+        }
+    }
+    qsort(days, nd, sizeof(int64_t), i64_cmp);
+    for (k = nd; k-- > 0 && ok;)
+    {
+        if (k + 1 == nd || days[k] != days[k + 1])
+        {
+            char t[48];
+            time_text(days[k] * 86400, t, sizeof(t));
+            t[10] = '\0'; /* (the date of "MM/DD/YYYY hh:mm:ssAM") */
+            ok = add_value(vals, n, cap, t);
+        }
+    }
+    free(days);
+    return ok;
+}
+
+/* Event, Module, User Id: the distinct strings of the logs' merged events, sorted */
+static int collect_strings(const EeUiAudit *a,
+                           uint32_t col,
+                           char ***vals,
+                           uint32_t *n,
+                           uint32_t *cap)
+{
+    const char **uniq = NULL;
+    uint32_t nu = 0, capu = 0, i, k;
+    const char *last = NULL;
+    int li, ok = 1;
+    for (li = 0; li < EE_AUDIT_NLOGS && ok; li++)
+    {
+        const EeAuditLog *log = log_of(a, li);
+        for (i = 0; i < log->nevents && ok; i++)
+        {
+            const EeAuditCopy *c = NULL;
+            const EeAuditEvent *ev = EeAudit_MergedEvent(log, i, &c);
+            const char *s = EeAudit_Str(c,
+                                        col == EE_UI_AUDF_EVENT    ? ev->level
+                                        : col == EE_UI_AUDF_MODULE ? ev->module
+                                                                   : ev->user);
+            if (s == last || s[0] == '\0')
+            {
+                continue;
+            }
+            last = s;
+            for (k = 0; k < nu && strcmp(uniq[k], s) != 0; k++)
+            {
+            }
+            if (k < nu)
+            {
+                continue;
+            }
+            if (nu == capu)
+            {
+                uint32_t nc = capu ? capu * 2 : 64;
+                const char **p = (const char **)realloc((void *)uniq, nc * sizeof(char *));
+                if (p == NULL)
+                {
+                    ok = 0;
+                    break;
+                }
+                uniq = p;
+                capu = nc;
+            }
+            uniq[nu++] = s;
+        }
+    }
+    for (k = 0; k < nu && ok; k++)
+    {
+        ok = add_value(vals, n, cap, uniq[k]);
+    }
+    free((void *)uniq);
+    if (ok && *n > 1)
+    {
+        qsort(*vals, *n, sizeof(char *), value_cmp);
+    }
+    return ok;
+}
+
+char **EeUiAudit_FilterValues(const EeUiAudit *a, uint32_t col, uint32_t *n)
+{
+    static const char *const k_vt[] = {"Early voting",
+                                       "Election Day",
+                                       "Mail",
+                                       "Provisional",
+                                       "Other"};
+    char **vals = NULL;
+    uint32_t nv = 0, cap = 0, i;
+    int ok = 1, li;
+    if (n != NULL)
+    {
+        *n = 0;
+    }
+    if (a == NULL || n == NULL)
+    {
+        return NULL;
+    }
+    switch (col)
+    {
+        case EE_UI_AUDF_LOG:
+            for (li = 0; li < EE_AUDIT_NLOGS && ok; li++)
+            {
+                if (log_of(a, li)->ncopies > 0)
+                {
+                    ok = add_value(&vals, &nv, &cap, log_name(log_of(a, li)->kind));
+                }
+            }
+            break;
+        case EE_UI_AUDF_VOTETYPE:
+            for (i = 0; i < sizeof(k_vt) / sizeof(k_vt[0]) && ok; i++)
+            {
+                ok = add_value(&vals, &nv, &cap, k_vt[i]);
+            }
+            break;
+        case EE_UI_AUDF_DESC:
+            return NULL; /* (typed: "contains") */
+        case EE_UI_AUDF_TIMESTAMP:
+            ok = collect_days(a, &vals, &nv, &cap);
+            break;
+        case EE_UI_AUDF_EVENT:
+        case EE_UI_AUDF_MODULE:
+        case EE_UI_AUDF_USER:
+            ok = collect_strings(a, col, &vals, &nv, &cap);
+            break;
+        default:
+            return NULL;
+    }
+    if (!ok || nv == 0)
+    {
+        EeUiAudit_FreeValues(vals, nv);
+        return NULL;
+    }
+    *n = nv;
+    return vals;
+}
+
+void EeUiAudit_FreeValues(char **values, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; values != NULL && i < n; i++)
+    {
+        free(values[i]);
+    }
+    free(values);
+}
+
+int EeUiAudit_RuleIsValid(const EeUiRule *rule, char *why, size_t whycap)
+{
+    int64_t ts;
+    if (why != NULL && whycap > 0)
+    {
+        why[0] = '\0';
+    }
+    if (rule == NULL || rule->value[0] == '\0')
+    {
+        StringCchCopyA(why, whycap, "Choose a value to filter on."); /* (Windows' words) */
+        return 0;
+    }
+    if (rule->column == EE_UI_AUDF_TIMESTAMP && !parse_time(rule->value, &ts))
+    {
+        StringCchCopyA(why,
+                       whycap,
+                       "Enter a date as MM/DD/YYYY, or a date and time such as 11/05/2024 7:00 PM "
+                       "(or 19:00).");
+        return 0;
+    }
+    return 1;
+}
+
+int EeUiAudit_SetRules(EeUiAudit *a, const EeUiRule *rules, uint32_t n)
+{
+    EeUiRule *copy = NULL;
+    int ok = 1;
+    if (a == NULL)
+    {
+        return 0;
+    }
+    if (n > 0 && rules != NULL)
+    {
+        copy = (EeUiRule *)malloc((size_t)n * sizeof(EeUiRule));
+        if (copy == NULL)
+        {
+            ok = 0;
+            n = 0;
+        }
+        else
+        {
+            memcpy(copy, rules, (size_t)n * sizeof(EeUiRule));
+        }
+    }
+    else
+    {
+        n = 0;
+    }
+    free(a->rules);
+    a->rules = copy;
+    a->nrules = n;
+    if (!compile_filter(a))
+    {
+        ok = 0;
+    }
+    rebuild(a);
+    return ok;
+}
+
+uint32_t EeUiAudit_RuleCount(const EeUiAudit *a)
+{
+    return a != NULL ? a->nrules : 0;
+}
+
+int EeUiAudit_GetRule(const EeUiAudit *a, uint32_t i, EeUiRule *out)
+{
+    if (a == NULL || out == NULL || i >= a->nrules)
+    {
+        return 0;
+    }
+    *out = a->rules[i];
+    return 1;
+}
+
+int EeUiAudit_IsFiltered(const EeUiAudit *a)
+{
+    return a != NULL && a->filt_active;
+}
+
+/* (Windows' FilterFile_Export: "<base name> Filter.filter.csv", the first copy's file name
+ * without its extension, App_BaseNameNoExt, or "Audit Log") */
+void EeUiAudit_FilterFileName(const EeUiAudit *a, char *out, size_t cap)
+{
+    char base[256] = "";
+    const char *name = a != NULL && a->path != NULL ? a->path : "", *p;
+    char *dot;
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    for (p = name; *p != '\0'; p++)
+    {
+        if (*p == '/' || *p == '\\')
+        {
+            name = p + 1;
+        }
+    }
+    snprintf(base, sizeof(base), "%s", name);
+    if ((dot = strrchr(base, '.')) != NULL)
+    {
+        *dot = '\0';
+    }
+    snprintf(out, cap, "%s Filter.filter.csv", base[0] != '\0' ? base : "Audit Log");
+}
+
+static void to_engine_rule(const EeUiRule *r, EeFilterRule *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->column = r->column;
+    out->relation = (EeFilterRelation)(r->relation >= 0 && r->relation < EE_UI_REL_COUNT
+                                           ? r->relation
+                                           : EE_UI_REL_IS); /* (the same order) */
+    out->action = r->exclude ? EeFilt_Exclude : EeFilt_Include;
+    out->enabled = r->enabled ? TRUE : FALSE;
+    if (MultiByteToWideChar(CP_UTF8, 0, r->value, -1, out->value, EE_FILTER_VALUE_CCH) <= 0)
+    {
+        /* (too long: as much as fits) */
+        wchar_t *w = wide_of(r->value);
+        StringCchCopyW(out->value, EE_FILTER_VALUE_CCH, w != NULL ? w : L"");
+        free(w);
+    }
+}
+
+static void from_engine_rule(const EeFilterRule *r, EeUiRule *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->column = r->column;
+    out->relation = (int)r->relation;
+    out->exclude = r->action == EeFilt_Exclude;
+    out->enabled = r->enabled != FALSE;
+    utf8_into(r->value, out->value, sizeof(out->value));
+}
+
+static void filter_columns(EeFilterColumnRef *cols)
+{
+    uint32_t i;
+    for (i = 0; i < EE_UI_AUDF_COUNT; i++)
+    {
+        cols[i].column = i;
+        cols[i].title = k_filter_wtitles[i];
+    }
+}
+
+/* the engine's message, UTF-8, without its "\r" or a last line end */
+static void message_utf8(const wchar_t *w, char *out, size_t cap)
+{
+    char *d;
+    const char *p;
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    utf8_into(w, out, cap);
+    for (p = out, d = out; *p; p++)
+    {
+        if (*p != '\r')
+        {
+            *d++ = *p;
+        }
+    }
+    while (d > out && d[-1] == '\n')
+    {
+        d--;
+    }
+    *d = '\0';
+}
+
+int EeUiAudit_SaveFilter(const char *path_utf8,
+                         const EeUiRule *rules,
+                         uint32_t n,
+                         char delim,
+                         char *err,
+                         size_t errcap)
+{
+    EeFilterColumnRef cols[EE_UI_AUDF_COUNT];
+    EeFilterSet set;
+    wchar_t *path, werr[256] = L"";
+    uint32_t i;
+    int ok = 1;
+    if (err != NULL && errcap > 0)
+    {
+        err[0] = '\0';
+    }
+    if (n == 0 || rules == NULL)
+    {
+        StringCchCopyA(err, errcap, "There are no filter rules to export."); /* (Windows' words) */
+        return 0;
+    }
+    if (path_utf8 == NULL || (path = wide_of(path_utf8)) == NULL)
+    {
+        StringCchCopyA(err, errcap, "Could not create the filter file.");
+        return 0;
+    }
+    filter_columns(cols);
+    EeFilter_Init(&set);
+    for (i = 0; ok && i < n; i++)
+    {
+        EeFilterRule e;
+        to_engine_rule(&rules[i], &e);
+        ok = EeFilter_Add(&set, &e) ? 1 : 0;
+    }
+    if (!ok)
+    {
+        StringCchCopyA(err, errcap, "Out of memory saving the filter.");
+    }
+    else if (!EeFilter_SaveFile(path,
+                                &set,
+                                cols,
+                                EE_UI_AUDF_COUNT,
+                                delim == '\t' ? L'\t' : L',',
+                                werr,
+                                256))
+    {
+        message_utf8(werr[0] ? werr : L"Could not write the filter file.", err, errcap);
+        ok = 0;
+    }
+    EeFilter_Clear(&set);
+    free(path);
+    return ok;
+}
+
+int EeUiAudit_LoadFilter(const char *path_utf8,
+                         EeUiRule **rules,
+                         uint32_t *n,
+                         char *msg,
+                         size_t msgcap,
+                         char *detail,
+                         size_t detailcap)
+{
+    EeFilterColumnRef cols[EE_UI_AUDF_COUNT];
+    EeFilterSet loaded;
+    EeUiRule *out = NULL;
+    wchar_t *path, werr[256] = L"", skipped[2048] = L"";
+    uint32_t nskip = 0, i;
+    BOOL read_ok;
+    if (msg != NULL && msgcap > 0)
+    {
+        msg[0] = '\0';
+    }
+    if (detail != NULL && detailcap > 0)
+    {
+        detail[0] = '\0';
+    }
+    if (rules != NULL)
+    {
+        *rules = NULL;
+    }
+    if (n != NULL)
+    {
+        *n = 0;
+    }
+    if (path_utf8 == NULL || rules == NULL || n == NULL || (path = wide_of(path_utf8)) == NULL)
+    {
+        StringCchCopyA(msg, msgcap, "Could not open the filter file.");
+        return -1;
+    }
+    filter_columns(cols);
+    EeFilter_Init(&loaded);
+    read_ok =
+        EeFilter_LoadFile(path,
+                          cols,
+                          EE_UI_AUDF_COUNT,
+                          /* (Windows' audit filter's relations) */
+                          EE_FILTER_REL_EQUALITY | (1u << EeRel_Contains) | (1u << EeRel_Excludes) |
+                              (1u << EeRel_MoreThan) | (1u << EeRel_LessThan),
+                          &loaded,
+                          &nskip,
+                          skipped,
+                          2048,
+                          werr,
+                          256);
+    free(path);
+    if (!read_ok)
+    {
+        message_utf8(werr[0] ? werr : L"Could not read the filter file.", msg, msgcap);
+        return -1;
+    }
+    if (loaded.count == 0 && nskip == 0)
+    {
+        StringCchCopyA(msg, msgcap, "The file holds no filter rules.");
+        EeFilter_Clear(&loaded);
+        return 0;
+    }
+    if (loaded.count > 0 && (out = (EeUiRule *)calloc(loaded.count, sizeof(EeUiRule))) == NULL)
+    {
+        StringCchCopyA(msg, msgcap, "Out of memory loading the filter.");
+        EeFilter_Clear(&loaded);
+        return -1;
+    }
+    for (i = 0; i < loaded.count; i++)
+    {
+        from_engine_rule(&loaded.rules[i], &out[i]);
+    }
+    if (nskip > 0)
+    {
+        if (msg != NULL && msgcap > 0)
+        {
+            StringCchPrintfA(msg,
+                             msgcap,
+                             "Loaded %u rule%s. %u rule%s could not be used here:",
+                             loaded.count,
+                             loaded.count == 1 ? "" : "s",
+                             nskip,
+                             nskip == 1 ? "" : "s");
+        }
+        message_utf8(skipped, detail, detailcap);
+    }
+    *rules = out;
+    *n = loaded.count;
+    EeFilter_Clear(&loaded);
+    return 1;
+}
+
+int EeUiAudit_ParseRule(const char *text, EeUiRule *out)
+{
+    static const struct
+    {
+        const char *op;
+        int relation;
+    } k_ops[] = {{"!=", EE_UI_REL_IS_NOT},
+                 {"!~", EE_UI_REL_EXCLUDES},
+                 {">=", EE_UI_REL_MORE_THAN},
+                 {"=", EE_UI_REL_IS},
+                 {"~", EE_UI_REL_CONTAINS},
+                 {"<", EE_UI_REL_LESS_THAN}};
+    const char *p;
+    size_t k;
+    uint32_t c;
+    if (text == NULL || out == NULL)
+    {
+        return 0;
+    }
+    for (p = text; *p != '\0'; p++)
+    {
+        for (k = 0; k < sizeof(k_ops) / sizeof(k_ops[0]); k++)
+        {
+            size_t len = strlen(k_ops[k].op);
+            if (strncmp(p, k_ops[k].op, len) != 0)
+            {
+                continue;
+            }
+            for (c = 0; c < EE_UI_AUDF_COUNT; c++)
+            {
+                if (strlen(k_filter_titles[c]) == (size_t)(p - text) &&
+                    _strnicmp(text, k_filter_titles[c], (size_t)(p - text)) == 0)
+                {
+                    memset(out, 0, sizeof(*out));
+                    out->column = c;
+                    out->relation = k_ops[k].relation;
+                    out->enabled = 1;
+                    snprintf(out->value, sizeof(out->value), "%s", p + len);
+                    return 1;
+                }
+            }
+            return 0;
+        }
+    }
+    return 0;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Checking (--selftest-audit)                                                */
 /* -------------------------------------------------------------------------- */
 
@@ -1892,6 +2820,213 @@ static void st_sort(EeUiAudit *a, const char *title)
         }
     }
     printf("sort by %s: no such column\n", title);
+}
+
+/* rules from --include-style texts ("+" Include, "-" Exclude, "0" off), applied */
+static void st_apply(EeUiAudit *a, const char *what, const char *const *texts, uint32_t n)
+{
+    EeUiRule rules[8];
+    uint32_t i, k = 0;
+    double t0;
+    for (i = 0; i < n && k < 8; i++)
+    {
+        if (EeUiAudit_ParseRule(texts[i] + 1, &rules[k]))
+        {
+            rules[k].exclude = texts[i][0] == '-';
+            rules[k].enabled = texts[i][0] != '0';
+            k++;
+        }
+        else
+        {
+            printf("rule not read: %s\n", texts[i]);
+        }
+    }
+    t0 = st_now();
+    EeUiAudit_SetRules(a, rules, k);
+    fprintf(stderr, "filter %s: %.3f s\n", what, st_now() - t0);
+    printf("filter %s: %s\n", what, EeUiAudit_StatusText(a));
+}
+
+static void st_rule_text(const EeUiRule *r)
+{
+    printf("%s %s \"%s\" then %s%s\n",
+           EeUiAudit_FilterColumnTitle(r->column),
+           EeUiAudit_RelationText(r->relation),
+           r->value,
+           r->exclude ? "Exclude" : "Include",
+           r->enabled ? "" : " (off)");
+}
+
+/* Filter...: the Filter window's columns, relations and values, its checks, rules applied in
+ * both views, Export Filter... and Load Filter..., Reset Filter */
+static void st_filter(EeUiAudit *a)
+{
+    static const char *const k_day[] = {"+Timestamp>=11/03/2026", "+Timestamp<11/04/2026"};
+    static const char *const k_warn[] = {"+Event=Warning", "+Event=error", "-Description~cleared"};
+    static const char *const k_user[] = {"+User Id=jsmith", "-Description!~batch", "-Log=Admin"};
+    static const char *const k_mail[] = {"+Vote Type=Mail", "+Timestamp>=10/31/2026 9:05 AM"};
+    static const char *const k_off[] = {"0Event=Warning"};
+    static const char *const k_export[] = {"+User Id=jsmith",
+                                           "-Description!~batch",
+                                           "-Log=Admin",
+                                           "+Timestamp<11/03/2026 7:00 PM",
+                                           "0Event=Warning"};
+    static const char *const k_bad[] = {"+Event", "+Copies=2 of 3", "+Description=x"};
+    const char *checks[] = {"",
+                            "13/40/2026",
+                            "11/03/2026 25:00",
+                            "11/03/2026 7:00 PM",
+                            "2026-11-03 19:00:05",
+                            "11/3/2026 7:00pm"};
+    char why[256], name[300], path[160], err[300], msg[300], detail[2048], line[400];
+    EeUiRule r, *loaded = NULL;
+    uint32_t c, i, n, nl = 0;
+    FILE *f;
+    int asc = 0;
+    printf("-- filter --\n");
+    for (c = 0; c < EE_UI_AUDF_COUNT; c++)
+    {
+        char **vals = EeUiAudit_FilterValues(a, c, &n);
+        int rel;
+        printf("filter column %s:", EeUiAudit_FilterColumnTitle(c));
+        for (rel = 0; rel < EE_UI_REL_COUNT; rel++)
+        {
+            if (EeUiAudit_FilterRelations(c) & (1u << rel))
+            {
+                printf(" [%s]", EeUiAudit_RelationText(rel));
+            }
+        }
+        printf("%s, %u value%s", EeUiAudit_FilterTyped(c) ? " typed" : "", n, n == 1 ? "" : "s");
+        for (i = 0; i < n && i < 8; i++)
+        {
+            printf("%s%s", i == 0 ? ": " : " | ", vals[i]);
+        }
+        printf("%s\n", n > 8 ? " | ..." : "");
+        EeUiAudit_FreeValues(vals, n);
+    }
+    memset(&r, 0, sizeof(r));
+    r.column = EE_UI_AUDF_TIMESTAMP;
+    r.relation = EE_UI_REL_MORE_THAN;
+    for (i = 0; i < sizeof(checks) / sizeof(checks[0]); i++)
+    {
+        snprintf(r.value, sizeof(r.value), "%s", checks[i]);
+        printf("timestamp \"%s\": %d %s\n",
+               checks[i],
+               EeUiAudit_RuleIsValid(&r, why, sizeof(why)),
+               why);
+    }
+    for (i = 0; i < sizeof(k_bad) / sizeof(k_bad[0]); i++)
+    {
+        int ok = EeUiAudit_ParseRule(k_bad[i] + 1, &r);
+        printf("parse \"%s\": %d", k_bad[i] + 1, ok);
+        if (ok)
+        {
+            printf(" -> ");
+            st_rule_text(&r);
+        }
+        else
+        {
+            printf("\n");
+        }
+    }
+    printf("filtered before: %d, rules %u\n", EeUiAudit_IsFiltered(a), EeUiAudit_RuleCount(a));
+    st_apply(a, "11/03/2026", k_day, 2);
+    st_rows(a, 3);
+    st_sort(a, "Event");
+    st_apply(a, "Warning or Error, not cleared", k_warn, 3);
+    c = (uint32_t)EeUiAudit_SortColumn(a, &asc);
+    printf("sorted by %d (ascending %d)\n", (int)c, asc);
+    st_rows(a, 4);
+    EeUiAudit_ResetView(a);
+    st_apply(a, "jsmith's batches, not Admin", k_user, 3);
+    st_rows(a, 3);
+    for (i = 0; i < EeUiAudit_RuleCount(a); i++)
+    {
+        EeUiRule g;
+        EeUiAudit_GetRule(a, i, &g);
+        printf("rule %u: ", i);
+        st_rule_text(&g);
+    }
+    st_apply(a, "rule off", k_off, 1);
+    printf("filtered: %d, rules %u\n", EeUiAudit_IsFiltered(a), EeUiAudit_RuleCount(a));
+    st_apply(a, "Mail since 10/31/2026 9:05 AM (events)", k_mail, 2);
+    if (EeUiAudit_SetView(a, EE_UI_AUDIT_BATCHES))
+    {
+        printf("%s: %s\n", EeUiAudit_BatchesMenuText(a), EeUiAudit_StatusText(a));
+        st_rows(a, 4);
+        if (EeUiAudit_Rows(a) > 0)
+        {
+            int hidden = 0;
+            long at = EeUiAudit_GotoEvent(a, 0, &hidden);
+            printf("go to event: row %ld%s\n", at, hidden ? " (hidden by the filter)" : "");
+        }
+        EeUiAudit_SetView(a, EE_UI_AUDIT_EVENTS);
+    }
+    /* Export Filter... and Load Filter... */
+    st_apply(a, "to export", k_export, 5);
+    EeUiAudit_FilterFileName(a, name, sizeof(name));
+    printf("filter file name: %s\n", name);
+    {
+        EeUiRule rules[8];
+        n = EeUiAudit_RuleCount(a);
+        for (i = 0; i < n && i < 8; i++)
+        {
+            EeUiAudit_GetRule(a, i, &rules[i]);
+        }
+        StringCchPrintfA(path, sizeof(path), "/tmp/ee_aud_selftest_%ld.filter.csv", (long)getpid());
+        printf("save filter: %d %s\n",
+               EeUiAudit_SaveFilter(path, rules, n, ',', err, sizeof(err)),
+               err);
+    }
+    if ((f = fopen(path, "rb")) != NULL)
+    {
+        while (fgets(line, sizeof(line), f) != NULL)
+        {
+            line[strcspn(line, "\r\n")] = '\0';
+            printf("  file: %s\n", line);
+        }
+        fclose(f);
+    }
+    printf("load filter: %d %s",
+           EeUiAudit_LoadFilter(path, &loaded, &nl, msg, sizeof(msg), detail, sizeof(detail)),
+           msg);
+    printf(", %u rules\n", nl);
+    for (i = 0; i < nl; i++)
+    {
+        printf("loaded rule %u: ", i);
+        st_rule_text(&loaded[i]);
+    }
+    EeUiAudit_SetRules(a, loaded, nl);
+    printf("filter loaded: %s\n", EeUiAudit_StatusText(a));
+    free(loaded);
+    loaded = NULL;
+    /* a saved filter with rules the audit window cannot use: a CVR column, "begins with" */
+    if ((f = fopen(path, "wb")) != NULL)
+    {
+        fputs("Column,Relation,Value,Action,Enabled\r\nPrecinct,is,101,Include,Yes\r\n"
+              "User Id,begins with,j,Include,Yes\r\nEvent,is not,Info,Include,No\r\n",
+              f);
+        fclose(f);
+    }
+    printf("load other filter: %d %s",
+           EeUiAudit_LoadFilter(path, &loaded, &nl, msg, sizeof(msg), detail, sizeof(detail)),
+           msg);
+    printf(", %u rules\n%s\n", nl, detail);
+    for (i = 0; i < nl; i++)
+    {
+        printf("loaded rule %u: ", i);
+        st_rule_text(&loaded[i]);
+    }
+    free(loaded);
+    remove(path);
+    printf("save no rules: %d %s\n",
+           EeUiAudit_SaveFilter(path, NULL, 0, ',', err, sizeof(err)),
+           err);
+    EeUiAudit_SetRules(a, NULL, 0);
+    printf("reset filter: %s (filtered %d, rules %u)\n",
+           EeUiAudit_StatusText(a),
+           EeUiAudit_IsFiltered(a),
+           EeUiAudit_RuleCount(a));
 }
 
 static void st_election(EeUiAudit *a, uint32_t rows)
@@ -2000,6 +3135,7 @@ static void st_election(EeUiAudit *a, uint32_t rows)
     {
         printf("%s: not offered\n", EeUiAudit_BatchesMenuText(a));
     }
+    st_filter(a);
 }
 
 static int st_progress(void *user, unsigned pct)

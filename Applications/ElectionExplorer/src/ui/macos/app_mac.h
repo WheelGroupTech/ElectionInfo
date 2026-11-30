@@ -39,6 +39,12 @@ struct EeUiCvr;
                detail:(char *)detail
                   cap:(size_t)detailcap;
 - (void)filterSheetClosed; /* the sheet has gone */
+@optional
+/* for the Audit Log window, as on Windows: a relation's words for a column ("on or after"; NULL
+ * for the Filter sheet's), and a column whose value is typed, its values only suggestions (a
+ * combo box) */
+- (const char *)filterRelationText:(int)relation column:(uint32_t)column;
+- (BOOL)filterTyped:(uint32_t)column;
 @end
 
 /* The Filter sheet (app_main.m): "<column> <relation> <value> then Include/Exclude" rules, each
@@ -213,6 +219,11 @@ enum
 @property(assign) BOOL ascending;
 @property(assign) int select;    /* --select <row>: that row selected (the status line's second part); -1 */
 @property(assign) int gotoEvent; /* --goto-event <row>: Go to Event from that batch row; -1 */
+@property(strong) NSArray<NSString *> *rules; /* --include / --exclude: "+<column><op><value>", "-..."
+                                               * (op "=", "!=", "~", "!~", ">=", "<") */
+@property(assign) BOOL filterWindow;          /* --filter-window: the PNG is of the Filter sheet */
+@property(copy) NSString *loadFilter;         /* --load-filter <file>: Load Filter... in the sheet */
+@property(copy) NSString *exportFilter;       /* --export-filter <file>: then Export Filter... */
 @end
 
 /* Windows' Audit Log window (audit_window.m) */
@@ -236,4 +247,8 @@ enum
 - (IBAction)showAuditLog:(NSMenuItem *)sender;  /* (representedObject: the log kind, 0 All) */
 - (IBAction)showAuditCopy:(NSMenuItem *)sender; /* (representedObject: the copy, -1 merged) */
 - (IBAction)resetSort:(id)sender;
+
+/* Filter (the menu bar's) */
+- (IBAction)showFilter:(id)sender;
+- (IBAction)resetFilter:(id)sender;
 @end

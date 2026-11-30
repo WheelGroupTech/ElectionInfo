@@ -100,8 +100,11 @@
  * - `--audit` (with --snapshot) opens the files named as audit logs (File > Open Audit Logs...,
  *   audit_window.m); the PNG is of the first election's window, after `--audit-log <name>` (View
  *   > Log), `--audit-copy <n>` (View > Copy, the n-th copy from 0), `--audit-view events|batches`,
- *   `--sort <column>[:desc]`, then `--select <row>` (the status line's second part) or
- *   `--goto-event <row>` (Go to Event from that batch).
+ *   `--include` / `--exclude <column><op><value>` (the Filter sheet's rules, the column by its
+ *   title, op `=` is, `!=` is not, `~` contains, `!~` does not contain, `>=` on or after, `<`
+ *   before), `--sort <column>[:desc]`, then `--select <row>` (the status line's second part) or
+ *   `--goto-event <row>` (Go to Event from that batch); `--filter-window`, `--load-filter` and
+ *   `--export-filter` as for a voter list.
  *
  * The menu bar is shared by every window, as AppKit has it: an item's (or a menu's) tag says
  * which windows show it (EE_MENU_*), so a results window has Windows' results menus (View; Filter
@@ -251,6 +254,7 @@ void export_type_changed(NSPopUpButton *type)
 @property(strong) NSPopUpButton *relation;
 @property(strong) NSPopUpButton *action;
 @property(strong) NSTextField *value;   /* a typed value (a column the host offers no values for) */
+@property(strong) NSComboBox *suggest;  /* or typed with suggestions (the audit's days) */
 @property(strong) NSPopUpButton *choice; /* else the value, chosen from the column's values */
 @property(strong) NSTableView *list;
 @property(strong) NSMutableData *draft; /* EeUiRule[] */
@@ -328,6 +332,12 @@ static NSButton *sheet_button(NSString *title, id target, SEL action)
     self.value.target = self;
     self.value.action = @selector(add:);
     [self.value setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
+    self.suggest = [[NSComboBox alloc] initWithFrame:NSZeroRect];
+    self.suggest.target = self;
+    self.suggest.action = @selector(add:);
+    self.suggest.completes = YES;
+    self.suggest.numberOfVisibleItems = 15;
+    self.suggest.hidden = YES;
     self.choice = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     /* (the values' pop-up lies over the value box, as wide as it, whatever its titles) */
     [self.choice setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -368,7 +378,8 @@ static NSButton *sheet_button(NSString *title, id target, SEL action)
     exportFilter = sheet_button(@"Export Filter…", self, @selector(exportFilter:));
     loadFilter = sheet_button(@"Load Filter…", self, @selector(loadFilter:));
 
-    for (NSView *sub in @[ prompt, self.column, self.relation, self.value, self.choice, then, self.action, scroll ])
+    for (NSView *sub in
+         @[ prompt, self.column, self.relation, self.value, self.suggest, self.choice, then, self.action, scroll ])
     {
         sub.translatesAutoresizingMaskIntoConstraints = NO;
         [v addSubview:sub];
@@ -390,6 +401,9 @@ static NSButton *sheet_button(NSString *title, id target, SEL action)
         [self.choice.centerYAnchor constraintEqualToAnchor:self.column.centerYAnchor],
         [self.choice.leadingAnchor constraintEqualToAnchor:self.value.leadingAnchor],
         [self.choice.trailingAnchor constraintEqualToAnchor:self.value.trailingAnchor],
+        [self.suggest.centerYAnchor constraintEqualToAnchor:self.column.centerYAnchor],
+        [self.suggest.leadingAnchor constraintEqualToAnchor:self.value.leadingAnchor],
+        [self.suggest.trailingAnchor constraintEqualToAnchor:self.value.trailingAnchor],
         [then.centerYAnchor constraintEqualToAnchor:self.column.centerYAnchor],
         [then.leadingAnchor constraintEqualToAnchor:self.value.trailingAnchor constant:6],
         [self.action.centerYAnchor constraintEqualToAnchor:self.column.centerYAnchor],
@@ -428,27 +442,45 @@ static NSButton *sheet_button(NSString *title, id target, SEL action)
     return i >= 0 && (NSUInteger)i < self.cols.count ? self.cols[(NSUInteger)i].unsignedIntValue : 0;
 }
 
+/* a relation's words: the host's for the column (the audit's "on or after"), else the sheet's */
+- (NSString *)relationText:(int)relation column:(uint32_t)column
+{
+    const char *t = [self.host respondsToSelector:@selector(filterRelationText:column:)]
+                        ? [self.host filterRelationText:relation column:column]
+                        : NULL;
+    return ns_utf8(t != NULL ? t : EeUiVoters_RelationName(relation));
+}
+
 /* the Relation and value fields for @p column: its relations (all of them, or Windows' "is" /
- * "is not" for results), and its values to choose from, or a box to type one */
+ * "is not" for results), and its values to choose from, or a box to type one (a combo box of
+ * the host's suggestions, when it gives a typed column values) */
 - (void)showColumn:(uint32_t)column
 {
+    /* (Windows' rule window's order, for a host that names its relations: is, is not, contains,
+     * does not contain, on or after, before; else the sheet's own) */
+    static const int k_rule_order[EE_UI_REL_COUNT] = {EE_UI_REL_IS,          EE_UI_REL_IS_NOT,   EE_UI_REL_CONTAINS,
+                                                      EE_UI_REL_EXCLUDES,    EE_UI_REL_MORE_THAN, EE_UI_REL_LESS_THAN,
+                                                      EE_UI_REL_BEGINS_WITH, EE_UI_REL_ENDS_WITH};
     unsigned mask = [self.host filterRelations:column];
     NSArray<NSString *> *values = [self.host filterValues:column];
+    BOOL typed = [self.host respondsToSelector:@selector(filterTyped:)] && [self.host filterTyped:column];
+    BOOL ruleOrder = [self.host respondsToSelector:@selector(filterRelationText:column:)];
     NSInteger was = self.relation.indexOfSelectedItem;
     int chosen = was >= 0 && (NSUInteger)was < self.rels.count ? self.rels[(NSUInteger)was].intValue : EE_UI_REL_IS;
     NSInteger keep = 0;
-    int i;
+    int k;
     [self.relation removeAllItems];
     [self.rels removeAllObjects];
-    for (i = 0; i < EE_UI_REL_COUNT; i++)
+    for (k = 0; k < EE_UI_REL_COUNT; k++)
     {
+        int i = ruleOrder ? k_rule_order[k] : k;
         if (mask & (1u << i))
         {
             if (i == chosen)
             {
                 keep = (NSInteger)self.rels.count; /* (the relation chosen stays, when offered) */
             }
-            [self.relation.menu addItem:[[NSMenuItem alloc] initWithTitle:ns_utf8(EeUiVoters_RelationName(i))
+            [self.relation.menu addItem:[[NSMenuItem alloc] initWithTitle:[self relationText:i column:column]
                                                                    action:nil
                                                             keyEquivalent:@""]];
             [self.rels addObject:@(i)];
@@ -456,17 +488,42 @@ static NSButton *sheet_button(NSString *title, id target, SEL action)
     }
     [self.relation selectItemAtIndex:keep];
     [self.choice removeAllItems];
-    for (NSString *value in values)
+    [self.suggest removeAllItems];
+    if (typed)
     {
-        [self.choice.menu addItem:[[NSMenuItem alloc] initWithTitle:value action:nil keyEquivalent:@""]];
+        if (values != nil)
+        {
+            [self.suggest addItemsWithObjectValues:values];
+        }
+        /* (as on Windows: a typed column's box starts empty; its list is only suggestions) */
+        self.suggest.stringValue = @"";
+        self.value.stringValue = @"";
     }
-    if (values != nil)
+    else
     {
-        [self.choice selectItemAtIndex:0]; /* (as on Windows: the first value) */
+        for (NSString *value in values)
+        {
+            [self.choice.menu addItem:[[NSMenuItem alloc] initWithTitle:value action:nil keyEquivalent:@""]];
+        }
+        if (values != nil)
+        {
+            [self.choice selectItemAtIndex:0]; /* (as on Windows: the first value) */
+        }
     }
-    self.choice.hidden = values == nil;
+    self.choice.hidden = values == nil || typed;
+    self.suggest.hidden = values == nil || !typed;
     self.value.hidden = values != nil;
     self.shownColumn = column;
+}
+
+/* the value in the fields: the one chosen, or the one typed */
+- (NSString *)fieldValue
+{
+    if (!self.choice.hidden)
+    {
+        return self.choice.titleOfSelectedItem ?: @"";
+    }
+    return self.suggest.hidden ? self.value.stringValue : self.suggest.stringValue;
 }
 
 - (void)columnChosen:(id)sender
@@ -487,7 +544,7 @@ static NSButton *sheet_button(NSString *title, id target, SEL action)
         return @(r->enabled != 0);
     }
     return [NSString stringWithFormat:@"%@ %@ \"%@\" then %@", ns_utf8([self.host filterColumnTitle:r->column]),
-                                      ns_utf8(EeUiVoters_RelationName(r->relation)), ns_utf8(r->value),
+                                      [self relationText:r->relation column:r->column], ns_utf8(r->value),
                                       r->exclude ? @"Exclude" : @"Include"];
 }
 
@@ -527,6 +584,10 @@ static NSButton *sheet_button(NSString *title, id target, SEL action)
     if (!self.choice.hidden)
     {
         [self.choice selectItemWithTitle:ns_utf8(r->value)];
+    }
+    else if (!self.suggest.hidden)
+    {
+        self.suggest.stringValue = ns_utf8(r->value);
     }
     else
     {
@@ -736,9 +797,7 @@ static NSButton *sheet_button(NSString *title, id target, SEL action)
     r.relation = rel >= 0 && (NSUInteger)rel < self.rels.count ? self.rels[(NSUInteger)rel].intValue : EE_UI_REL_IS;
     r.exclude = self.action.indexOfSelectedItem == 1;
     r.enabled = 1;
-    strncpy(r.value,
-            (self.choice.hidden ? self.value.stringValue : self.choice.titleOfSelectedItem).UTF8String ?: "",
-            sizeof(r.value) - 1);
+    strncpy(r.value, [self fieldValue].UTF8String ?: "", sizeof(r.value) - 1);
     if (![self.host filterRule:&r isValid:why cap:sizeof(why)])
     {
         [self alert:ns_utf8(why)];
@@ -3863,7 +3922,8 @@ static void app_window_closed(EeVoterWindow *w);
     viewItem.submenu = view;
     viewItem.tag = EE_MENU_RESULTS | EE_MENU_RESCMP | EE_MENU_AUDIT;
     compareItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR;
-    filterItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR; /* (not a Compare window, as on Windows) */
+    filterItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR |
+                     EE_MENU_AUDIT; /* (not a Compare window, as on Windows) */
     reportsItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR;
     /* Filter: Filter... and Reset Filter for every window; the duplicates views and Reset View...
      * for the voter windows (the results' Reset View is in View) */
@@ -4154,6 +4214,10 @@ static void app_window_closed(EeVoterWindow *w);
         self.auditSnapshot.png = self.snapshot;
         self.auditSnapshot.sort = self.snapshotSort;
         self.auditSnapshot.ascending = self.snapshotAscending;
+        self.auditSnapshot.rules = self.snapshotQuick;
+        self.auditSnapshot.filterWindow = self.snapshotFilterWindow;
+        self.auditSnapshot.loadFilter = self.snapshotLoadFilter;
+        self.auditSnapshot.exportFilter = self.snapshotExportFilter;
         [EeAuditWindow openPaths:self.pendingFiles
                             over:self.main.window
                         snapshot:self.snapshot != nil ? self.auditSnapshot : nil];

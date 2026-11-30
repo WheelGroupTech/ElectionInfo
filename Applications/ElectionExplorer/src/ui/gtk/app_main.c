@@ -104,8 +104,11 @@
  * - `--audit` (with --snapshot) opens the files named as audit logs (File > Open Audit Logs...,
  *   audit_window.c); the PNG is of the first election's window, after `--audit-log <name>` (View
  *   > Log), `--audit-copy <n>` (View > Copy, the n-th copy from 0), `--audit-view events|batches`,
- *   `--sort <column>[:desc]`, then `--select <row>` (the status line's second part) or
- *   `--goto-event <row>` (Go to Event from that batch).
+ *   `--include` / `--exclude <column><op><value>` (the Filter window's rules, the column by its
+ *   title, op `=` is, `!=` is not, `~` contains, `!~` does not contain, `>=` on or after, `<`
+ *   before), `--sort <column>[:desc]`, then `--select <row>` (the status line's second part) or
+ *   `--goto-event <row>` (Go to Event from that batch); `--filter-window`, `--load-filter` and
+ *   `--export-filter` as for a voter list.
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -1357,6 +1360,8 @@ struct FilterDialog
     GtkDropDown *relation;
     GtkDropDown *action;
     GtkEntry *value;           /* a typed value (a column the host offers no values for) */
+    GtkMenuButton *suggest;    /* with it, a typed column's suggestions (the audit's days) */
+    GtkListBox *suggestions;
     GtkDropDown *choice;       /* else the value, chosen from the column's values */
     GtkListBox *list;
     GArray *draft;             /* EeUiRule */
@@ -1659,19 +1664,57 @@ static uint32_t fd_column(FilterDialog *d)
     return pos < d->cols->len ? g_array_index(d->cols, uint32_t, pos) : 0;
 }
 
+/* a relation's words: the host's for the column (the audit's "on or after"), else the Filter
+ * window's */
+static const char *fd_rel_text(FilterDialog *d, uint32_t column, int relation)
+{
+    const char *t = d->host.relation_text != NULL
+                        ? d->host.relation_text(d->host.ctx, column, relation)
+                        : NULL;
+    return t != NULL ? t : EeUiVoters_RelationName(relation);
+}
+
+/* a suggestion clicked: it is the value typed */
+static void fd_on_suggestion(GtkListBox *list, GtkListBoxRow *row, gpointer user)
+{
+    FilterDialog *d = (FilterDialog *)user;
+    GtkWidget *label = gtk_list_box_row_get_child(row);
+    (void)list;
+    if (GTK_IS_LABEL(label))
+    {
+        gtk_editable_set_text(GTK_EDITABLE(d->value), gtk_label_get_text(GTK_LABEL(label)));
+    }
+    gtk_menu_button_popdown(d->suggest);
+    gtk_widget_grab_focus(GTK_WIDGET(d->value));
+}
+
 /* the Relation and value fields for @p column: its relations (all of them, or Windows' "is" /
- * "is not" for a results window), and its values to choose from, or a box to type one */
+ * "is not" for a results window), and its values to choose from, or a box to type one (with
+ * the host's suggestions, when it gives a typed column values) */
 static void fd_show_column(FilterDialog *d, uint32_t column)
 {
+    /* (the rule window's order on Windows, for a host that names its relations; else the
+     * Filter window's) */
+    static const int k_rule_order[EE_UI_REL_COUNT] = {EE_UI_REL_IS,
+                                                      EE_UI_REL_IS_NOT,
+                                                      EE_UI_REL_CONTAINS,
+                                                      EE_UI_REL_EXCLUDES,
+                                                      EE_UI_REL_MORE_THAN,
+                                                      EE_UI_REL_LESS_THAN,
+                                                      EE_UI_REL_BEGINS_WITH,
+                                                      EE_UI_REL_ENDS_WITH};
     unsigned mask = d->host.relations != NULL ? d->host.relations(d->host.ctx, column)
                                               : (1u << EE_UI_REL_COUNT) - 1u;
     GtkStringList *rels = gtk_string_list_new(NULL);
     char **values = d->host.values != NULL ? d->host.values(d->host.ctx, column) : NULL;
+    gboolean typed = d->host.typed != NULL && d->host.typed(d->host.ctx, column);
     guint was = gtk_drop_down_get_selected(d->relation), keep = 0;
-    int i, chosen = was < d->nrels ? d->rels[was] : EE_UI_REL_IS;
+    int k, chosen = was < d->nrels ? d->rels[was] : EE_UI_REL_IS;
+    GtkWidget *child;
     d->nrels = 0;
-    for (i = 0; i < EE_UI_REL_COUNT; i++)
+    for (k = 0; k < EE_UI_REL_COUNT; k++)
     {
+        int i = d->host.relations != NULL ? k_rule_order[k] : k;
         if (mask & (1u << i))
         {
             if (i == chosen)
@@ -1679,22 +1722,42 @@ static void fd_show_column(FilterDialog *d, uint32_t column)
                 keep = d->nrels; /* (the relation chosen stays, when this column has it too) */
             }
             d->rels[d->nrels++] = i;
-            gtk_string_list_append(rels, EeUiVoters_RelationName(i));
+            gtk_string_list_append(rels, fd_rel_text(d, column, i));
         }
     }
     gtk_drop_down_set_model(d->relation, G_LIST_MODEL(rels));
     g_object_unref(rels);
     gtk_drop_down_set_selected(d->relation, keep);
-    if (values != NULL)
+    while ((child = gtk_widget_get_first_child(GTK_WIDGET(d->suggestions))) != NULL)
+    {
+        gtk_list_box_remove(d->suggestions, child);
+    }
+    if (values != NULL && typed)
+    {
+        char **v;
+        for (v = values; *v != NULL; v++)
+        {
+            GtkWidget *label = gtk_label_new(*v);
+            gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+            gtk_list_box_append(d->suggestions, label);
+        }
+    }
+    else if (values != NULL)
     {
         GtkStringList *list = gtk_string_list_new((const char *const *)values);
         gtk_drop_down_set_model(d->choice, G_LIST_MODEL(list));
         g_object_unref(list);
         gtk_drop_down_set_selected(d->choice, 0); /* (as on Windows: the first value) */
-        g_strfreev(values);
     }
-    gtk_widget_set_visible(GTK_WIDGET(d->choice), values != NULL);
-    gtk_widget_set_visible(GTK_WIDGET(d->value), values == NULL);
+    if (typed)
+    {
+        /* (as on Windows: a typed column's box starts empty; its list is only suggestions) */
+        gtk_editable_set_text(GTK_EDITABLE(d->value), "");
+    }
+    g_strfreev(values);
+    gtk_widget_set_visible(GTK_WIDGET(d->choice), values != NULL && !typed);
+    gtk_widget_set_visible(GTK_WIDGET(d->value), values == NULL || typed);
+    gtk_widget_set_visible(GTK_WIDGET(d->suggest), values != NULL && typed);
     d->shown_column = column;
 }
 
@@ -1747,7 +1810,7 @@ static void fd_refresh(FilterDialog *d, int select)
         const EeUiRule *r = &g_array_index(d->draft, EeUiRule, i);
         char *text = g_strdup_printf("%s %s \"%s\" then %s",
                                      fd_title(d, r->column),
-                                     EeUiVoters_RelationName(r->relation),
+                                     fd_rel_text(d, r->column, r->relation),
                                      r->value,
                                      r->exclude ? "Exclude" : "Include");
         GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
@@ -1989,6 +2052,24 @@ FilterDialog *ee_gtk_filter_window(GtkWindow *owner,
     d->value = GTK_ENTRY(gtk_entry_new());
     gtk_widget_set_hexpand(GTK_WIDGET(d->value), TRUE);
     g_signal_connect(d->value, "activate", G_CALLBACK(fd_on_add), d);
+    {
+        /* (Windows' typed box with a drop-down of suggestions: the audit's days) */
+        GtkWidget *pop = gtk_popover_new(), *sw = gtk_scrolled_window_new();
+        d->suggestions = GTK_LIST_BOX(gtk_list_box_new());
+        gtk_list_box_set_activate_on_single_click(d->suggestions, TRUE);
+        g_signal_connect(d->suggestions, "row-activated", G_CALLBACK(fd_on_suggestion), d);
+        gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sw),
+                                       GTK_POLICY_NEVER,
+                                       GTK_POLICY_AUTOMATIC);
+        gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(sw), 300);
+        gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(sw), TRUE);
+        gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(sw), TRUE);
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), GTK_WIDGET(d->suggestions));
+        gtk_popover_set_child(GTK_POPOVER(pop), sw);
+        d->suggest = GTK_MENU_BUTTON(gtk_menu_button_new());
+        gtk_menu_button_set_popover(d->suggest, pop);
+        gtk_widget_set_tooltip_text(GTK_WIDGET(d->suggest), "Suggestions");
+    }
     d->choice = GTK_DROP_DOWN(gtk_drop_down_new(NULL, NULL));
     expr = gtk_property_expression_new(GTK_TYPE_STRING_OBJECT, NULL, "string");
     gtk_drop_down_set_expression(d->choice, expr);
@@ -2000,6 +2081,7 @@ FilterDialog *ee_gtk_filter_window(GtkWindow *owner,
     gtk_box_append(GTK_BOX(fields), GTK_WIDGET(d->column));
     gtk_box_append(GTK_BOX(fields), GTK_WIDGET(d->relation));
     gtk_box_append(GTK_BOX(fields), GTK_WIDGET(d->value));
+    gtk_box_append(GTK_BOX(fields), GTK_WIDGET(d->suggest));
     gtk_box_append(GTK_BOX(fields), GTK_WIDGET(d->choice));
     gtk_box_append(GTK_BOX(fields), then);
     gtk_box_append(GTK_BOX(fields), GTK_WIDGET(d->action));
@@ -5768,6 +5850,10 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.ascending = args->sort_ascending;
         snap.select = args->select;
         snap.goto_event = args->goto_event;
+        snap.rules = args->quick;
+        snap.filter_window = args->filter_window;
+        snap.load_filter = args->load_filter;
+        snap.export_filter = args->export_filter;
         gtk_window_present(first->window);
         ee_gtk_open_audit(app, first->window, args->files, &snap);
         return;

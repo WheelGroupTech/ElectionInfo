@@ -6,9 +6,11 @@
  *        view (the logs merged, or one copy as printed: View > Log, View > Copy) and the Ballot
  *        Batches view (Hart: vDrive Reads), a heading click to sort (again to reverse), View >
  *        Reset View, Copy (Cmd-C, or the right-click menu), Go to Event from a batch (a
- *        double-click or the right-click menu), Close, and Windows' status line in two parts.
- *        The menu bar's View menu is filled for it (app_main.m). The rows come from the engine
- *        through ee_ui_audit.h (plain C). Compiled with ARC.
+ *        double-click or the right-click menu), Close, Filter > Filter... (Cmd-L; the shared
+ *        Filter sheet with Windows' audit rules: is / is not, contains / does not contain, on or
+ *        after / before) and Reset Filter, and Windows' status line in two parts. The menu bar's
+ *        View menu is filled for it (app_main.m). The rows come from the engine through
+ *        ee_ui_audit.h (plain C). Compiled with ARC.
  */
 
 #import "app_mac.h"
@@ -28,7 +30,8 @@ static NSString *ns_utf8(const char *s)
 @end
 
 @interface EeAuditWindow () <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSMenuDelegate,
-                             NSMenuItemValidation>
+                             NSMenuItemValidation, EeFilterHost>
+@property(strong) EeFilterSheet *filterSheet; /* the Filter sheet while it is open */
 @property(strong) NSTableView *table;
 @property(strong) NSTextField *status;    /* Windows' status bar, part 1 */
 @property(strong) NSTextField *selection; /* part 2: where the focused row comes from */
@@ -68,7 +71,8 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
         if (EeUiAudit_ColumnFit(self.aud, c) != NULL)
         {
             NSString *fit = ns_utf8(EeUiAudit_ColumnFit(self.aud, c));
-            need = MAX(need, [fit sizeWithAttributes:@{NSFontAttributeName : font}].width + 12);
+            /* (a bold red row's text a tenth wider) */
+            need = MAX(need, [fit sizeWithAttributes:@{NSFontAttributeName : font}].width * 1.1 + 12);
         }
         col.title = title;
         cell.font = font;
@@ -531,7 +535,148 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     {
         return EeUiAudit_IsSorted(self.aud);
     }
+    if (item.action == @selector(showFilter:))
+    {
+        return self.window.attachedSheet == nil;
+    }
+    if (item.action == @selector(resetFilter:))
+    {
+        /* (grayed while there are no rules, as on Windows) */
+        return self.window.attachedSheet == nil && EeUiAudit_RuleCount(self.aud) > 0;
+    }
     return YES;
+}
+
+/* ---- Filter (Windows' "Election Explorer Audit Log Filter", the shared Filter sheet) ---- */
+
+/* the rules applied (OK, Apply, Reset Filter): the rows shown, in the sort order */
+- (void)setRules:(const EeUiRule *)rules count:(NSUInteger)n
+{
+    if (!EeUiAudit_SetRules(self.aud, rules, (uint32_t)n))
+    {
+        [self alert:@"Out of memory."];
+    }
+    [self.table deselectAll:nil];
+    [self.table reloadData];
+    [self showStatus];
+}
+
+/* Filter > Filter... (Cmd-L, as Ctrl+L on Windows) */
+- (IBAction)showFilter:(id)sender
+{
+    uint32_t i, n = EeUiAudit_RuleCount(self.aud);
+    NSMutableData *rules = [NSMutableData dataWithLength:n * sizeof(EeUiRule)];
+    if (self.filterSheet != nil || self.window.attachedSheet != nil)
+    {
+        return;
+    }
+    for (i = 0; i < n; i++)
+    {
+        EeUiAudit_GetRule(self.aud, i, (EeUiRule *)rules.mutableBytes + i);
+    }
+    self.filterSheet = [[EeFilterSheet alloc] initWithHost:self rules:(const EeUiRule *)rules.bytes count:n];
+    [self.window beginSheet:self.filterSheet.sheet completionHandler:nil];
+}
+
+/* Filter > Reset Filter: every rule removed */
+- (IBAction)resetFilter:(id)sender
+{
+    [self setRules:NULL count:0];
+}
+
+- (NSString *)filterTitle
+{
+    return @"Election Explorer Audit Log Filter";
+}
+
+- (NSString *)filterPrompt
+{
+    return @"Show events (and ballot batches) matching these conditions:";
+}
+
+- (uint32_t)filterColumnCount
+{
+    return EE_UI_AUDF_COUNT;
+}
+
+- (const char *)filterColumnTitle:(uint32_t)column
+{
+    return EeUiAudit_FilterColumnTitle(column);
+}
+
+- (unsigned)filterRelations:(uint32_t)column
+{
+    return EeUiAudit_FilterRelations(column);
+}
+
+- (const char *)filterRelationText:(int)relation column:(uint32_t)column
+{
+    return EeUiAudit_RelationText(relation);
+}
+
+- (BOOL)filterTyped:(uint32_t)column
+{
+    return EeUiAudit_FilterTyped(column) != 0;
+}
+
+/* the column's values to choose from (a Timestamp's days: suggestions), or nil to type one */
+- (NSArray<NSString *> *)filterValues:(uint32_t)column
+{
+    uint32_t i, n = 0;
+    char **vals = EeUiAudit_FilterValues(self.aud, column, &n);
+    NSMutableArray<NSString *> *out;
+    if (vals == NULL)
+    {
+        return nil;
+    }
+    out = [NSMutableArray arrayWithCapacity:n];
+    for (i = 0; i < n; i++)
+    {
+        [out addObject:ns_utf8(vals[i])];
+    }
+    EeUiAudit_FreeValues(vals, n);
+    return out;
+}
+
+- (BOOL)filterRule:(const EeUiRule *)rule isValid:(char *)why cap:(size_t)cap
+{
+    return EeUiAudit_RuleIsValid(rule, why, cap) != 0;
+}
+
+- (void)applyFilterRules:(const EeUiRule *)rules count:(NSUInteger)n
+{
+    [self setRules:rules count:n];
+}
+
+- (void)filterFileName:(char *)out cap:(size_t)cap
+{
+    EeUiAudit_FilterFileName(self.aud, out, cap);
+}
+
+- (int)saveFilterTo:(const char *)path
+              rules:(const EeUiRule *)rules
+              count:(uint32_t)n
+              delim:(char)delim
+              error:(char *)err
+                cap:(size_t)cap
+{
+    return EeUiAudit_SaveFilter(path, rules, n, delim, err, cap);
+}
+
+- (int)loadFilterFrom:(const char *)path
+                rules:(EeUiRule **)rules
+                count:(uint32_t *)n
+              message:(char *)msg
+                  cap:(size_t)msgcap
+               detail:(char *)detail
+                  cap:(size_t)detailcap
+{
+    return EeUiAudit_LoadFilter(path, rules, n, msg, msgcap, detail, detailcap);
+}
+
+- (void)filterSheetClosed
+{
+    self.filterSheet = nil;
 }
 
 /* ---- --snapshot ---- */
@@ -572,6 +717,25 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
             }
         }
     }
+    if (s.rules.count > 0)
+    {
+        /* --include / --exclude <column><op><value>: rules, as the Filter sheet's OK applies them */
+        NSMutableData *rules = [NSMutableData data];
+        for (NSString *q in s.rules)
+        {
+            EeUiRule r;
+            if (EeUiAudit_ParseRule(q.UTF8String + 1, &r))
+            {
+                r.exclude = [q hasPrefix:@"-"];
+                [rules appendBytes:&r length:sizeof(r)];
+            }
+            else
+            {
+                fprintf(stderr, "not a rule: %s\n", q.UTF8String + 1);
+            }
+        }
+        EeUiAudit_SetRules(self.aud, (const EeUiRule *)rules.bytes, (uint32_t)(rules.length / sizeof(EeUiRule)));
+    }
     [self rebuildColumns];
     if (s.gotoEvent >= 0)
     {
@@ -584,11 +748,28 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     }
     fprintf(stderr, "audit status: %s | %s\n", self.status.stringValue.UTF8String,
             self.selection.stringValue.UTF8String);
+    if (s.filterWindow || s.loadFilter != nil || s.exportFilter != nil)
+    {
+        [self showFilter:nil];
+        if (s.loadFilter != nil)
+        {
+            [self.filterSheet loadFilterFrom:s.loadFilter];
+        }
+        if (s.exportFilter != nil)
+        {
+            [self.filterSheet exportFilterTo:s.exportFilter type:0];
+        }
+    }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-      NSView *v = self.window.contentView.superview ?: self.window.contentView;
+      NSWindow *target = self.filterSheet != nil ? self.filterSheet.sheet : self.window;
+      NSView *v = target.contentView.superview ?: target.contentView;
       NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
       [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
       [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:s.png atomically:YES];
+      if (self.filterSheet != nil)
+      {
+          [self.filterSheet close]; /* (terminate: does nothing while a sheet is open) */
+      }
       [NSApp terminate:nil];
     });
 }

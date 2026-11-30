@@ -83,6 +83,11 @@ typedef struct EeGtkFilterHost
     /* the values to choose from (g_strfreev() them), or NULL to type one; the callback itself
      * may be NULL (always typed) */
     char **(*values)(void *ctx, uint32_t column);
+    /* Optional (NULL: none), for the Audit Log window, as on Windows: a relation's words for a
+     * column ("on or after"), and a column whose value is typed, its values only suggestions
+     * (a box to type in, with a button that lists them) */
+    const char *(*relation_text)(void *ctx, uint32_t column, int relation);
+    int (*typed)(void *ctx, uint32_t column);
     int (*rule_is_valid)(void *ctx, const EeUiRule *rule, char *why, size_t whycap);
     void (*apply)(void *ctx, const EeUiRule *rules, uint32_t n); /* OK, Apply */
     void (*file_name)(void *ctx, char *out, size_t cap);         /* Export Filter's name */
@@ -241,6 +246,11 @@ typedef struct EeGtkAuditSnapshot
     gboolean ascending;
     int select;       /* --select <row>: that row selected (the status line's second part); -1 */
     int goto_event;   /* --goto-event <row>: Go to Event from that batch row; -1 */
+    GPtrArray *rules; /* --include / --exclude: "+<column><op><value>" / "-..." (or NULL), op
+                       * "=", "!=", "~", "!~", ">=", "<" (EeUiAudit_ParseRule) */
+    gboolean filter_window;    /* --filter-window: the PNG is of the Filter window */
+    const char *load_filter;   /* --load-filter <file>: Load Filter... in the Filter window */
+    const char *export_filter; /* --export-filter <file>: then Export Filter... */
 } EeGtkAuditSnapshot;
 
 /* File > Open Audit Logs... (audit_window.c): the file dialog over @p parent, then the files

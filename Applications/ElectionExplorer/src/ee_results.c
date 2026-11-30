@@ -7255,8 +7255,10 @@ const wchar_t *EeResults_MatchPrecinctName(const EeResults *r, const wchar_t *na
     {
         /* A Hart precinct and 3-digit ballot style with no separator (Tarrant G24's
          * "2112132" is precinct 2112, style 132; the same CVR also writes "2112-132"): when
-         * every results precinct is N digits, an N + 3 digit name counts for the precinct
-         * its first N digits name. */
+         * every all-digit results precinct is N digits, an N + 3 digit name counts for the
+         * precinct its first N digits name. Names with other characters do not count toward
+         * N (Tarrant L26's Clarity results also list empty entity portions, "1158 - SAR",
+         * beside "1158", which carries all its votes). */
         size_t n = wcslen(name), plen = 0, k;
         BOOL uniform = TRUE;
         for (k = 0; k < n; k++)
@@ -7275,22 +7277,25 @@ const wchar_t *EeResults_MatchPrecinctName(const EeResults *r, const wchar_t *na
                 continue;
             }
             len = wcslen(pn);
-            for (k = 0; k < len && uniform; k++)
+            for (k = 0; k < len && iswdigit(pn[k]); k++)
             {
-                uniform = iswdigit(pn[k]) ? TRUE : FALSE;
+            }
+            if (k < len)
+            {
+                continue; /* not all digits */
             }
             if (plen == 0)
             {
                 plen = len;
             }
-            uniform = uniform && len == plen;
+            uniform = len == plen;
         }
         if (uniform && plen > 0 && n == plen + 3)
         {
             for (p = 0; p < r->nprecincts; p++)
             {
                 const wchar_t *pn = r->precincts[p].name;
-                if (pn != NULL && pn[0] != L'\0' && wcsncmp(name, pn, plen) == 0)
+                if (pn != NULL && wcslen(pn) == plen && iswdigit(pn[0]) && wcsncmp(name, pn, plen) == 0)
                 {
                     return pn;
                 }

@@ -96,7 +96,9 @@ compound file to `EeXls_ReadAllSheetsMem`), and a voter-list and a Jefferson Cou
   read as Vote For;
 - `EeResults_MatchPrecinctName` files a CVR's "110BS3" and "110-DEM" under precinct 110, but not
   "1100"; and, as every precinct is 3 digits, "112132" (precinct + 3-digit ballot style, Tarrant's
-  form) under 112, but not "11013" or "999132";
+  form) under 112, but not "11013" or "999132"; beside empty entity portions ("1158 - SAR", as
+  Tarrant L26's results list them) "1158024" is still precinct 1158, but not when the all-digit
+  precincts have two lengths;
 - an Electionware summary with no "Report generated with Electionware" footer loads from its
   JasperReports Creator. The fixture has a status ("Final Unofficial") beside an election name that
   names the county, a number shown in pieces from one point ("104" "," "443", as Acrobat edits write

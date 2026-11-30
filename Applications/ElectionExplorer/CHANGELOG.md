@@ -30,6 +30,15 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-11-29 — Compare with results: Tarrant L26's entity portions
+- **What:** The precinct + ballot style rule (`2112132` → 2112) now also works when the results list entity portions beside the precincts. Tarrant L26's Clarity results have 596 names like `1158 - SAR`, with no ballots or votes. They had turned the rule off ("every results precinct is N digits"). Now N comes from the all-digit names only, and only one of those can be the match. Precincts of two lengths still turn it off.
+- **Where:** `src/ee_results.c` `EeResults_MatchPrecinctName`, `src/ee_results.h` (its comment); `test/smoke_load.c` `test_results_pdf` (tag `respdf`: `1158024` is 1158 beside `1158 - SAR`; `115802`, and precincts 1158 + 110, match nothing), `test/README.md`.
+- **Checked:**
+  - Windows Release x64 builds with no warnings, and the Windows smoke test passes. On Linux Release (WSL), `ctest` passes.
+  - `--selftest-compare-cvr`, Tarrant L26 (three zips): 541 match and 0 differ, with no precinct rows differing (was 12,648 differ and 28,642 precinct rows). Only write-ins and unreported over / under votes are left.
+  - Tarrant P24 (Democratic): byte-identical to before (timings aside).
+- **Details:** [election-results-design.md, "Precinct + ballot style with no separator"](docs/election-results-design.md).
+
 ### 2026-11-29 — Compare with results: contest titles with words added at the front
 - **What:** Compare now pairs a contest whose title is the other side's with whole words added at the front, ignoring commas. Tarrant G24's Hart CVR `Place 4` pairs with the results' `City of White Settlement Place 4`, and `School Board, Place 6` with `Lake Worth ISD School Board Place 6`. As with words added at the end, the choices must agree and each contest must have just one such partner.
 - **Where:** `src/ee_results.c` `cmp_title_leads` (new), `cmp_title_fits` and `EeResults_Compare`'s last pairing pass; `test/smoke_load.c` `test_results_compare_groups` (tag `rescmpgroup`: the two Tarrant pairs; a `Place 5` with two partners and `Place 1` / `Council Place 10` do not pair), `test/README.md`.

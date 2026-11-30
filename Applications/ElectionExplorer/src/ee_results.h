@@ -275,9 +275,10 @@ extern "C"
      * The precinct of @p r that a precinct value from another source stands for: the same
      * name, or else the longest precinct name it starts with when what follows is not a
      * digit (a Hart CVR files ballots under precinct and ballot style, "315BS14" and
-     * "315-BS14" for precinct 315; "3150" is not 315). Failing those, when every precinct of
-     * @p r is N digits, a name of N + 3 digits counts for the precinct its first N digits name
-     * (Tarrant's Hart CVRs write precinct 2112, ballot style 132 as "2112132").
+     * "315-BS14" for precinct 315; "3150" is not 315). Failing those, when every all-digit
+     * precinct of @p r is N digits (names such as "1158 - SAR" aside), a name of N + 3 digits
+     * counts for the precinct its first N digits name (Tarrant's Hart CVRs write precinct
+     * 2112, ballot style 132 as "2112132").
      *
      * @return The precinct's name (owned by @p r), or NULL when none fits.
      */

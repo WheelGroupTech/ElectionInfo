@@ -609,10 +609,14 @@ Stein 5,886 / Oliver 4,631 / write-in 3,690.
   precincts. `EeResults_MatchPrecinctName` now has a last rule: when every results precinct is N
   digits, an all-digit name of N + 3 digits counts for the precinct its first N digits name ("3150"
   is still not 315). The G20, G22, G25 and L26 CVRs use the same form; the primaries write bare
-  precincts. L26 is not helped: its Clarity results split precincts by entity (692 `1158`, 596
-  `1158 - SAR` and the like), so not every results precinct is digits and the rule stays off. Filing
-  `1158xxx` under `1158` would not match either: the ballot style would have to say which part.
-  This is left open.
+  precincts.
+  - **Entity portions (L26, same day):** L26's Clarity results list 692 precincts (`1158`) and
+    596 entity portions (`1158 - SAR`, `1158 - CGP`: an ISD or city code). The portions carry no
+    ballots and no votes: all 785,898 votes and 91,357 ballots are on the 4-digit names. They had
+    turned the rule off, so N now comes from the all-digit names alone, and only one of those can
+    be the match. L26 (three zips): 0 differ and no precinct rows differ (was 12,648 and 28,642).
+    What is left is write-ins (Arlington Mayor, Pelican Bay Place 2) and over / under votes that
+    five contests' results do not report.
   - Tarrant G24 (Hart zip with `G24_detailxml.zip`): 47 precinct rows differ (was 81,556). They are
     President, U.S. Senator and U.S. Representative 25 cells 1-2 votes higher in the results, with
     Ballots Cast equal (828,544). Contest totals are Trump +17, Harris +17, Cruz +9, Allred +4.
@@ -630,7 +634,7 @@ Stein 5,886 / Oliver 4,631 / write-in 3,690.
   - Tarrant G24: 256 match (was 248); only in one side 4 / 8 (was 16 / 20), which are the CVR's
     unnamed write-in rows and the results' named write-ins; still 53 differ.
   - Unchanged, byte for byte apart from timings: Travis G24, Hays G25, San Francisco G24, Tarrant
-    G25, L26 and P24 (Democratic).
+    G25, L26 (before the entity-portion change) and P24 (Democratic).
 - **Primary contests named with their party another way (1.6, 2026-10-30):** a Clarity
   combined primary (Tarrant, Hunt) titles both parties' contests alike ("United States Senator")
   and puts the party on the choices (party="REP"); a Hart CVR titles them "REP United States

@@ -12544,6 +12544,40 @@ static int test_results_pdf(void)
             goto done;
         }
     }
+    {
+        /* Tarrant L26: the results also list entity portions ("1158 - SAR", empty there)
+         * beside the 4-digit precincts; they do not count toward N, and are never the match
+         * (listed first here). With precincts of two lengths (1158, 110) the rule is off. */
+        static const EeResultsTallyItem k_split[] = {
+            {1, L"Mayor", L"Ann", L"1158 - SAR", 1},
+            {1, L"Mayor", L"Ann", L"1158", 5},
+            {1, L"Mayor", L"Ann", L"1030", 3},
+        };
+        static const EeResultsTallyItem k_mixed[] = {
+            {1, L"Mayor", L"Ann", L"1158", 5},
+            {1, L"Mayor", L"Ann", L"110", 3},
+        };
+        EeResults rs, rm;
+        const wchar_t *s1, *s2, *s3, *s4;
+        BOOL okt;
+        EeResults_Init(&rs);
+        EeResults_Init(&rm);
+        okt = EeResults_FromTally(k_split, ARRAYSIZE(k_split), EE_RES_UNKNOWN, &rs) &&
+              EeResults_FromTally(k_mixed, ARRAYSIZE(k_mixed), EE_RES_UNKNOWN, &rm);
+        s1 = okt ? EeResults_MatchPrecinctName(&rs, L"1158024") : NULL;
+        s2 = okt ? EeResults_MatchPrecinctName(&rs, L"1030010") : NULL;
+        s3 = okt ? EeResults_MatchPrecinctName(&rs, L"115802") : NULL;
+        s4 = okt ? EeResults_MatchPrecinctName(&rm, L"1158024") : NULL;
+        okt = okt && s1 != NULL && wcscmp(s1, L"1158") == 0 && s2 != NULL && wcscmp(s2, L"1030") == 0 &&
+              s3 == NULL && s4 == NULL;
+        EeResults_Clear(&rs);
+        EeResults_Clear(&rm);
+        if (!okt)
+        {
+            wprintf(L"respdf: precinct matching beside entity portions\n");
+            goto done;
+        }
+    }
     EeResults_FreeArray(res, nres);
     res = NULL;
     nres = 0;

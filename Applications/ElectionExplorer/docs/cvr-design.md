@@ -459,6 +459,19 @@ unchanged.
   Senator`. This mirrors the ES&S `REP …`/`DEM …` convention so each party's copy of a
   race interns as a distinct contest and tallies separately. General-election exports
   (no `Party`) are unaffected.
+- **Races that share a title** (2026-11-29): a contest is one race per XML contest `<Id>`
+  (the one before `<Options>`), keyed `"<display name>\x1f<Id>"`. Tarrant G20 has 14 local
+  titles that each name 2-5 races of different cities or ISDs (`Mayor` = Euless, Richland
+  Hills, River Oaks, Trophy Club, White Settlement), and Tarrant G25 two `Tarrant County
+  Emergency Services District No. 1 Proposition A`s; the results list each race apart.
+  These used to merge into one column. A title with one Id keeps its name; a shared one
+  adds the race's first candidate in natural order, write-ins aside (`Mayor (Linda
+  Martin …)`, `contest_make_labels`). Races alike in that too are numbered by Id
+  (`… Proposition A (Against … #1)`, `#2`), and one with no candidate marked is `(#n)`.
+  Compare reads the suffix back (`cmp_title_core` in `ee_results.c`). A scan of every Hart
+  zip on hand (15 Tarrant, Hays and Hunt elections, every third sheet) found no race with
+  two Ids, so splitting by Id merges nothing that belongs together. A PDF CVR Report has
+  no contest Id, so it still tells races apart by title alone.
 - **Contest order** (Hart only): a keyword classifier ranks each contest
   Federal → State → County → City → ISD → Other → MUD (with the office sub-orders inside
   Federal/State/County). Within one rank, contests sort by a case-insensitive **natural**

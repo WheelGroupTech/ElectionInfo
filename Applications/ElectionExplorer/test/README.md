@@ -163,7 +163,12 @@ file name.
 - contest titles with words added at the front pair, commas aside ("Place 4" and "City of White
   Settlement Place 4", "School Board, Place 6" and "Lake Worth ISD School Board Place 6", as in
   Tarrant G24's Hart CVR), but not a title with two such partners or "Place 1" with "Council Place
-  10".
+  10";
+- a Hart race labelled as sharing its title ("Mayor (Linda Martin …)", "Proposition A (Against …
+  #1)") counts as its bare title and pairs with the results contest whose choices agree ("City of
+  Euless - Mayor"), leaving the third city's Mayor unpaired;
+- of two results contests with one title and the same choices (Tarrant G25's ESD No. 1
+  Proposition A), each CVR race pairs with the one whose district shares the most precincts.
 `resview` covers the results window's displayed-view export read back:
 - a Totals file (CSV) and a By Precinct file (TSV, with vote type columns) load back;
 - the two same-named contests are told apart;
@@ -287,7 +292,10 @@ grouping of the tabulation output), and natural contest ordering (US Rep "Distri
 sorts before "District 33" although the XML lists 33 first). It also round-trips the loaded table through a CSV
 export + reload (`EeCvr_LoadFromFiles`) and checks the Hart key columns stay frozen
 (primary → 7 incl. `Party`; a general-election header with no `Party` → 6) rather than
-being tabulated as contests;
+being tabulated as contests. Races that share a title but not a contest `Id` (Tarrant G20's
+five "Mayor"s) get their own columns, "Mayor (Ed Lopez …)" and "Mayor (Linda Martin …)" by
+first candidate; two "Proposition A"s that both start with Against are numbered `#1` / `#2`
+by Id; a title with one Id keeps its plain name;
 `hartpdf` covers Hart PDF "CVR Report" loading (`EeCvr_LoadFromHartFiles`,
 `EeCvr_IsHartCvrPdf`; needs `src\pdf_reader.c`): authors Hart-style PDFs (xref stream,
 indirect `/Length`, WinAnsi + Type0/ToUnicode fonts, Reporting-Services clip-rectangle

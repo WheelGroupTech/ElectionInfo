@@ -628,11 +628,23 @@ Stein 5,886 / Oliver 4,631 / write-in 3,690.
     precinct (was 194 precinct rows differing).
     - G20: 76 differ and 69 precinct rows differ (was 7,496 and 16,548). The 69 are President and
       U.S. Senator cells 1-2 votes higher in the results; Ballots Cast is equal (838,968).
-    - G20 contests are still left unpaired: the CVR loader groups Hart contests by name, so 14
-      local titles (`Mayor`, `City Council, Mayor`, `School Board Trustee, Place 6`, ...) each
-      merge 2-5 cities' or ISDs' races, which the XML keeps apart by contest `Id`. Kennedale ISD's
-      `For School Trustee, Place 6` does not pair because the results name a write-in (Reggie
-      Brown, 19) and the CVR's write-ins are unnamed.
+    - G20's local races, which the CVR loader had merged by title, are now told apart (next
+      bullet). Kennedale ISD's `For School Trustee, Place 6` does not pair because the results
+      name a write-in (Reggie Brown, 19) and the CVR's write-ins are unnamed.
+  - **Races that share a title (G20 and G25, same day):** the Hart loader now keeps races apart
+    by contest `Id` ([cvr-design.md](cvr-design.md), "Races that share a title"). A shared title
+    is labelled with the race's first candidate, `Mayor (Linda Martin …)`, or numbered,
+    `… Proposition A (Against … #2)`. `cmp_title_fits` reads the suffix back
+    (`cmp_title_core`), so the bare `Mayor` pairs with `City of Euless - Mayor` by the leading
+    words rule and agreeing choices. When a title still fits several contests (G25's results
+    list both ESD No. 1 `Proposition A`s, both For / Against), the last pass takes the one whose
+    district shares the most precincts, if no other shares as many, checked both ways
+    (`cmp_most_shared`). The two ESD districts have 51 and 2 precincts and share 1.
+    - G20: 669 match (was 567); only in one side 6 / 12 (was 93 / 124), all write-ins.
+    - G25: 191 match, 0 differ, no precinct rows (was 185, 5 and 4). What is left is a
+      write-in, and the Northwest ISD proposition, whose CVR title is `Northwest ISD
+      Proposition A: THIS IS A PROPERTY TAX INCREASE.` and whose results title is `Northwest
+      Independent School District Proposition A` (totals equal).
     - G22: 15 differ and 10 precinct rows differ (was 42,860 and 93,923): statewide cells 1-4
       votes higher in the results (Governor: Abbott +3, O'Rourke +4), and write-ins.
   - Tarrant G24 (Hart zip with `G24_detailxml.zip`): 47 precinct rows differ (was 81,556). They are

@@ -4938,6 +4938,66 @@ out:
     return ok;
 }
 
+/* Hart races that share a title but not a contest Id (Tarrant G20's five cities' "Mayor")
+ * get their own columns: "Mayor (Ed Lopez …)" and "Mayor (Linda Martin …)", by first
+ * candidate; two "Proposition A"s that both start with Against are numbered by Id; a title
+ * with one Id ("Sheriff") keeps its plain name. */
+static BOOL hart_shared_titles_ok(void)
+{
+#define HART_ONE(GUID, CNAME, CID, OPT)                                                        \
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?><Cvr><Contests><Contest><Name>" CNAME             \
+    "</Name><Id>" CID "</Id><Options><Option><Name>" OPT "</Name><Id>o</Id><Value>1</Value>"   \
+    "</Option></Options></Contest><Contest><Name>Sheriff</Name><Id>sh</Id><Options><Option>"   \
+    "<Name>Sam</Name><Id>s</Id><Value>1</Value></Option></Options></Contest></Contests>"       \
+    "<SheetNumber>1</SheetNumber><PrecinctSplit><Name>101</Name><Id>x</Id></PrecinctSplit>"   \
+    "<BatchSequence>1</BatchSequence><BatchNumber>1</BatchNumber><CvrGuid>" GUID              \
+    "</CvrGuid><IsBlank>false</IsBlank></Cvr>"
+    static const char *const k_xml[] = {
+        HART_ONE("G1", "Mayor", "m1", "Tupou Helu Uhatafe"), HART_ONE("G2", "Mayor", "m2", "Ed Lopez"),
+        HART_ONE("G3", "Mayor", "m1", "Linda Martin"),       HART_ONE("G4", "Proposition A", "pa", "For"),
+        HART_ONE("G5", "Proposition A", "pb", "Against"),    HART_ONE("G6", "Proposition A", "pa", "Against"),
+    };
+#undef HART_ONE
+    static const char *const k_names[] = {"1_G1.xml", "1_G2.xml", "1_G3.xml", "1_G4.xml", "1_G5.xml", "1_G6.xml"};
+    wchar_t zpath[MAX_PATH], err[512] = L"";
+    const wchar_t *one[1];
+    EeCvrTable t;
+    EeCvrTally *items = NULL;
+    uint32_t nt = 0, col;
+    BOOL ok = FALSE;
+    if (!cvr_temp_path(zpath, ARRAYSIZE(zpath), L"ee_hart_shared.zip") ||
+        !hart_write_zip(zpath, k_names, k_xml, (int)ARRAYSIZE(k_xml)))
+    {
+        wprintf(L"hart: shared titles: write zip failed\n");
+        return FALSE;
+    }
+    EeCvr_Init(&t);
+    one[0] = zpath;
+    if (EeCvr_LoadFromHartZips(one, 1, &t, NULL, NULL, NULL, err, ARRAYSIZE(err)) != EeLoadStatus_Ok ||
+        t.nrows != 6 || !EeCvr_Tabulate(&t, TRUE, &items, &nt))
+    {
+        wprintf(L"hart: shared titles: load %s\n", err);
+        goto out;
+    }
+    if (hart_find_count(items, nt, L"Mayor (Linda Martin \x2026)", L"Linda Martin") != 1 ||
+        hart_find_count(items, nt, L"Mayor (Linda Martin \x2026)", L"Tupou Helu Uhatafe") != 1 ||
+        hart_find_count(items, nt, L"Mayor (Ed Lopez \x2026)", L"Ed Lopez") != 1 ||
+        hart_find_count(items, nt, L"Proposition A (Against \x2026 #1)", L"For") != 1 ||
+        hart_find_count(items, nt, L"Proposition A (Against \x2026 #1)", L"Against") != 1 ||
+        hart_find_count(items, nt, L"Proposition A (Against \x2026 #2)", L"Against") != 1 ||
+        hart_find_count(items, nt, L"Sheriff", L"Sam") != 6 || EeCvr_FindColumnByTitle(&t, L"Mayor", &col))
+    {
+        wprintf(L"hart: shared titles: tally mismatch\n");
+        goto out;
+    }
+    ok = TRUE;
+out:
+    EeCvr_FreeTally(items, nt);
+    EeCvr_Clear(&t);
+    DeleteFileW(zpath);
+    return ok;
+}
+
 /* Hart CVR loader: a zip of per-sheet XML files -> one row each; category-ordered
  * contests; vote-for-N expansion; write-in/overvote/undervote; multi-card via
  * SheetNumber (tag: hart). */
@@ -5106,6 +5166,10 @@ static int test_hart_cvr(void)
     }
     /* General-election reload: no Party column -> 6 frozen keys, none tabulated. */
     if (!hart_ge_reload_ok())
+    {
+        goto done;
+    }
+    if (!hart_shared_titles_ok())
     {
         goto done;
     }
@@ -14285,6 +14349,89 @@ static int test_results_compare_groups(void)
         {
             wprintf(L"rescmpgroup: leading words (%u rows: %u only results, %u only CVR, %u differ)\n", nd,
                     rescmp_count(d, nd, EE_DIFF_ONLY_A), rescmp_count(d, nd, EE_DIFF_ONLY_B),
+                    rescmp_count(d, nd, EE_DIFF_DIFFERS));
+            goto done;
+        }
+        EeResults_FreeDiff(d, nd);
+        d = NULL;
+    }
+
+    /* Races the Hart loader told apart by contest Id under one title (Tarrant G20's five
+     * "Mayor"s): "Mayor (Linda Martin …)" counts as "Mayor", and pairs with the results
+     * contest whose choices agree; "(Against … #1)" counts as its bare title too. */
+    {
+        static const EeResultsTallyItem k_sres[] = {
+            {1, L"City of Euless - Mayor", L"Linda Martin", NULL, 5},
+            {1, L"City of Euless - Mayor", L"Tupou Helu Uhatafe", NULL, 3},
+            {2, L"City of Richland Hills - Mayor", L"Ed Lopez", NULL, 4},
+            {3, L"Town of Trophy Club - Mayor", L"Alicia L. Fleury", NULL, 2},
+            {4, L"Proposition A", L"Against", NULL, 1},
+        };
+        static const EeResultsTallyItem k_scvr[] = {
+            {1, L"Mayor (Linda Martin \x2026)", L"Linda Martin", NULL, 5},
+            {1, L"Mayor (Linda Martin \x2026)", L"Tupou Helu Uhatafe", NULL, 3},
+            {2, L"Mayor (Ed Lopez \x2026)", L"Ed Lopez", NULL, 4},
+            {3, L"Proposition A (Against \x2026 #1)", L"Against", NULL, 1},
+        };
+        EeResults tr, tc;
+        BOOL okc;
+        EeResults_Init(&tr);
+        EeResults_Init(&tc);
+        okc = EeResults_FromTally(k_sres, ARRAYSIZE(k_sres), EE_RES_UNKNOWN, &tr) &&
+              EeResults_FromTally(k_scvr, ARRAYSIZE(k_scvr), EE_RES_UNKNOWN, &tc) &&
+              EeResults_Compare(&tr, NULL, NULL, &tc, NULL, NULL, &d, &nd);
+        EeResults_Clear(&tr);
+        EeResults_Clear(&tc);
+        if (!okc || rescmp_count(d, nd, EE_DIFF_DIFFERS) != 0 || rescmp_count(d, nd, EE_DIFF_ONLY_A) != 1 ||
+            rescmp_count(d, nd, EE_DIFF_ONLY_B) != 0 ||
+            (r = rescmp_find(d, nd, L"City of Euless - Mayor", 0, L"Tupou Helu Uhatafe", NULL, NULL)) == NULL ||
+            r->status != EE_DIFF_MATCH ||
+            (r = rescmp_find(d, nd, L"City of Richland Hills - Mayor", 0, L"Ed Lopez", NULL, NULL)) == NULL ||
+            r->status != EE_DIFF_MATCH ||
+            (r = rescmp_find(d, nd, L"Proposition A", 0, L"Against", NULL, NULL)) == NULL ||
+            r->status != EE_DIFF_MATCH ||
+            (r = rescmp_find(d, nd, L"Town of Trophy Club - Mayor", 0, L"Alicia L. Fleury", NULL, NULL)) == NULL ||
+            r->status != EE_DIFF_ONLY_A)
+        {
+            wprintf(L"rescmpgroup: shared titles (%u rows: %u only results, %u only CVR, %u differ)\n", nd,
+                    rescmp_count(d, nd, EE_DIFF_ONLY_A), rescmp_count(d, nd, EE_DIFF_ONLY_B),
+                    rescmp_count(d, nd, EE_DIFF_DIFFERS));
+            goto done;
+        }
+        EeResults_FreeDiff(d, nd);
+        d = NULL;
+    }
+
+    /* Two results contests with one title and the same choices (Tarrant G25's two ESD No. 1
+     * Proposition A): each CVR race pairs with the one whose district shares the most
+     * precincts with it (precinct 4002 is in both). */
+    {
+        static const EeResultsTallyItem k_pres[] = {
+            {1, L"ESD Proposition A", L"For", L"4001", 10},
+            {1, L"ESD Proposition A", L"For", L"4002", 5},
+            {2, L"ESD Proposition A", L"For", L"4002", 1},
+            {2, L"ESD Proposition A", L"For", L"4003", 2},
+        };
+        static const EeResultsTallyItem k_pcvr[] = {
+            {1, L"ESD Proposition A (For \x2026 #2)", L"For", L"4002", 1},
+            {1, L"ESD Proposition A (For \x2026 #2)", L"For", L"4003", 2},
+            {2, L"ESD Proposition A (For \x2026 #1)", L"For", L"4001", 10},
+            {2, L"ESD Proposition A (For \x2026 #1)", L"For", L"4002", 5},
+        };
+        EeResults tr, tc;
+        BOOL okc;
+        EeResults_Init(&tr);
+        EeResults_Init(&tc);
+        okc = EeResults_FromTally(k_pres, ARRAYSIZE(k_pres), EE_RES_UNKNOWN, &tr) &&
+              EeResults_FromTally(k_pcvr, ARRAYSIZE(k_pcvr), EE_RES_UNKNOWN, &tc) &&
+              EeResults_Compare(&tr, NULL, NULL, &tc, NULL, NULL, &d, &nd);
+        EeResults_Clear(&tr);
+        EeResults_Clear(&tc);
+        if (!okc || rescmp_count(d, nd, EE_DIFF_DIFFERS) != 0 || rescmp_count(d, nd, EE_DIFF_ONLY_A) != 0 ||
+            rescmp_count(d, nd, EE_DIFF_ONLY_B) != 0 || rescmp_count(d, nd, EE_DIFF_MATCH) < 2)
+        {
+            wprintf(L"rescmpgroup: same title by precincts (%u rows: %u only results, %u only CVR, %u differ)\n",
+                    nd, rescmp_count(d, nd, EE_DIFF_ONLY_A), rescmp_count(d, nd, EE_DIFF_ONLY_B),
                     rescmp_count(d, nd, EE_DIFF_DIFFERS));
             goto done;
         }

@@ -8318,14 +8318,91 @@ static BOOL cmp_choices_agree(const EeResults *a,
     return TRUE;
 }
 
+/* @p t without the suffix the Hart CVR loader adds to a title that several races share
+ * (" (Linda Martin …)", " (Against … #2)", " (#1)"), into @p buf; TRUE when there was one. */
+static BOOL cmp_title_core(const wchar_t *t, wchar_t *buf, size_t cch)
+{
+    const wchar_t *open;
+    size_t n;
+    if (t == NULL || FAILED(StringCchCopyW(buf, cch, t)))
+    {
+        return FALSE;
+    }
+    n = wcslen(buf);
+    if (n < 4 || buf[n - 1] != L')')
+    {
+        return FALSE;
+    }
+    open = wcsrchr(buf, L'(');
+    if (open == NULL || open == buf || open[-1] != L' ' ||
+        (wcschr(open, L'\x2026') == NULL && !(open[1] == L'#' && iswdigit(open[2]))))
+    {
+        return FALSE;
+    }
+    buf[open - buf - 1] = L'\0';
+    return TRUE;
+}
+
 /* May contests c (of a) and k (of b), both unpaired, pair by a title that adds words at the
- * end or at the front, their choices agreeing? */
+ * end or at the front, their choices agreeing? A title the Hart loader marked as shared by
+ * several races ("Mayor (Linda Martin …)") counts as its bare title ("Mayor"), which may
+ * then also equal the other's. */
 static BOOL cmp_title_fits(const EeResults *a, uint32_t c, const EeResults *b, uint32_t k)
 {
     const EeResultsContest *pc = &a->contests[c], *qc = &b->contests[k];
-    return (cmp_title_extends(pc->title, qc->title) || cmp_title_extends(qc->title, pc->title) ||
-            cmp_title_leads(pc->title, qc->title) || cmp_title_leads(qc->title, pc->title)) &&
+    wchar_t ta[512], tb[512];
+    BOOL sa = cmp_title_core(pc->title, ta, ARRAYSIZE(ta));
+    BOOL sb = cmp_title_core(qc->title, tb, ARRAYSIZE(tb));
+    const wchar_t *pt = sa ? ta : pc->title, *qt = sb ? tb : qc->title;
+    return (((sa || sb) && EeResults_NamesMatch(pt, qt)) || cmp_title_extends(pt, qt) ||
+            cmp_title_extends(qt, pt) || cmp_title_leads(pt, qt) || cmp_title_leads(qt, pt)) &&
            cmp_choices_agree(a, pc, b, qc);
+}
+
+/* How many precincts the districts of two contests share, by name. */
+static uint32_t cmp_pre_shared(const EeResults *a, const EeResultsContest *pc, const EeResults *b,
+                               const EeResultsContest *qc)
+{
+    uint32_t i, j, n = 0;
+    for (i = 0; i < pc->npre; i++)
+    {
+        const wchar_t *pn = a->precincts[pc->pre[i]].name;
+        for (j = 0; pn != NULL && j < qc->npre; j++)
+        {
+            const wchar_t *qn = b->precincts[qc->pre[j]].name;
+            if (qn != NULL && wcscmp(pn, qn) == 0)
+            {
+                n++;
+                break;
+            }
+        }
+    }
+    return n;
+}
+
+/* Of the contests @p cand[0..n) of @p y, the one whose district shares the most precincts
+ * with contest @p pc of @p x, when none other shares as many; UINT32_MAX otherwise. Tarrant
+ * G25's results list two "Tarrant County Emergency Services District No. 1 Proposition A",
+ * both For / Against: one district has 51 precincts, the other 2 (one of them in both). */
+static uint32_t cmp_most_shared(const EeResults *x, const EeResultsContest *pc, const EeResults *y,
+                                const uint32_t *cand, uint32_t n)
+{
+    uint32_t i, best = UINT32_MAX, top = 0, second = 0;
+    for (i = 0; i < n; i++)
+    {
+        uint32_t s = cmp_pre_shared(x, pc, y, &y->contests[cand[i]]);
+        if (s > top)
+        {
+            second = top;
+            top = s;
+            best = cand[i];
+        }
+        else if (s > second)
+        {
+            second = s;
+        }
+    }
+    return top > 0 && top > second ? best : UINT32_MAX;
 }
 
 BOOL EeResults_Compare(const EeResults *a,
@@ -8341,6 +8418,7 @@ BOOL EeResults_Compare(const EeResults *a,
     CmpCtx x;
     uint8_t *bused = NULL;
     uint32_t *apair = NULL; /* a contest -> its b contest, or UINT32_MAX */
+    uint32_t *cand = NULL;  /* contests that fit one title (last pairing pass) */
     uint32_t c, k, p;
     BOOL ok = FALSE;
 
@@ -8368,9 +8446,11 @@ BOOL EeResults_Compare(const EeResults *a,
     x.bseen = (uint8_t *)calloc((size_t)b->nprecincts + 1, 1);
     bused = (uint8_t *)calloc((size_t)b->ncontests + 1, 1);
     apair = (uint32_t *)malloc(((size_t)a->ncontests + 1) * sizeof(uint32_t));
+    cand = (uint32_t *)malloc(
+        ((size_t)(a->ncontests > b->ncontests ? a->ncontests : b->ncontests) + 1) * sizeof(uint32_t));
     if (x.ta == NULL || x.tb == NULL || x.tva == NULL || x.tvb == NULL || x.oa == NULL ||
         x.ua == NULL || x.ob == NULL || x.ub == NULL || x.a2b_pre == NULL || x.blocal == NULL ||
-        x.bseen == NULL || bused == NULL || apair == NULL)
+        x.bseen == NULL || bused == NULL || apair == NULL || cand == NULL)
     {
         goto done;
     }
@@ -8496,7 +8576,8 @@ BOOL EeResults_Compare(const EeResults *a,
     /* Then the contests left whose titles differ only by words added at the end or the front
      * (cmp_title_extends, cmp_title_leads), when their choices agree and each has just one
      * such partner (after all exact pairs, so none is taken from a contest whose exact title
-     * comes later). */
+     * comes later). With several such partners, the one whose district shares the most
+     * precincts counts as the only one (cmp_most_shared), both ways. */
     for (c = 0; c < a->ncontests; c++)
     {
         uint32_t found = UINT32_MAX, n = 0, c2, back = 0;
@@ -8508,11 +8589,12 @@ BOOL EeResults_Compare(const EeResults *a,
         {
             if (!bused[k] && contest_counted(&b->contests[k], b_pmask) && cmp_title_fits(a, c, b, k))
             {
-                found = k;
-                n++;
+                cand[n++] = k;
             }
         }
-        if (n != 1)
+        found = n == 1 ? cand[0] : n > 1 ? cmp_most_shared(a, &a->contests[c], b, cand, n)
+                                         : UINT32_MAX;
+        if (found == UINT32_MAX)
         {
             continue;
         }
@@ -8521,10 +8603,11 @@ BOOL EeResults_Compare(const EeResults *a,
             if (apair[c2] == UINT32_MAX && contest_counted(&a->contests[c2], a_pmask) &&
                 cmp_title_fits(a, c2, b, found))
             {
-                back++;
+                cand[back++] = c2;
             }
         }
-        if (back == 1)
+        if ((back == 1 && cand[0] == c) ||
+            (back > 1 && cmp_most_shared(b, &b->contests[found], a, cand, back) == c))
         {
             apair[c] = found;
             bused[found] = 1;
@@ -8577,6 +8660,7 @@ done:
     free(x.vmap);
     free(bused);
     free(apair);
+    free(cand);
     return ok;
 }
 

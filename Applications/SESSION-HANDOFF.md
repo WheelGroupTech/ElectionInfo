@@ -220,9 +220,11 @@ Win32 C11 desktop app (no MFC, static CRT, x64 + ARM64) under `ElectionExplorer/
     `City of White Settlement Place 4`). Left: 47 precinct rows at 1-2 votes, and write-ins.
     Tarrant L26 now has 0 differences too: the empty entity portions its results list
     (`1158 - SAR`) no longer turn the precinct rule off. G20's limited splits (`2112L01` =
-    `2112 - L01`) now match too: 76 differ (was 43,235). Open: the Hart CVR loader merges
-    same-titled contests of different cities (G20 `Mayor` = 5 races; the XML has distinct
-    contest Ids). G22: 15 differ (was 42,860).
+    `2112 - L01`) now match too: 76 differ (was 43,235). The Hart CVR loader now keeps
+    same-titled races apart by contest Id (`Mayor (Linda Martin …)`): G20 669 match, only
+    write-ins left in one side; G25 0 differ. G22: 15 differ (was 42,860). Open: G25's
+    `Northwest ISD Proposition A: THIS IS A PROPERTY TAX INCREASE.` vs the results'
+    `Northwest Independent School District Proposition A`; named vs unnamed write-ins.
 - **Scratch harness** (in the session scratchpad on the desktop, not in the repo): `res_probe.c`,
   `sweep9b.sh`/`sweep9c.sh`, `cvr_cmp.c`, `pdf_dump.c`. Freeze a probe copy after a step's last
   change before sweeping a baseline.

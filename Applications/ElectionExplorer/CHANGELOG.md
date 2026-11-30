@@ -30,6 +30,20 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-11-29 — Hart CVR: races that share a title get their own columns
+- **What:** The Hart ZIP loader now keeps each race apart by the XML's contest `<Id>`, not by its title. Tarrant G20 has 14 local titles that each cover 2-5 cities' or ISDs' races (`Mayor` is Euless, Richland Hills, River Oaks, Trophy Club and White Settlement). Tarrant G25 has two `Tarrant County Emergency Services District No. 1 Proposition A`s. These used to merge into one column, which paired with no results contest (G20) or the wrong one (G25). A title with one Id keeps its name. A shared title adds the race's first candidate in natural order, write-ins aside: `Mayor (Linda Martin …)`. Races alike in that too are numbered by Id: `… Proposition A (Against … #1)`, `#2`. Compare reads the suffix back, pairing each race with the results contest whose choices agree. When several still fit, it takes the one whose district shares the most precincts, if no other shares as many. A PDF CVR Report has no contest Id, so PDF-only loads are unchanged.
+- **Where:**
+  - `src/hart_cvr.c`: `HartContest.id_off`, `parse_sheet`, `contest_id`, `contest_key`, `dict_intern`, `contest_note_option`, `contest_make_labels` and `contest_label_cmp` (new), `pass1_sheet` / `pass2_sheet`, and the header and ordering use `ContestInfo.label`.
+  - `src/ee_results.c`: `cmp_title_core`, `cmp_pre_shared` and `cmp_most_shared` (new), `cmp_title_fits`, and `EeResults_Compare`'s last pairing pass.
+  - `test/smoke_load.c`: `hart_shared_titles_ok` (tag `hart`), and two new `rescmpgroup` blocks (shared titles; one title by precincts). `test/README.md` describes them.
+- **Checked:**
+  - Windows Release x64 builds with no warnings, and the Windows smoke test passes. On Linux Release (WSL), `ctest` passes.
+  - A scan of every Hart zip on hand (15 Tarrant, Hays and Hunt elections, every third sheet) found only Tarrant G20 and G25 with races sharing a title. No race had two Ids (Hunt P22's repeats are each party's copy, already prefixed `DEM` / `REP`).
+  - `--selftest-compare-cvr`, Tarrant G20: 669 match (was 567). Only 6 and 12 rows are left in one side (were 93 and 124), all write-ins. 76 differ, unchanged.
+  - Tarrant G25: 191 match, 0 differ, no precinct rows (was 185, 5 and 4). The rows left are a write-in and the Northwest ISD proposition, whose titles differ.
+  - Unchanged (output identical, timings aside): Tarrant G22, G24, L26 and P24 (Democratic), Travis G24, Hays G25, San Francisco G24.
+- **Details:** [cvr-design.md, "Races that share a title"](docs/cvr-design.md), [election-results-design.md, "Precinct + ballot style with no separator"](docs/election-results-design.md).
+
 ### 2026-11-29 — Compare with results: limited and federal ballot splits (Tarrant G20, P24)
 - **What:** A precinct name now matches when one side leaves out the hyphen between a digit and a letter. Tarrant G20's Hart CVR writes the limited ballot split `2112L01`, and its Clarity results write `2112 - L01`. Before this, the prefix rule filed `2112L01` under precinct 2112, so 2112 differed and `2112 - L01` showed only in the results. Federal ballots (`2112F99`, `2112-F99`) still count for 2112 when the results have no such split, as in G20. P24's results do list `- F99` splits, and now get them.
 - **Where:** `src/ee_results.c` `pct_name_eq` and new `pct_hyphen_letter`, `src/ee_results.h` (`EeResults_MatchPrecinctName`'s comment); `test/smoke_load.c` `test_results_pdf` (tag `respdf`: `2112L01` and `2112-L01` are `2112 - L01`; `2112F99` and `2112-F99` are 2112), `test/README.md`.

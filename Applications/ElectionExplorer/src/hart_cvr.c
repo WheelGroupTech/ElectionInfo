@@ -67,6 +67,10 @@
  *    the existing col_group logic sums the race across them. A selected candidate is
  *    its name; a write-in is the marker "Write-in"; an unfilled seat is "undervote";
  *    an over-marked contest fills every seat with "overvote".
+ *  - A ZIP contest is one race per contest <Id>: races may share a title (Tarrant G20 has
+ *    five cities' "Mayor"). A shared title adds the race's first candidate, "Mayor (Linda
+ *    Martin …)", numbered when that is shared too ("… (Against … #2)"). A PDF has no Id,
+ *    so its contests are told apart by title alone.
  *  - Contests are ordered Federal -> State -> County -> City -> ISD -> Other -> MUD.
  *
  * The XML is flat and simple, so a small hand-written tag scanner is used (no third
@@ -404,9 +408,12 @@ static void tag_copy(const char *hay, const char *open_tag, char *dst, size_t ca
 /* Parsed sheet                                                               */
 /* -------------------------------------------------------------------------- */
 
+#define HART_NO_ID ((size_t)-2) /* a PDF or OCR record: contests carry no Id */
+
 typedef struct
 {
     size_t name_off;   /* contest name (offset into arena) */
+    size_t id_off;     /* the XML's contest <Id> (offset into arena), or HART_NO_ID */
     int undervotes;
     int overvoted;
     size_t *sel_off;   /* selected option values (offsets into arena) */
@@ -570,6 +577,21 @@ static BOOL parse_sheet(HartSheet *s, char *xml)
 
             /* options */
             opts = strstr(c, "<Options>");
+            /* The contest's own <Id> comes before <Options> (each option has one too). */
+            hc->id_off = HART_NO_ID;
+            {
+                size_t idlen = 0;
+                const char *id = tag_content(c, "<Id>", &idlen);
+                if (id != NULL && idlen > 0 && (opts == NULL || id < opts))
+                {
+                    hc->id_off = arena_add(s, id, idlen);
+                    if (hc->id_off == (size_t)-1)
+                    {
+                        *cend = saved;
+                        return FALSE;
+                    }
+                }
+            }
             if (opts != NULL)
             {
                 char *oend = strstr(opts, "</Options>");
@@ -721,6 +743,7 @@ static int sheet_add_contest(HartSheet *s, const char *name, size_t len)
     hc->nsel = 0;
     hc->undervotes = 0;
     hc->overvoted = 0;
+    hc->id_off = HART_NO_ID;
     hc->name_off = arena_add_raw(s, name, len);
     if (hc->name_off == (size_t)-1)
     {
@@ -815,9 +838,16 @@ static void contest_display_name(char *out, size_t cap, const char *party_name, 
 /* Contest dictionary                                                         */
 /* -------------------------------------------------------------------------- */
 
+/* A contest is one race: its display name plus, for a ZIP sheet, the XML's contest Id.
+ * Different races may share a title (Tarrant G20: five cities' "Mayor", each with its own
+ * Id), so the dictionary key is "<display name>\x1f<Id>". */
 typedef struct
 {
-    char *name;        /* owned */
+    char *name;        /* owned: the dictionary key */
+    char *disp;        /* owned: display name (party-prefixed in a primary) */
+    char *id;          /* owned: Hart contest Id, "" when none */
+    char *first_opt;   /* owned: first candidate seen, natural order (write-ins aside), or NULL */
+    char *label;       /* owned: column title (disp, or disp + first candidate when shared) */
     int rank;          /* hart_contest_rank */
     uint32_t first_seen;
     int max_slots;     /* seats (vote for N) */
@@ -869,8 +899,40 @@ static BOOL dict_grow_hash(ContestDict *d, uint32_t newcap)
     return TRUE;
 }
 
-/* Find or create a contest entry; returns its index, or (uint32_t)-1 on OOM. */
-static uint32_t dict_intern(ContestDict *d, const char *name)
+static char *str_dup(const char *s)
+{
+    size_t len = strlen(s) + 1;
+    char *p = (char *)malloc(len);
+    if (p != NULL)
+    {
+        memcpy(p, s, len);
+    }
+    return p;
+}
+
+/* A contest's Hart Id on sheet @p s, or "" (PDF and OCR records have none). */
+static const char *contest_id(const HartSheet *s, const HartContest *hc)
+{
+    return hc->id_off == HART_NO_ID ? "" : s->arena + hc->id_off;
+}
+
+/* The dictionary key of a contest: its display name, plus "\x1f<Id>" when it has an Id. */
+static void contest_key(char *out, size_t cap, const char *disp, const HartSheet *s,
+                        const HartContest *hc)
+{
+    if (hc->id_off == HART_NO_ID)
+    {
+        StringCchCopyA(out, cap, disp);
+    }
+    else
+    {
+        StringCchPrintfA(out, cap, "%s\x1f%s", disp, contest_id(s, hc));
+    }
+}
+
+/* Find or create a contest entry for key @p name (display name @p disp, contest Id @p id);
+ * returns its index, or (uint32_t)-1 on OOM. */
+static uint32_t dict_intern(ContestDict *d, const char *name, const char *disp, const char *id)
 {
     uint32_t slot;
     if (d->hash_cap == 0 && !dict_grow_hash(d, 256))
@@ -904,14 +966,18 @@ static uint32_t dict_intern(ContestDict *d, const char *name)
     }
     {
         ContestInfo *e = &d->info[d->n];
-        size_t len = strlen(name) + 1;
-        e->name = (char *)malloc(len);
-        if (e->name == NULL)
+        ZeroMemory(e, sizeof(*e));
+        e->name = str_dup(name);
+        e->disp = str_dup(disp);
+        e->id = str_dup(id != NULL ? id : "");
+        if (e->name == NULL || e->disp == NULL || e->id == NULL)
         {
+            free(e->name);
+            free(e->disp);
+            free(e->id);
             return (uint32_t)-1;
         }
-        memcpy(e->name, name, len);
-        e->rank = hart_contest_rank(name);
+        e->rank = hart_contest_rank(disp);
         e->first_seen = d->seen_counter++;
         e->max_slots = 1;
         e->any_nonover = 0;
@@ -927,6 +993,10 @@ static void dict_free(ContestDict *d)
     for (i = 0; i < d->n; i++)
     {
         free(d->info[i].name);
+        free(d->info[i].disp);
+        free(d->info[i].id);
+        free(d->info[i].first_opt);
+        free(d->info[i].label);
     }
     free(d->info);
     free(d->hash);
@@ -1009,12 +1079,131 @@ static int __cdecl contest_order_cmp(void *ctx, const void *a, const void *b)
     /* Same office category: sort by contest name so races that differ only by a trailing
      * number (US Rep District 6/26/33, Precinct Chair Precinct 3486/4095, ...) come out
      * in numeric order instead of the arbitrary order Hart wrote them. */
-    c = natural_cmp_ci(x->name, y->name);
+    c = natural_cmp_ci(x->label, y->label);
     if (c != 0)
     {
         return c;
     }
     return (x->first_seen < y->first_seen) ? -1 : (x->first_seen > y->first_seen ? 1 : 0);
+}
+
+/* Note @p v (a selection of contest @p ci) as its first candidate when it sorts first. */
+static BOOL contest_note_option(ContestInfo *ci, const char *v)
+{
+    char *p;
+    if (v[0] == '\0' || strcmp(v, "Write-in") == 0 ||
+        (ci->first_opt != NULL && natural_cmp_ci(v, ci->first_opt) >= 0))
+    {
+        return TRUE;
+    }
+    p = str_dup(v);
+    if (p == NULL)
+    {
+        return FALSE;
+    }
+    free(ci->first_opt);
+    ci->first_opt = p;
+    return TRUE;
+}
+
+static int __cdecl contest_label_cmp(void *ctx, const void *a, const void *b)
+{
+    const ContestDict *d = (const ContestDict *)ctx;
+    const ContestInfo *x = &d->info[*(const uint32_t *)a];
+    const ContestInfo *y = &d->info[*(const uint32_t *)b];
+    int c = strcmp(x->disp, y->disp);
+    if (c != 0)
+    {
+        return c;
+    }
+    if ((x->first_opt == NULL) != (y->first_opt == NULL))
+    {
+        return x->first_opt == NULL ? 1 : -1;
+    }
+    if (x->first_opt != NULL && (c = natural_cmp_ci(x->first_opt, y->first_opt)) != 0)
+    {
+        return c;
+    }
+    return strcmp(x->id, y->id);
+}
+
+/* Column titles. A contest is titled by its display name, unless other races share that
+ * name (different contest Ids): then each adds its first candidate, "Mayor (Linda Martin …)",
+ * and races alike in that too are numbered by Id, "Proposition A (Against … #2)" (Tarrant
+ * G25's two ESD No. 1 Proposition A). EeResults_Compare reads the suffix back. */
+static BOOL contest_make_labels(ContestDict *d)
+{
+    static const char k_Ellipsis[] = "\xE2\x80\xA6"; /* U+2026 */
+    uint32_t *ord, i, j, k;
+    BOOL ok = TRUE;
+    if (d->n == 0)
+    {
+        return TRUE;
+    }
+    ord = (uint32_t *)malloc((size_t)d->n * sizeof(uint32_t));
+    if (ord == NULL)
+    {
+        return FALSE;
+    }
+    for (i = 0; i < d->n; i++)
+    {
+        ord[i] = i;
+    }
+    qsort_s(ord, d->n, sizeof(uint32_t), contest_label_cmp, d);
+    for (i = 0; i < d->n && ok; i = j)
+    {
+        const char *disp = d->info[ord[i]].disp;
+        for (j = i + 1; j < d->n && strcmp(d->info[ord[j]].disp, disp) == 0; j++)
+        {
+        }
+        for (k = i; k < j && ok; k++)
+        {
+            ContestInfo *ci = &d->info[ord[k]];
+            size_t cap = strlen(disp) + (ci->first_opt != NULL ? strlen(ci->first_opt) : 0) + 32;
+            uint32_t same = 0, nth = 0, m;
+            ci->label = (char *)malloc(cap);
+            if (ci->label == NULL)
+            {
+                ok = FALSE;
+                break;
+            }
+            if (j - i == 1)
+            {
+                StringCchCopyA(ci->label, cap, disp);
+                continue;
+            }
+            for (m = i; m < j; m++)
+            {
+                const ContestInfo *o = &d->info[ord[m]];
+                BOOL alike = (o->first_opt == NULL && ci->first_opt == NULL) ||
+                             (o->first_opt != NULL && ci->first_opt != NULL &&
+                              natural_cmp_ci(o->first_opt, ci->first_opt) == 0);
+                if (alike)
+                {
+                    same++;
+                    if (m <= k)
+                    {
+                        nth++;
+                    }
+                }
+            }
+            if (ci->first_opt == NULL)
+            {
+                StringCchPrintfA(ci->label, cap, "%s (#%u)", disp, nth);
+            }
+            else if (same == 1)
+            {
+                StringCchPrintfA(ci->label, cap, "%s (%s %s)", disp, ci->first_opt, k_Ellipsis);
+            }
+            else
+            {
+                StringCchPrintfA(ci->label, cap, "%s (%s %s #%u)", disp, ci->first_opt, k_Ellipsis,
+                                 nth);
+            }
+        }
+    }
+    free(ord);
+    return ok;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2304,16 +2493,25 @@ static BOOL pass1_sheet(void *vctx, HartSheet *sheet)
     for (i = 0; i < sheet->nct; i++)
     {
         HartContest *hc = &sheet->ct[i];
-        char name[384];
+        char disp[384], key[480];
         uint32_t idx;
         ContestInfo *ci;
-        contest_display_name(name, sizeof(name), sheet->party, sheet->arena + hc->name_off);
-        idx = dict_intern(p->dict, name);
+        int k;
+        contest_display_name(disp, sizeof(disp), sheet->party, sheet->arena + hc->name_off);
+        contest_key(key, sizeof(key), disp, sheet, hc);
+        idx = dict_intern(p->dict, key, disp, contest_id(sheet, hc));
         if (idx == (uint32_t)-1)
         {
             return FALSE;
         }
         ci = &p->dict->info[idx];
+        for (k = 0; k < hc->nsel; k++)
+        {
+            if (!contest_note_option(ci, sheet->arena + hc->sel_off[k]))
+            {
+                return FALSE;
+            }
+        }
         /* Seat count (vote-for-N) comes only from non-overvoted ballots: an
          * overvoted ballot marks MORE than the seat count, so it must not inflate N
          * (e.g. a vote-for-1 marked twice is 1 overvote, not 2). A contest seen only
@@ -2378,13 +2576,14 @@ static BOOL pass2_sheet(void *vctx, HartSheet *sheet)
     for (i = 0; i < sheet->nct; i++)
     {
         HartContest *hc = &sheet->ct[i];
-        char name[384];
+        char disp[384], key[480];
         uint32_t idx;
         ContestInfo *ci;
         uint32_t base;
         int n, slot = 0, k;
-        contest_display_name(name, sizeof(name), sheet->party, sheet->arena + hc->name_off);
-        idx = dict_intern(p->dict, name); /* already present */
+        contest_display_name(disp, sizeof(disp), sheet->party, sheet->arena + hc->name_off);
+        contest_key(key, sizeof(key), disp, sheet, hc);
+        idx = dict_intern(p->dict, key, disp, contest_id(sheet, hc)); /* already present */
         if (idx == (uint32_t)-1)
         {
             return FALSE;
@@ -2687,6 +2886,12 @@ EeLoadStatus EeCvr_LoadFromHartFiles(const wchar_t *const *paths,
     {
         order[i] = i;
     }
+    if (!contest_make_labels(&dict))
+    {
+        hart_set_err(error_message, error_cch, L"Out of memory.");
+        s = EeLoadStatus_Error;
+        goto cleanup;
+    }
     qsort_s(order, dict.n, sizeof(uint32_t), contest_order_cmp, &dict);
 
     ncols = frozen;
@@ -2717,7 +2922,7 @@ EeLoadStatus EeCvr_LoadFromHartFiles(const wchar_t *const *paths,
     for (i = 0; i < dict.n; i++)
     {
         ContestInfo *ci = &dict.info[order[i]];
-        header[ci->col_start] = ci->name; /* first column titled; rest stay "" */
+        header[ci->col_start] = ci->label; /* first column titled; rest stay "" */
     }
 
     if (!EeCvr_BuildBegin(out, header, ncols, frozen))

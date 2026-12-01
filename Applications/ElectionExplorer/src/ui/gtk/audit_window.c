@@ -8,8 +8,10 @@
  *        Reset View, Copy (Ctrl+C, or the right-click menu), Go to Event from a batch (a
  *        double-click or the right-click menu), File > Close Audit Logs, Filter > Filter...
  *        (Ctrl+L; the shared Filter window with Windows' audit rules: is / is not, contains /
- *        does not contain, on or after / before) and Reset Filter, and Windows' status line in
- *        two parts. The rows come from the engine through ee_ui_audit.h (plain C).
+ *        does not contain, on or after / before) and Reset Filter, Windows' reports (a window
+ *        each), File > Export... (the displayed view or reloadable) and Export Selected...,
+ *        Edit > Options... (the zoom, Hart's test words), and Windows' status line in two
+ *        parts. The rows come from the engine through ee_ui_audit.h (plain C).
  */
 
 #include "app_gtk.h"
@@ -18,6 +20,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+typedef struct AudOptionsWin AudOptionsWin;
 
 typedef struct AuditWindow
 {
@@ -31,7 +35,9 @@ typedef struct AuditWindow
     GtkWidget *menu;         /* the right-click menu while it is open */
     GMenu *copy_menu;        /* View > Copy: the copies */
     FilterDialog *filter;    /* the Filter window while it is open */
-    int zoom;                /* the list's text size (the saved zoom, as on Windows) */
+    AudOptionsWin *options;  /* the Options window while it is open */
+    GtkWindow *layout_win;   /* File > Export...'s layout window while it is open */
+    int zoom;                /* the list's text size (the saved zoom; Options change it) */
     long focus;              /* the row the second part names, or -1 */
     gboolean rebuilding;     /* the arrow being set: ignore the sorter */
     gboolean closed;         /* the window is gone (the struct stays while refs remain) */
@@ -39,6 +45,9 @@ typedef struct AuditWindow
     EeGtkAuditSnapshot snap; /* --snapshot (snap.png NULL: none) */
     char *snap_png;
     char *snap_log;
+    char *snap_export; /* --export */
+    char *snap_reload; /* --export-reloadable */
+    char *snap_words;  /* --test-words */
     int snap_tries;
     /* the report windows open (EE_UI_AUDREP_*) */
     struct AuditReportWin *reps[EE_UI_AUDREP_COUNT];
@@ -53,6 +62,9 @@ static void audit_unref(AuditWindow *aw)
         g_clear_object(&aw->copy_menu);
         g_free(aw->snap_png);
         g_free(aw->snap_log);
+        g_free(aw->snap_export);
+        g_free(aw->snap_reload);
+        g_free(aw->snap_words);
         g_free(aw);
     }
 }
@@ -69,31 +81,35 @@ static void alert(GtkWindow *over, const char *message, const char *detail)
 }
 
 /* the list's look: Windows' bold red for an event the final copy lacks, grey for a batch that no
- * longer counts, and the zoom (one provider for every audit window: one zoom, as on Windows) */
-static void add_audit_css(GdkDisplay *display, int zoom)
+ * longer counts, the reports' bold, red and grey, and each zoom a class ("audit-zoom-125": a
+ * window's and its reports' text size, as Windows' Options set it for that window) */
+static void add_audit_css(GdkDisplay *display)
 {
     static GtkCssProvider *css;
-    char text[900];
-    if (css == NULL)
+    GString *text;
+    int z;
+    if (css != NULL)
     {
-        css = gtk_css_provider_new();
-        gtk_style_context_add_provider_for_display(display,
-                                                   GTK_STYLE_PROVIDER(css),
-                                                   GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        return;
     }
-    g_snprintf(
-        text,
-        sizeof(text),
-        "columnview.audit-list { font-size: %d%%; }\n"
+    css = gtk_css_provider_new();
+    gtk_style_context_add_provider_for_display(display,
+                                               GTK_STYLE_PROVIDER(css),
+                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    text = g_string_new(
         "columnview.audit-list row:not(:selected) label.audit-lacking { color: rgb(192, 0, 0); }\n"
         "label.audit-lacking { font-weight: bold; }\n"
         "columnview.audit-list row:not(:selected) label.audit-grey { color: rgb(128, 128, 128); }\n"
         /* (the reports' rows: Windows' bold, red and grey) */
         "label.audrep-bold { font-weight: bold; }\n"
         "columnview.audit-list row:not(:selected) label.audrep-red { color: rgb(192, 0, 0); }\n"
-        "columnview.audit-list row:not(:selected) label.audrep-grey { color: rgb(128, 128, 128); }\n",
-        zoom);
-    gtk_css_provider_load_from_string(css, text);
+        "columnview.audit-list row:not(:selected) label.audrep-grey { color: rgb(128, 128, 128); }\n");
+    for (z = EE_UI_ZOOM_MIN; z <= EE_UI_ZOOM_MAX; z++)
+    {
+        g_string_append_printf(text, "columnview.audit-zoom-%d { font-size: %d%%; }\n", z, z);
+    }
+    gtk_css_provider_load_from_string(css, text->str);
+    g_string_free(text, TRUE);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -332,8 +348,8 @@ static void on_menu_closed(GtkPopover *popover, gpointer user)
     g_idle_add(drop_menu, aw); /* (later: the menu's action runs after "closed") */
 }
 
-/* the right-click menu, as on Windows: Copy, and Go to Event on a batch (the row clicked
- * selected first; Windows' Export Selected... comes with the Export) */
+/* the right-click menu, as on Windows: Copy; Export Selected...; Go to Event on a batch (the row
+ * clicked selected first) */
 static void on_right_click(GtkGestureClick *g, int n_press, double x, double y, gpointer user)
 {
     AuditWindow *aw = (AuditWindow *)user;
@@ -354,6 +370,9 @@ static void on_right_click(GtkGestureClick *g, int n_press, double x, double y, 
     menu = g_menu_new();
     section = g_menu_new();
     g_menu_append(section, "Copy", "win.copy");
+    menu_section(menu, section);
+    section = g_menu_new();
+    g_menu_append(section, "Export Selected\xE2\x80\xA6", "win.export-selected");
     menu_section(menu, section);
     if (EeUiAudit_RowIsBatch(aw->aud, row))
     {
@@ -826,6 +845,8 @@ typedef struct AuditReportWin
 } AuditReportWin;
 
 static void report_build(AuditReportWin *rw);
+static void set_zoom_class(GtkWidget *view, int zoom);
+static void report_export(AuditReportWin *rw, gboolean selection);
 
 static void report_unref(AuditReportWin *rw)
 {
@@ -970,6 +991,10 @@ static void report_action(GSimpleAction *action, GVariant *param, gpointer user)
     {
         report_activate(rw, rw->menu_row);
     }
+    else if (strcmp(name, "export-selected") == 0 || strcmp(name, "export-all") == 0)
+    {
+        report_export(rw, strcmp(name, "export-selected") == 0);
+    }
 }
 
 static gboolean report_drop_menu(gpointer user)
@@ -992,9 +1017,8 @@ static void on_report_menu_closed(GtkPopover *popover, gpointer user)
     g_idle_add(report_drop_menu, rw); /* (later: the menu's action runs after "closed") */
 }
 
-/* the right-click menu, as on Windows: Copy; Use This Session (grayed for the one shown), Show
- * Its Events or Go to Event (the row clicked selected first; Windows' Export Selected... and Export All... come with
- * the Export) */
+/* the right-click menu, as on Windows: Copy; Export Selected..., Export All...; Use This Session
+ * (grayed for the one shown), Show Its Events or Go to Event (the row clicked selected first) */
 static void on_report_right_click(GtkGestureClick *g,
                                   int n_press,
                                   double x,
@@ -1023,6 +1047,10 @@ static void on_report_right_click(GtkGestureClick *g,
     menu = g_menu_new();
     section = g_menu_new();
     g_menu_append(section, "Copy", "report.copy");
+    menu_section(menu, section);
+    section = g_menu_new();
+    g_menu_append(section, "Export Selected\xE2\x80\xA6", "report.export-selected");
+    g_menu_append(section, "Export All\xE2\x80\xA6", "report.export-all");
     menu_section(menu, section);
     act = EeUiAuditReport_RowAction(rw->rep, row, &on);
     a = g_action_map_lookup_action(
@@ -1207,6 +1235,8 @@ static AuditReportWin *report_window_new(AuditWindow *aw, EeUiAuditReport *rep)
     static const GActionEntry actions[] = {
         {"copy", report_action, NULL, NULL, NULL, {0}},
         {"activate", report_action, NULL, NULL, NULL, {0}},
+        {"export-selected", report_action, NULL, NULL, NULL, {0}},
+        {"export-all", report_action, NULL, NULL, NULL, {0}},
     };
     AuditReportWin *rw = g_new0(AuditReportWin, 1);
     GSimpleActionGroup *group;
@@ -1254,7 +1284,8 @@ static AuditReportWin *report_window_new(AuditWindow *aw, EeUiAuditReport *rep)
     gtk_column_view_set_show_row_separators(rw->view, TRUE); /* (Windows' grid lines) */
     gtk_column_view_set_reorderable(rw->view, FALSE);
     gtk_widget_add_css_class(GTK_WIDGET(rw->view), "data-table");
-    gtk_widget_add_css_class(GTK_WIDGET(rw->view), "audit-list"); /* (the zoom, the row colors) */
+    gtk_widget_add_css_class(GTK_WIDGET(rw->view), "audit-list"); /* (the row colors) */
+    set_zoom_class(GTK_WIDGET(rw->view), aw->zoom);
     g_signal_connect(gtk_column_view_get_sorter(rw->view),
                      "changed",
                      G_CALLBACK(on_report_sorter_changed),
@@ -1354,6 +1385,507 @@ static void action_report(GSimpleAction *action, GVariant *param, gpointer user)
 }
 
 /* -------------------------------------------------------------------------- */
+/* Export (Windows' File > Export...: in the Events view the layout, then     */
+/* where to save it; the right-click Export Selected...; the reports' Export  */
+/* Selected... and Export All...)                                             */
+/* -------------------------------------------------------------------------- */
+
+typedef struct AudExport
+{
+    AuditWindow *aw;
+    AuditReportWin *rw; /* a report's export, or NULL */
+    int layout;         /* EE_UI_AUDIT_EXPORT_* */
+    uint32_t *rows;     /* Export Selected...'s (shown positions), or NULL for all */
+    guint n;
+    GtkWindow *win;     /* the layout window while it is open */
+    GtkCheckButton *view;
+    GtkCheckButton *reload;
+} AudExport;
+
+static AudExport *aud_export_new(AuditWindow *aw, AuditReportWin *rw)
+{
+    AudExport *e = g_new0(AudExport, 1);
+    e->aw = aw;
+    aw->refs++; /* (aud_export_free) */
+    e->rw = rw;
+    if (rw != NULL)
+    {
+        rw->refs++;
+    }
+    e->layout = EE_UI_AUDIT_EXPORT_VIEW;
+    return e;
+}
+
+static void aud_export_free(AudExport *e)
+{
+    if (e->rw != NULL)
+    {
+        report_unref(e->rw);
+    }
+    audit_unref(e->aw);
+    g_free(e->rows);
+    g_free(e);
+}
+
+static gboolean export_gone(const AudExport *e)
+{
+    return e->rw != NULL ? e->rw->closed : e->aw->closed;
+}
+
+/* the export written to @p path (CSV or TSV by its name), or Windows' message */
+static void export_to(AudExport *e, const char *path)
+{
+    char err[256];
+    gint64 started = g_get_monotonic_time();
+    char delim = export_delim(path);
+    long wrote =
+        e->rw != NULL
+            ? EeUiAuditReport_Export(e->rw->rep, path, e->rows, e->n, delim, err, sizeof(err))
+            : EeUiAudit_Export(e->aw->aud, path, e->layout, e->rows, e->n, delim, err, sizeof(err));
+    if (wrote < 0)
+    {
+        fprintf(stderr, "audit export: %s\n", err);
+        alert(e->rw != NULL ? e->rw->win : e->aw->window, err, NULL);
+        return;
+    }
+    fprintf(stderr,
+            "exported %ld %s in %.2f s\n",
+            wrote,
+            e->rw == NULL && e->rows == NULL && e->layout == EE_UI_AUDIT_EXPORT_RELOAD
+                ? "events (reloadable)"
+                : "rows",
+            (g_get_monotonic_time() - started) / 1e6);
+}
+
+static void on_export_chosen(GObject *source, GAsyncResult *result, gpointer user)
+{
+    AudExport *e = (AudExport *)user;
+    GFile *file = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(source), result, NULL);
+    if (file != NULL)
+    {
+        char *path = g_file_get_path(file);
+        if (path != NULL && !export_gone(e))
+        {
+            char *named = export_named(path);
+            export_to(e, named);
+            g_free(named);
+        }
+        g_free(path);
+        g_object_unref(file);
+    }
+    aud_export_free(e);
+}
+
+/* the Save dialog (UTF-8 CSV or TSV), with Windows' suggested name */
+static void export_choose_file(AudExport *e)
+{
+    GtkFileDialog *d = gtk_file_dialog_new();
+    GListModel *filters = export_filters();
+    char name[800];
+    if (e->rw != NULL)
+    {
+        EeUiAuditReport_ExportName(e->rw->rep, e->rows != NULL, name, sizeof(name));
+    }
+    else
+    {
+        EeUiAudit_ExportName(e->aw->aud, e->layout, e->rows != NULL, name, sizeof(name));
+    }
+    gtk_file_dialog_set_title(d, "Export");
+    gtk_file_dialog_set_filters(d, filters);
+    gtk_file_dialog_set_initial_name(d, name);
+    gtk_file_dialog_save(d, e->rw != NULL ? e->rw->win : e->aw->window, NULL, on_export_chosen, e);
+    g_object_unref(filters);
+    g_object_unref(d);
+}
+
+static void on_export_layout_ok(GtkButton *button, gpointer user)
+{
+    AudExport *e = (AudExport *)user;
+    GtkWindow *win = e->win;
+    (void)button;
+    e->layout = gtk_check_button_get_active(e->reload) ? EE_UI_AUDIT_EXPORT_RELOAD
+                                                       : EE_UI_AUDIT_EXPORT_VIEW;
+    EeUiAudit_SetExportLayout(e->layout); /* (kept for the next export, as on Windows) */
+    e->win = NULL;                        /* (the export goes on: not freed with the window) */
+    gtk_window_destroy(win);
+    if (export_gone(e))
+    {
+        aud_export_free(e);
+        return;
+    }
+    export_choose_file(e);
+}
+
+static void on_export_layout_cancel(GtkButton *button, gpointer user)
+{
+    (void)button;
+    gtk_window_destroy(((AudExport *)user)->win);
+}
+
+static void on_export_layout_destroy(GtkWidget *widget, gpointer user)
+{
+    AudExport *e = (AudExport *)user;
+    if (e->aw->layout_win == GTK_WINDOW(widget))
+    {
+        e->aw->layout_win = NULL;
+    }
+    if (e->win != NULL)
+    {
+        aud_export_free(e); /* (closed without OK) */
+    }
+}
+
+/* File > Export...: in the Events view Windows' "Export Audit Log" window (Displayed view or
+ * Reloadable, the last choice first), then the Save dialog; the Ballot Batches view is exported
+ * as shown, with its session */
+static void export_audit(AuditWindow *aw)
+{
+    AudExport *e = aud_export_new(aw, NULL);
+    GtkWidget *box, *label, *bottom, *ok, *cancel;
+    GtkShortcutController *keys;
+    if (!EeUiAudit_ExportAsks(aw->aud))
+    {
+        export_choose_file(e);
+        return;
+    }
+    e->win = GTK_WINDOW(gtk_window_new());
+    aw->layout_win = e->win;
+    gtk_window_set_title(e->win, "Export Audit Log");
+    gtk_window_set_transient_for(e->win, aw->window);
+    gtk_window_set_modal(e->win, TRUE);
+    gtk_window_set_resizable(e->win, FALSE);
+    gtk_window_set_destroy_with_parent(e->win, TRUE);
+    box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(box, 16);
+    gtk_widget_set_margin_end(box, 16);
+    gtk_widget_set_margin_top(box, 14);
+    gtk_widget_set_margin_bottom(box, 14);
+    label = gtk_label_new("Export the events as:");
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+    gtk_box_append(GTK_BOX(box), label);
+    e->view = GTK_CHECK_BUTTON(gtk_check_button_new_with_label(
+        "Displayed view: the rows and columns shown (filter, log, copy, sort)"));
+    e->reload = GTK_CHECK_BUTTON(gtk_check_button_new_with_label(
+        "Reloadable: every column, in printed order (loads back as audit logs)"));
+    gtk_check_button_set_group(e->reload, e->view);
+    gtk_check_button_set_active(EeUiAudit_ExportLayout() == EE_UI_AUDIT_EXPORT_RELOAD ? e->reload
+                                                                                      : e->view,
+                                TRUE);
+    gtk_widget_set_margin_start(GTK_WIDGET(e->view), 8);
+    gtk_widget_set_margin_start(GTK_WIDGET(e->reload), 8);
+    gtk_box_append(GTK_BOX(box), GTK_WIDGET(e->view));
+    gtk_box_append(GTK_BOX(box), GTK_WIDGET(e->reload));
+    bottom = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_halign(bottom, GTK_ALIGN_END);
+    gtk_widget_set_margin_top(bottom, 10);
+    ok = gtk_button_new_with_mnemonic("_OK");
+    gtk_widget_add_css_class(ok, "suggested-action");
+    g_signal_connect(ok, "clicked", G_CALLBACK(on_export_layout_ok), e);
+    cancel = gtk_button_new_with_mnemonic("_Cancel");
+    g_signal_connect(cancel, "clicked", G_CALLBACK(on_export_layout_cancel), e);
+    gtk_box_append(GTK_BOX(bottom), ok);
+    gtk_box_append(GTK_BOX(bottom), cancel);
+    gtk_box_append(GTK_BOX(box), bottom);
+    gtk_window_set_child(e->win, box);
+    gtk_window_set_default_widget(e->win, ok);
+    keys = GTK_SHORTCUT_CONTROLLER(gtk_shortcut_controller_new());
+    gtk_shortcut_controller_add_shortcut(
+        keys,
+        gtk_shortcut_new(gtk_shortcut_trigger_parse_string("Escape"),
+                         gtk_named_action_new("window.close")));
+    gtk_widget_add_controller(GTK_WIDGET(e->win), GTK_EVENT_CONTROLLER(keys));
+    g_signal_connect(e->win, "destroy", G_CALLBACK(on_export_layout_destroy), e);
+    gtk_window_present(e->win);
+    gtk_widget_grab_focus(EeUiAudit_ExportLayout() == EE_UI_AUDIT_EXPORT_RELOAD
+                              ? GTK_WIDGET(e->reload)
+                              : GTK_WIDGET(e->view));
+}
+
+/* the right-click menu's Export Selected...: the selected rows, as shown */
+static void export_selected(AuditWindow *aw)
+{
+    AudExport *e;
+    guint n = 0;
+    uint32_t *rows = view_selection(aw->view, aw->rows->count, &n);
+    if (n == 0)
+    {
+        g_free(rows);
+        return;
+    }
+    e = aud_export_new(aw, NULL);
+    e->rows = rows;
+    e->n = n;
+    export_choose_file(e);
+}
+
+/* a report's Export Selected... / Export All... (Windows' AudRep_Export): the tab shown, in the
+ * order shown */
+static void report_export(AuditReportWin *rw, gboolean selection)
+{
+    AudExport *e;
+    uint32_t *rows = NULL;
+    guint n = 0;
+    if (selection)
+    {
+        rows = view_selection(rw->view, rw->rows->count, &n);
+        if (n == 0)
+        {
+            g_free(rows);
+            return;
+        }
+    }
+    e = aud_export_new(rw->aw, rw);
+    e->rows = rows;
+    e->n = n;
+    export_choose_file(e);
+}
+
+static void action_export(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)action;
+    (void)param;
+    if (!aw->closed)
+    {
+        export_audit(aw);
+    }
+}
+
+static void action_export_selected(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)action;
+    (void)param;
+    if (!aw->closed)
+    {
+        export_selected(aw);
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Options (Windows' Edit > Options..., "Audit Log Options": the zoom and the */
+/* words that make a Hart task a test task)                                   */
+/* -------------------------------------------------------------------------- */
+
+struct AudOptionsWin
+{
+    AuditWindow *aw;
+    GtkWindow *win;
+    GtkSpinButton *zoom;
+    GtkEntry *words;
+};
+
+/* the zoom as a class of @p view ("audit-zoom-125"), another zoom's taken away */
+static void set_zoom_class(GtkWidget *view, int zoom)
+{
+    char **classes = gtk_widget_get_css_classes(view), name[32];
+    int i;
+    for (i = 0; classes != NULL && classes[i] != NULL; i++)
+    {
+        if (g_str_has_prefix(classes[i], "audit-zoom-"))
+        {
+            gtk_widget_remove_css_class(view, classes[i]);
+        }
+    }
+    g_strfreev(classes);
+    g_snprintf(name, sizeof(name), "audit-zoom-%d", zoom);
+    gtk_widget_add_css_class(view, name);
+}
+
+/* Options' OK (and --zoom, --test-words): Windows' App_ShowAuditOptions. Words that changed are
+ * saved and, for Hart logs, the window counts again (Aud_Recount; other windows when opened
+ * again); a new zoom is this window's and its reports' (and the next windows'). @p words NULL
+ * keeps them; @p save FALSE (the command line) keeps them for this run only. */
+static void set_options(AuditWindow *aw, int zoom, const char *words, gboolean save)
+{
+    EeUiAuditOptions saved, o;
+    gboolean words_changed, zoom_changed, recounted = FALSE;
+    int k;
+    EeUiAuditOptions_Load(&saved);
+    o = saved;
+    if (words != NULL)
+    {
+        EeUiAuditOptions_SetWords(&o, words);
+    }
+    zoom = EeUiOptions_ClampZoom(zoom);
+    words_changed = strcmp(o.test_words, saved.test_words) != 0;
+    zoom_changed = zoom != aw->zoom;
+    if (zoom_changed)
+    {
+        o.zoom_percent = zoom;
+    }
+    if (save && (words_changed || zoom_changed))
+    {
+        if (!EeUiAuditOptions_Save(&o))
+        {
+            fprintf(stderr, "could not save the options\n");
+        }
+    }
+    else if (words_changed)
+    {
+        EeUiAuditOptions_Use(&o);
+    }
+    if (words_changed)
+    {
+        recounted = EeUiAudit_Recount(aw->aud) != 0;
+    }
+    if (zoom_changed)
+    {
+        aw->zoom = zoom;
+        set_zoom_class(GTK_WIDGET(aw->view), zoom);
+    }
+    if (!recounted && !zoom_changed)
+    {
+        return;
+    }
+    build_columns(aw); /* (Windows' Aud_Rebuild: the widths follow the zoom) */
+    for (k = 0; k < EE_UI_AUDREP_COUNT; k++)
+    {
+        AuditReportWin *rw = aw->reps[k];
+        if (rw == NULL)
+        {
+            continue;
+        }
+        if (recounted)
+        {
+            EeUiAuditReport_Refresh(rw->rep);
+        }
+        set_zoom_class(GTK_WIDGET(rw->view), aw->zoom);
+        report_build(rw);
+    }
+}
+
+static void ao_on_ok(GtkButton *button, gpointer user)
+{
+    AudOptionsWin *d = (AudOptionsWin *)user;
+    AuditWindow *aw = d->aw;
+    int zoom;
+    char *words;
+    (void)button;
+    gtk_spin_button_update(d->zoom); /* (a number typed but not yet taken) */
+    zoom = gtk_spin_button_get_value_as_int(d->zoom);
+    words = g_strdup(gtk_editable_get_text(GTK_EDITABLE(d->words)));
+    gtk_window_destroy(d->win);
+    if (!aw->closed)
+    {
+        set_options(aw, zoom, words, TRUE);
+    }
+    g_free(words);
+}
+
+static void ao_on_cancel(GtkButton *button, gpointer user)
+{
+    (void)button;
+    gtk_window_destroy(((AudOptionsWin *)user)->win);
+}
+
+static void ao_on_destroy(GtkWidget *widget, gpointer user)
+{
+    AudOptionsWin *d = (AudOptionsWin *)user;
+    (void)widget;
+    if (d->aw->options == d)
+    {
+        d->aw->options = NULL;
+    }
+    audit_unref(d->aw);
+    g_free(d);
+}
+
+/* Edit > Options...: Windows' "Audit Log Options", OK and Cancel (Esc) */
+static void show_options(AuditWindow *aw)
+{
+    AudOptionsWin *d;
+    EeUiAuditOptions o;
+    GtkWidget *box, *row, *label, *bottom, *ok, *cancel;
+    GtkShortcutController *keys;
+    if (aw->options != NULL)
+    {
+        gtk_window_present(aw->options->win);
+        return;
+    }
+    EeUiAuditOptions_Load(&o);
+    d = g_new0(AudOptionsWin, 1);
+    d->aw = aw;
+    aw->refs++;
+    aw->options = d;
+    d->win = GTK_WINDOW(gtk_window_new());
+    gtk_window_set_title(d->win, "Audit Log Options");
+    gtk_window_set_transient_for(d->win, aw->window);
+    gtk_window_set_modal(d->win, TRUE);
+    gtk_window_set_resizable(d->win, FALSE);
+    gtk_window_set_destroy_with_parent(d->win, TRUE);
+    box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+    gtk_widget_set_margin_start(box, 16);
+    gtk_widget_set_margin_end(box, 16);
+    gtk_widget_set_margin_top(box, 16);
+    gtk_widget_set_margin_bottom(box, 16);
+
+    row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_box_append(GTK_BOX(row), gtk_label_new("Zoom (%):"));
+    d->zoom = GTK_SPIN_BUTTON(gtk_spin_button_new_with_range(EE_UI_ZOOM_MIN, EE_UI_ZOOM_MAX, 1));
+    gtk_spin_button_set_numeric(d->zoom, TRUE);
+    gtk_spin_button_set_value(d->zoom, aw->zoom);
+    gtk_editable_set_width_chars(GTK_EDITABLE(d->zoom), 4);
+    gtk_box_append(GTK_BOX(row), GTK_WIDGET(d->zoom));
+    gtk_box_append(GTK_BOX(box), row);
+
+    label = gtk_label_new("Hart Verity logs: a task is a test task when its name holds one of "
+                          "these words (comma separated; empty for the built-in list):");
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+    gtk_label_set_wrap(GTK_LABEL(label), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(label), 56);
+    gtk_box_append(GTK_BOX(box), label);
+    d->words = GTK_ENTRY(gtk_entry_new());
+    gtk_editable_set_text(GTK_EDITABLE(d->words), EeUiAuditOptions_WordsText(&o));
+    gtk_entry_set_max_length(d->words, 127); /* (Windows' box) */
+    gtk_entry_set_activates_default(d->words, TRUE);
+    gtk_box_append(GTK_BOX(box), GTK_WIDGET(d->words));
+
+    bottom = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_halign(bottom, GTK_ALIGN_END);
+    gtk_widget_set_margin_top(bottom, 8);
+    ok = gtk_button_new_with_mnemonic("_OK");
+    gtk_widget_add_css_class(ok, "suggested-action");
+    g_signal_connect(ok, "clicked", G_CALLBACK(ao_on_ok), d);
+    cancel = gtk_button_new_with_mnemonic("_Cancel");
+    g_signal_connect(cancel, "clicked", G_CALLBACK(ao_on_cancel), d);
+    gtk_box_append(GTK_BOX(bottom), ok);
+    gtk_box_append(GTK_BOX(bottom), cancel);
+    gtk_box_append(GTK_BOX(box), bottom);
+
+    /* Enter is OK (also in the zoom box), Esc is Cancel, as in a Windows dialog */
+    gtk_window_set_default_widget(d->win, ok);
+    {
+        GtkEditable *text = gtk_editable_get_delegate(GTK_EDITABLE(d->zoom));
+        if (GTK_IS_TEXT(text))
+        {
+            gtk_text_set_activates_default(GTK_TEXT(text), TRUE);
+        }
+    }
+    keys = GTK_SHORTCUT_CONTROLLER(gtk_shortcut_controller_new());
+    gtk_shortcut_controller_add_shortcut(
+        keys,
+        gtk_shortcut_new(gtk_shortcut_trigger_parse_string("Escape"),
+                         gtk_named_action_new("window.close")));
+    gtk_widget_add_controller(GTK_WIDGET(d->win), GTK_EVENT_CONTROLLER(keys));
+    gtk_window_set_child(d->win, box);
+    g_signal_connect(d->win, "destroy", G_CALLBACK(ao_on_destroy), d);
+    gtk_window_present(d->win);
+    gtk_widget_grab_focus(GTK_WIDGET(d->zoom)); /* (Windows' focus, the zoom) */
+}
+
+static void action_options(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    (void)action;
+    (void)param;
+    if (!aw->closed)
+    {
+        show_options(aw);
+    }
+}
+
+/* -------------------------------------------------------------------------- */
 /* The window                                                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -1404,6 +1936,11 @@ static gboolean snapshot_actions(gpointer user)
                 EeUiAudit_ShowLog(aw->aud, kinds[i]);
             }
         }
+    }
+    if (s->zoom > 0 || aw->snap_words != NULL)
+    {
+        /* --zoom / --test-words: as the Options window's OK sets them, but not saved */
+        set_options(aw, s->zoom > 0 ? s->zoom : aw->zoom, aw->snap_words, FALSE);
     }
     if (s->copy >= 0)
     {
@@ -1516,6 +2053,37 @@ static gboolean snapshot_actions(gpointer user)
             ee_gtk_filter_export(aw->filter, s->export_filter);
         }
     }
+    if (aw->snap_export != NULL || aw->snap_reload != NULL)
+    {
+        /* --export: File > Export... in the displayed view (with --audit-report, the report's
+         * Export All...); --export-reloadable: Reloadable (without the dialogs) */
+        AuditReportWin *rw =
+            s->report >= 0 && s->report < EE_UI_AUDREP_COUNT ? aw->reps[s->report] : NULL;
+        AudExport *e = aud_export_new(aw, aw->snap_export != NULL ? rw : NULL);
+        if (aw->snap_export != NULL)
+        {
+            export_to(e, aw->snap_export);
+        }
+        if (aw->snap_reload != NULL)
+        {
+            if (e->rw != NULL)
+            {
+                report_unref(e->rw);
+                e->rw = NULL;
+            }
+            e->layout = EE_UI_AUDIT_EXPORT_RELOAD;
+            export_to(e, aw->snap_reload);
+        }
+        aud_export_free(e);
+    }
+    if (s->options_window)
+    {
+        show_options(aw);
+    }
+    else if (s->export_window)
+    {
+        export_audit(aw);
+    }
     audit_unref(aw);
     g_timeout_add(500, snapshot_png, aw); /* (once drawn) */
     return G_SOURCE_REMOVE;
@@ -1527,9 +2095,11 @@ static gboolean snapshot_png(gpointer user)
     AuditReportWin *report = aw->snap.report >= 0 && aw->snap.report < EE_UI_AUDREP_COUNT
                                  ? aw->reps[aw->snap.report]
                                  : NULL;
-    GtkWindow *target = aw->filter != NULL ? ee_gtk_filter_window_widget(aw->filter)
-                        : report != NULL   ? report->win
-                                           : aw->window;
+    GtkWindow *target = aw->options != NULL      ? aw->options->win
+                        : aw->layout_win != NULL ? aw->layout_win
+                        : aw->filter != NULL     ? ee_gtk_filter_window_widget(aw->filter)
+                        : report != NULL         ? report->win
+                                                 : aw->window;
     int wrote = aw->closed ? -1 : ee_gtk_window_png(target, aw->snap_png);
     if (wrote == 0 && ++aw->snap_tries < 15)
     {
@@ -1608,18 +2178,22 @@ static AuditWindow *audit_window_new(GtkApplication *app,
         {"report-notable", action_report, NULL, NULL, NULL, {0}},
         {"report-users", action_report, NULL, NULL, NULL, {0}},
         {"select-session", action_report, NULL, NULL, NULL, {0}},
+        {"export", action_export, NULL, NULL, NULL, {0}},
+        {"export-selected", action_export_selected, NULL, NULL, NULL, {0}},
+        {"options", action_options, NULL, NULL, NULL, {0}},
     };
     const char *open_accels[] = {"<Control>o", NULL}, *close_accels[] = {"<Control>w", NULL},
                *quit_accels[] = {"<Control>q", NULL}, *copy_accels[] = {"<Control>c", NULL},
                *filter_accels[] = {"<Control>l", NULL};
     AuditWindow *aw = g_new0(AuditWindow, 1);
     GMenu *menu = g_menu_new(), *file = g_menu_new(), *edit = g_menu_new(), *views = g_menu_new(),
+          *exports = g_menu_new(), *quit = g_menu_new(), *options = g_menu_new(),
           *subs = g_menu_new(), *logs = g_menu_new(), *reset = g_menu_new(), *filt = g_menu_new(),
           *reports = g_menu_new(), *select = g_menu_new(), *help = g_menu_new();
     GtkWidget *header = gtk_header_bar_new(), *menu_button = gtk_menu_button_new();
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), *scroll = gtk_scrolled_window_new();
     GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-    EeUiOptions opts;
+    EeUiAuditOptions opts;
     int kinds[8];
     uint32_t i, nlogs, ncopies = EeUiAudit_CopyItems(aud);
 
@@ -1627,8 +2201,8 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     aw->aud = aud;
     aw->refs = 1;
     aw->focus = -1;
-    EeUiOptions_Load(&opts);
-    aw->zoom = EeUiOptions_ClampZoom(opts.zoom_percent);
+    EeUiAuditOptions_Load(&opts);
+    aw->zoom = opts.zoom_percent;
     if (snap != NULL && snap->png != NULL)
     {
         aw->snap = *snap;
@@ -1636,6 +2210,12 @@ static AuditWindow *audit_window_new(GtkApplication *app,
         aw->snap_log = g_strdup(snap->log);
         aw->snap.png = aw->snap_png;
         aw->snap.log = aw->snap_log;
+        aw->snap.export_to = NULL; /* (the caller's strings: their own copies) */
+        aw->snap.export_reload = NULL;
+        aw->snap.test_words = NULL;
+        aw->snap_export = g_strdup(snap->export_to);
+        aw->snap_reload = g_strdup(snap->export_reload);
+        aw->snap_words = g_strdup(snap->test_words);
     }
     aw->window = GTK_WINDOW(gtk_application_window_new(app));
     g_object_set_data(G_OBJECT(aw->window), "ee-audit-window", aw);
@@ -1661,16 +2241,17 @@ static AuditWindow *audit_window_new(GtkApplication *app,
                                           "win.filter",
                                           filter_accels); /* (Ctrl+L, as on Windows) */
 
-    /* the menu: Windows' File, Edit, View, Filter and Reports (its Compare and Help come with
-     * their steps) */
+    /* the menu: Windows' File, Edit, View, Filter and Reports (its Compare comes with its step) */
     g_menu_append(file, "Open Voter List\xE2\x80\xA6", "win.open");
     g_menu_append(file, "Open Cast Vote Records\xE2\x80\xA6", "win.open-cvr");
     g_menu_append(file, "Open Voter Roster\xE2\x80\xA6", "win.open-roster");
     g_menu_append(file, "Open Election Results\xE2\x80\xA6", "win.open-results");
     g_menu_append(file, "Open Audit Logs\xE2\x80\xA6", "win.open-audit");
     g_menu_append(file, "Close Audit Logs", "win.close");
-    g_menu_append(file, "Quit", "win.quit");
+    g_menu_append(exports, "Export\xE2\x80\xA6", "win.export");
+    g_menu_append(quit, "Quit", "win.quit");
     g_menu_append(edit, "Copy", "win.copy");
+    g_menu_append(options, "Options\xE2\x80\xA6", "win.options");
     g_menu_append(views, "Events", "win.view-events");
     g_menu_append(views, EeUiAudit_BatchesMenuText(aud), "win.view-batches");
     nlogs = EeUiAudit_LogItems(aud, kinds, 8);
@@ -1695,7 +2276,10 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     g_menu_append(select, EeUiAudit_SelectSessionText(aud), "win.select-session");
     g_menu_append(help, "About Election Explorer", "win.about");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(file));
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(exports)); /* (Windows' separators) */
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(quit));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(edit));
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(options));
     g_menu_append_section(menu, "View", G_MENU_MODEL(views));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(subs)); /* (Windows' separators) */
     g_menu_append_section(menu, NULL, G_MENU_MODEL(reset));
@@ -1709,7 +2293,10 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     gtk_window_set_titlebar(aw->window, header);
     g_object_unref(menu);
     g_object_unref(file);
+    g_object_unref(exports);
+    g_object_unref(quit);
     g_object_unref(edit);
+    g_object_unref(options);
     g_object_unref(views);
     g_object_unref(subs);
     g_object_unref(logs);
@@ -1725,9 +2312,10 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     gtk_column_view_set_show_row_separators(aw->view, TRUE);
     gtk_column_view_set_reorderable(aw->view, FALSE);
     gtk_widget_add_css_class(GTK_WIDGET(aw->view), "data-table");
-    gtk_widget_add_css_class(GTK_WIDGET(aw->view), "audit-list"); /* (the zoom, the row colors) */
+    gtk_widget_add_css_class(GTK_WIDGET(aw->view), "audit-list"); /* (the row colors) */
     add_table_css(gtk_widget_get_display(GTK_WIDGET(aw->window)));
-    add_audit_css(gtk_widget_get_display(GTK_WIDGET(aw->window)), aw->zoom);
+    add_audit_css(gtk_widget_get_display(GTK_WIDGET(aw->window)));
+    set_zoom_class(GTK_WIDGET(aw->view), aw->zoom);
     g_signal_connect(gtk_column_view_get_sorter(aw->view),
                      "changed",
                      G_CALLBACK(on_sorter_changed),

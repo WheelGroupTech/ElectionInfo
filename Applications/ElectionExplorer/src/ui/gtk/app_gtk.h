@@ -251,10 +251,18 @@ typedef struct EeGtkAuditSnapshot
     gboolean filter_window;    /* --filter-window: the PNG is of the Filter window */
     const char *load_filter;   /* --load-filter <file>: Load Filter... in the Filter window */
     const char *export_filter; /* --export-filter <file>: then Export Filter... */
-    int report;                /* --audit-report copies|accounting|users: EE_UI_AUDREP_*, the PNG
-                                * is of its window and --sort clicks its heading; -1 */
-    int report_tab;            /* --audit-tab <n>: Ballot Accounting's tab; -1 */
+    int report;                /* --audit-report copies|accounting|timeline|notable|users:
+                                * EE_UI_AUDREP_*, the PNG is of its window and --sort clicks its
+                                * heading; -1 */
+    int report_tab;            /* --audit-tab <n>: Ballot Accounting's, Notable Events' tab; -1 */
     int report_row;            /* --report-row <row>: that report row double-clicked; -1 */
+    int zoom;                  /* --zoom <percent>: as Options' OK sets it, unsaved; 0 none */
+    const char *test_words;    /* --test-words <words>: Hart's test words, unsaved; NULL */
+    gboolean options_window;   /* --options-window: the PNG is of the Options window */
+    gboolean export_window;    /* --export-window: the PNG is of File > Export...'s layout */
+    const char *export_to;     /* --export <file>: File > Export... in the displayed view (with
+                                * --audit-report, the report's Export All...); NULL */
+    const char *export_reload; /* --export-reloadable <file>: File > Export..., Reloadable */
 } EeGtkAuditSnapshot;
 
 /* File > Open Audit Logs... (audit_window.c): the file dialog over @p parent, then the files

@@ -83,6 +83,16 @@ a bullet each.
   - Counts behind the rule: grouped by their first 4 digits, the G24 CVR's ballots equal the results' ballots cast in all 844 precincts.
 - **Details:** [election-results-design.md, "Precinct + ballot style with no separator"](docs/election-results-design.md).
 
+### 2026-12-01 — macOS and Linux: the Audit Log window's Options and Export (step 5)
+- **What:** the macOS and Linux Audit Log window's Edit > Options... (Settings... on the Mac): the zoom and the words that make a Hart task a test task, kept between runs; changed words count the window's Hart logs again. File > Export... (in the Events view the displayed view or the reloadable file, which loads back; the Ballot Batches view with its session), the right-click Export Selected..., and the reports' Export Selected... and Export All..., as on Windows. Each load now counts with the saved test words, as Windows does.
+- **Where:**
+  - `src/ui/ee_ui_audit.{h,c}`: Windows' `App_ExportAudit`, `AudRep_Export`, `App_WriteExportUtf8`, `AudOptionsDlgProc` / `App_ShowAuditOptions` and `Aud_Recount` (`EeUiAudit_Export*`, `EeUiAuditReport_Export*`, `EeUiAuditOptions_*`, `EeUiAudit_Recount`); the self-test's part for them.
+  - `src/ui/gtk/audit_window.c`: File > Export... and its layout window, Export Selected..., the reports' exports, Edit > Options... (the zoom per window as a CSS class); `app_gtk.h`, `app_main.c`: `--export`, `--export-reloadable`, `--zoom`, `--test-words`, `--options-window`, `--export-window` for `--audit`.
+  - `src/ui/macos/audit_window.m`, `app_mac.h`, `app_main.m`: the same (the layout on the save sheet; Settings... as a sheet; File > Export... for an audit window).
+  - `.github/workflows/election-explorer.yml`: 21 more self-test checks on both runners.
+- **Checked:** Linux and Mac, Debug and Release, no warnings. The self-test is the same on both, and `ctest` and the CI step pass on both; the `--export` files are the same byte for byte on both. Travis G26's 151,753 events export in 0.25 s (0.34 s reloadable) and load back with the same rows; Dallas G24, Hays G26 and Burnet P26 load back the same too; other test words count Hays G26's tasks again.
+- **Details:** [cross-platform-design.md, "Step 5: Options and Export"](docs/cross-platform-design.md#step-5-options-and-export-2026-12-01).
+
 ### 2026-11-30 — macOS and Linux: the Audit Log window's L&A Testing Timeline and Notable Events (step 4)
 - **What:** Reports > L&A Testing Timeline... and Notable Events... in the macOS and Linux Audit Log window, as on Windows. The Timeline lists the tests and the counting periods between them, with the test before and after each period (red when there is none). Notable Events has Windows' summary and two tabs: the categories (Show Its Events on a double-click or the right-click menu) and their events. Go to Event works from both, and the Reports menu now has all of Windows' items.
 - **Where:**

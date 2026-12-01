@@ -444,6 +444,116 @@ extern "C"
      * Events", "Go to Event") and whether it is on (the session shown is grayed); NULL: none. */
     const char *EeUiAuditReport_RowAction(const EeUiAuditReport *r, uint32_t row, int *enabled);
 
+    /** Export Selected... / Export All...'s suggested name, Windows' (AudRep_Export): "<first
+     * file's name>-<report>[-<tab>].csv", "Selected_" before the report for Export Selected...,
+     * a space or "&" after the file's name as "_" ("...-Selected_Ballot_Accounting-Poll_Places"). */
+    void EeUiAuditReport_ExportName(const EeUiAuditReport *r, int selection, char *out, size_t cap);
+
+    /** Export Selected... (@p rows, shown positions) or Export All... (@p rows NULL): the tab
+     * shown, in the order shown, as Windows' App_ExportReportModel writes it: a UTF-8 byte order
+     * mark, the headings, @p delim ',' or '\t' between fields (quoted when needed), "\r\n" lines.
+     * Returns the rows written, or -1 with Windows' message in @p err. */
+    long EeUiAuditReport_Export(const EeUiAuditReport *r,
+                                const char *path_utf8,
+                                const uint32_t *rows,
+                                uint32_t n,
+                                char delim,
+                                char *err,
+                                size_t errcap);
+
+    /* ---------------------------------------------------------------------- */
+    /* Export (Windows' File > Export... and the right-click Export Selected...: */
+    /* App_ExportAudit)                                                       */
+    /* ---------------------------------------------------------------------- */
+
+    /** Windows' "Export the events as:" layouts. */
+    enum
+    {
+        EE_UI_AUDIT_EXPORT_VIEW = 0, /* "Displayed view: the rows and columns shown (filter, log,
+                                      * copy, sort)" */
+        EE_UI_AUDIT_EXPORT_RELOAD    /* "Reloadable: every column, in printed order (loads back as
+                                      * audit logs)" */
+    };
+
+    /** The layout chosen last in this run (Displayed view at first), as Windows keeps it. */
+    int EeUiAudit_ExportLayout(void);
+    void EeUiAudit_SetExportLayout(int layout);
+
+    /** 1 when File > Export... asks for the layout first ("Export Audit Log"): in the Events view.
+     * The Ballot Batches view exports as shown, with the session, as on Windows. */
+    int EeUiAudit_ExportAsks(const EeUiAudit *a);
+
+    /**
+     * The export's suggested name, Windows': "<first file's name>-Events.csv",
+     * "-Events_Reloadable.csv" or "-Ballot_Batches.csv", with "Filtered_" before it while a rule
+     * is on and "Selected_" for Export Selected... (always the displayed view).
+     */
+    void EeUiAudit_ExportName(const EeUiAudit *a, int layout, int selection, char *out, size_t cap);
+
+    /**
+     * Export to @p path_utf8 (a UTF-8 byte order mark first, @p delim ',' or '\t', "\r\n" lines,
+     * as Windows writes it). The displayed view: the headings and the rows given (shown positions;
+     * NULL: every row, in the order shown), and in the Ballot Batches view a last column with the
+     * session shown ("Session", Hart "Task"). Reloadable (the Events view, @p rows NULL): every
+     * event shown (the filter's, the log's or the one copy's), in printed order whatever the sort,
+     * in the engine's reloadable file, which loads back with Open Audit Logs.... Returns the rows
+     * (events) written, or -1 with Windows' message in @p err.
+     */
+    long EeUiAudit_Export(const EeUiAudit *a,
+                          const char *path_utf8,
+                          int layout,
+                          const uint32_t *rows,
+                          uint32_t n,
+                          char delim,
+                          char *err,
+                          size_t errcap);
+
+    /* ---------------------------------------------------------------------- */
+    /* Options (Windows' Edit > Options..., "Audit Log Options")               */
+    /* ---------------------------------------------------------------------- */
+
+#define EE_UI_AUDIT_WORDS_CAP 512 /* bytes of the test words, UTF-8 (Windows: 127 characters) */
+
+    /** Windows' Audit Log Options, kept between runs. */
+    typedef struct EeUiAuditOptions
+    {
+        int zoom_percent; /* the lists' text size (shared with the other windows) */
+        /* Hart Verity logs: a task is a test task when its name holds one of these words, comma
+         * separated; "" for the built-in list */
+        char test_words[EE_UI_AUDIT_WORDS_CAP];
+    } EeUiAuditOptions;
+
+    /** The options saved last (Windows' value names), or Windows' defaults (100%, the built-in
+     * words). A load also counts with the saved words, as Windows does from its start. */
+    void EeUiAuditOptions_Load(EeUiAuditOptions *out);
+
+    /** Save the options, keeping the other saved settings, and count with the words from now on
+     * (an open window counts again with EeUiAudit_Recount; the others when opened again, as on
+     * Windows). Returns 0 when saving fails. */
+    int EeUiAuditOptions_Save(const EeUiAuditOptions *in);
+
+    /** Count with @p o's words from now on without saving them (the command line's options;
+     * EeUiAuditOptions_Save does this too). */
+    void EeUiAuditOptions_Use(const EeUiAuditOptions *o);
+
+    /** The built-in test words ("LAT, L&A, Test, Training, Logic"). */
+    const char *EeUiAudit_DefaultTestWords(void);
+
+    /** The words box's text: the saved words, or the built-in list when none are saved. */
+    const char *EeUiAuditOptions_WordsText(const EeUiAuditOptions *o);
+
+    /** Take the words typed, at most 127 characters as Windows' box holds them; the built-in list
+     * as it is stays "" (so a later version's list is used, as on Windows). */
+    void EeUiAuditOptions_SetWords(EeUiAuditOptions *o, const char *typed);
+
+    /**
+     * The test words changed (Windows' Aud_Recount, for Hart logs only): the accounting, notable
+     * events and timeline counted again, the election task shown, the view's rows made again (its
+     * sort and filter kept). An open report shows them after EeUiAuditReport_Refresh. Returns 1
+     * when it counted again, 0 for ES&S logs (whose sessions are not named).
+     */
+    int EeUiAudit_Recount(EeUiAudit *a);
+
     /* ---------------------------------------------------------------------- */
     /* Checking                                                            */
     /* ---------------------------------------------------------------------- */

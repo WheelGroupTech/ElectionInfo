@@ -10,6 +10,7 @@
 #include "ee_ui_audit.h"
 #include "ee_audit.h"
 #include "filter.h"
+#include "settings.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1287,6 +1288,8 @@ static EeUiAudit *audit_new(EeAuditElection *el)
     return a;
 }
 
+static void apply_words(const char *words);
+
 int EeUiAudit_Load(const char *const *paths_utf8,
                    uint32_t n,
                    EeUiAuditProgressFn fn,
@@ -1336,6 +1339,12 @@ int EeUiAudit_Load(const char *const *paths_utf8,
         free(paths);
         StringCchCopyA(err, errcap, "Out of memory.");
         return EE_UI_AUDIT_ERROR;
+    }
+    {
+        /* the saved Hart test words (Windows sets them at start and on Options' OK) */
+        EeUiAuditOptions o;
+        EeUiAuditOptions_Load(&o);
+        apply_words(o.test_words);
     }
     cx.fn = fn;
     cx.user = user;
@@ -5375,6 +5384,466 @@ const char *EeUiAuditReport_RowAction(const EeUiAuditReport *r, uint32_t row, in
 }
 
 /* -------------------------------------------------------------------------- */
+/* Export (Windows' File > Export..., the right-click Export Selected...,     */
+/* App_ExportAudit, and the reports' Export Selected... / Export All...,      */
+/* AudRep_Export through App_ExportReportModel; App_WriteExportUtf8)          */
+/* -------------------------------------------------------------------------- */
+
+static void set_msg(char *err, size_t errcap, const char *msg)
+{
+    if (err != NULL && errcap > 0)
+    {
+        StringCchCopyA(err, errcap, msg);
+    }
+}
+
+/* a field, quoted when it holds the delimiter, a quote or a line break (Windows'
+ * Utf8Export_AppendFieldW) */
+static void export_field(CBuf *b, const char *s, char delim)
+{
+    const char *p;
+    if (strchr(s, delim) == NULL && strpbrk(s, "\"\r\n") == NULL)
+    {
+        cb_cat(b, s, strlen(s));
+        return;
+    }
+    cb_cat(b, "\"", 1);
+    for (p = s; *p != '\0'; p++)
+    {
+        cb_cat(b, p, 1);
+        if (*p == '"')
+        {
+            cb_cat(b, "\"", 1);
+        }
+    }
+    cb_cat(b, "\"", 1);
+}
+
+/* the export's bytes to @p path_utf8, a UTF-8 BOM first, with Windows' messages
+ * (App_WriteExportUtf8); 0 on failure */
+static int write_export(const char *path_utf8,
+                        const char *data,
+                        size_t len,
+                        char *err,
+                        size_t errcap)
+{
+    static const unsigned char bom[3] = {0xEF, 0xBB, 0xBF};
+    FILE *f = fopen(path_utf8, "wb");
+    int ok;
+    if (f == NULL)
+    {
+        set_msg(err, errcap, "Could not create the export file.");
+        return 0;
+    }
+    ok = fwrite(bom, 1, sizeof(bom), f) == sizeof(bom) &&
+         (len == 0 || fwrite(data, 1, len, f) == len);
+    if (fclose(f) != 0)
+    {
+        ok = 0;
+    }
+    if (!ok)
+    {
+        set_msg(err, errcap, "Could not write the export file.");
+        remove(path_utf8);
+    }
+    return ok;
+}
+
+/* the first copy's file name without its extension (Windows' AuditWindow.base_name,
+ * App_BaseNameNoExt) */
+static void base_name(const EeUiAudit *a, char *out, size_t cap)
+{
+    const char *path = a != NULL && a->path != NULL ? a->path : "", *leaf = path, *p, *dot = NULL;
+    size_t n;
+    for (p = path; *p != '\0'; p++)
+    {
+        if (*p == '/' || *p == '\\')
+        {
+            leaf = p + 1;
+        }
+    }
+    for (p = leaf; *p != '\0'; p++)
+    {
+        if (*p == '.')
+        {
+            dot = p;
+        }
+    }
+    n = dot != NULL ? (size_t)(dot - leaf) : strlen(leaf);
+    if (n >= cap)
+    {
+        n = cap - 1;
+    }
+    memcpy(out, leaf, n);
+    out[n] = '\0';
+}
+
+static int g_export_layout = EE_UI_AUDIT_EXPORT_VIEW; /* (Windows' s_reload: this run's last) */
+
+int EeUiAudit_ExportLayout(void)
+{
+    return g_export_layout;
+}
+
+void EeUiAudit_SetExportLayout(int layout)
+{
+    g_export_layout =
+        layout == EE_UI_AUDIT_EXPORT_RELOAD ? EE_UI_AUDIT_EXPORT_RELOAD : EE_UI_AUDIT_EXPORT_VIEW;
+}
+
+int EeUiAudit_ExportAsks(const EeUiAudit *a)
+{
+    return a != NULL && a->view == EE_UI_AUDIT_EVENTS;
+}
+
+/* (the reloadable export: the Events view's every row, not a selection) */
+static int export_reloads(const EeUiAudit *a, int layout, int selection)
+{
+    return layout == EE_UI_AUDIT_EXPORT_RELOAD && !selection && EeUiAudit_ExportAsks(a);
+}
+
+void EeUiAudit_ExportName(const EeUiAudit *a, int layout, int selection, char *out, size_t cap)
+{
+    char base[600];
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    base_name(a, base, sizeof(base));
+    snprintf(out,
+             cap,
+             "%s-%s%s.csv",
+             base,
+             selection ? "Selected_" : (a != NULL && a->filt_active ? "Filtered_" : ""),
+             a != NULL && a->view == EE_UI_AUDIT_BATCHES
+                 ? "Ballot_Batches"
+                 : (export_reloads(a, layout, selection) ? "Events_Reloadable" : "Events"));
+}
+
+long EeUiAudit_Export(const EeUiAudit *a,
+                      const char *path_utf8,
+                      int layout,
+                      const uint32_t *rows,
+                      uint32_t n,
+                      char delim,
+                      char *err,
+                      size_t errcap)
+{
+    CBuf b = {NULL, 0, 0, 0};
+    char cell[4096], session[600];
+    uint32_t i, count, wrote = 0;
+    int c, batches;
+    set_msg(err, errcap, "");
+    if (a == NULL || path_utf8 == NULL)
+    {
+        return -1;
+    }
+    delim = delim == '\t' ? '\t' : ',';
+    batches = a->view == EE_UI_AUDIT_BATCHES;
+    if (export_reloads(a, layout, rows != NULL))
+    {
+        /* every column, in printed order whatever the sort (EeAudit_FormatExportUtf8) */
+        AudRow *ord = (AudRow *)malloc(((size_t)a->nrows + 1) * sizeof(AudRow));
+        EeAuditExportRow *ex =
+            (EeAuditExportRow *)malloc(((size_t)a->nrows + 1) * sizeof(EeAuditExportRow));
+        char *buf = NULL;
+        size_t len = 0;
+        BOOL ok = ord != NULL && ex != NULL;
+        if (ok)
+        {
+            memcpy(ord, a->rows, (size_t)a->nrows * sizeof(AudRow));
+            qsort(ord, a->nrows, sizeof(AudRow), seq_cmp);
+            for (i = 0; i < a->nrows; i++)
+            {
+                ex[i].log = ord[i].log;
+                ex[i].index = ord[i].idx;
+            }
+            ok = EeAudit_FormatExportUtf8(a->el,
+                                          a->show_copy_log,
+                                          a->show_copy,
+                                          ex,
+                                          a->nrows,
+                                          delim,
+                                          &buf,
+                                          &len);
+        }
+        free(ord);
+        free(ex);
+        if (!ok)
+        {
+            free(buf);
+            set_msg(err, errcap, "Out of memory building the export.");
+            return -1;
+        }
+        if (!write_export(path_utf8, buf != NULL ? buf : "", len, err, errcap))
+        {
+            free(buf);
+            return -1;
+        }
+        free(buf);
+        return (long)a->nrows;
+    }
+    /* the displayed view: the columns shown, the rows given (or all, in the order shown); the
+     * Ballot Batches view adds its session (Windows' Aud_SessionLabel) */
+    session[0] = '\0';
+    if (batches && a->have_acct && a->session >= 0 && (uint32_t)a->session < a->acct.nsessions)
+    {
+        session_label(a, (uint32_t)a->session, session, sizeof(session));
+    }
+    for (c = 0; c < a->ncols; c++)
+    {
+        if (c > 0)
+        {
+            cb_cat(&b, &delim, 1);
+        }
+        export_field(&b, EeUiAudit_ColumnTitle(a, (uint32_t)c), delim);
+    }
+    if (batches)
+    {
+        cb_cat(&b, &delim, 1);
+        export_field(&b, a->acct.hart ? "Task" : "Session", delim);
+    }
+    cb_cat(&b, "\r\n", 2);
+    count = rows != NULL ? n : a->nrows;
+    for (i = 0; i < count; i++)
+    {
+        uint32_t row = rows != NULL ? rows[i] : i;
+        if (row >= a->nrows)
+        {
+            continue;
+        }
+        for (c = 0; c < a->ncols; c++)
+        {
+            if (c > 0)
+            {
+                cb_cat(&b, &delim, 1);
+            }
+            export_field(&b, EeUiAudit_Cell(a, row, (uint32_t)c, cell, sizeof(cell)), delim);
+        }
+        if (batches)
+        {
+            cb_cat(&b, &delim, 1);
+            export_field(&b, session, delim);
+        }
+        cb_cat(&b, "\r\n", 2);
+        wrote++;
+    }
+    if (b.failed)
+    {
+        free(b.p);
+        set_msg(err, errcap, "Out of memory building the export.");
+        return -1;
+    }
+    if (!write_export(path_utf8, b.p != NULL ? b.p : "", b.len, err, errcap))
+    {
+        free(b.p);
+        return -1;
+    }
+    free(b.p);
+    return (long)wrote;
+}
+
+void EeUiAuditReport_ExportName(const EeUiAuditReport *r, int selection, char *out, size_t cap)
+{
+    char base[600];
+    const char *tab = r != NULL && EeUiAuditReport_Tabs(r) > 0
+                          ? EeUiAuditReport_TabText(r, (uint32_t)r->tab)
+                          : "";
+    size_t start;
+    char *p;
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    base_name(r != NULL ? r->a : NULL, base, sizeof(base));
+    snprintf(out,
+             cap,
+             "%s-%s%s%s%s",
+             base,
+             selection ? "Selected_" : "",
+             r != NULL && r->kind >= 0 && r->kind < EE_UI_AUDREP_COUNT ? k_rep_titles[r->kind]
+                                                                       : "Report",
+             tab[0] != '\0' ? "-" : "",
+             tab);
+    /* (after the file's name, Windows' "_" for a space and "&") */
+    start = strlen(base) < strlen(out) ? strlen(base) : strlen(out);
+    for (p = out + start; *p != '\0'; p++)
+    {
+        if (*p == ' ' || *p == '&')
+        {
+            *p = '_';
+        }
+    }
+    cat(out, cap, ".csv");
+}
+
+long EeUiAuditReport_Export(const EeUiAuditReport *r,
+                            const char *path_utf8,
+                            const uint32_t *rows,
+                            uint32_t n,
+                            char delim,
+                            char *err,
+                            size_t errcap)
+{
+    CBuf b = {NULL, 0, 0, 0};
+    uint32_t i, count, wrote = 0;
+    int c;
+    set_msg(err, errcap, "");
+    if (r == NULL || path_utf8 == NULL)
+    {
+        return -1;
+    }
+    delim = delim == '\t' ? '\t' : ',';
+    for (c = 0; c < r->ncols; c++)
+    {
+        if (c > 0)
+        {
+            cb_cat(&b, &delim, 1);
+        }
+        export_field(&b, r->col_title[c], delim);
+    }
+    cb_cat(&b, "\r\n", 2);
+    count = rows != NULL ? n : r->nrows;
+    for (i = 0; i < count; i++)
+    {
+        uint32_t row = rows != NULL ? rows[i] : i;
+        if (row >= r->nrows)
+        {
+            continue;
+        }
+        for (c = 0; c < r->ncols; c++)
+        {
+            if (c > 0)
+            {
+                cb_cat(&b, &delim, 1);
+            }
+            export_field(&b, rep_cell(r, r->order[row], c), delim);
+        }
+        cb_cat(&b, "\r\n", 2);
+        wrote++;
+    }
+    if (b.failed)
+    {
+        free(b.p);
+        set_msg(err, errcap, "Out of memory building the export.");
+        return -1;
+    }
+    if (!write_export(path_utf8, b.p != NULL ? b.p : "", b.len, err, errcap))
+    {
+        free(b.p);
+        return -1;
+    }
+    free(b.p);
+    return (long)wrote;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Options (Windows' Edit > Options..., "Audit Log Options": AudOptionsDlgProc, */
+/* App_ShowAuditOptions, Aud_Recount)                                         */
+/* -------------------------------------------------------------------------- */
+
+#define WORDS_UNITS 127 /* (Windows' box holds 127 characters) */
+
+const char *EeUiAudit_DefaultTestWords(void)
+{
+    static char words[EE_UI_AUDIT_WORDS_CAP];
+    if (words[0] == '\0')
+    {
+        utf8_into(EeAudit_DefaultTestTaskWords(), words, sizeof(words));
+    }
+    return words;
+}
+
+/* the words as the engine takes them ("" for its built-in list) */
+static void apply_words(const char *words)
+{
+    wchar_t *w = wide_of(words != NULL ? words : "");
+    EeAudit_SetTestTaskWords(w != NULL ? w : L"");
+    free(w);
+}
+
+void EeUiAuditOptions_Load(EeUiAuditOptions *out)
+{
+    EeSettings s;
+    if (out == NULL)
+    {
+        return;
+    }
+    EeSettings_Load(&s); /* (the defaults for any value never saved) */
+    out->zoom_percent = EeUiOptions_ClampZoom(s.zoom_percent);
+    utf8_into(s.audit_test_words, out->test_words, sizeof(out->test_words));
+}
+
+int EeUiAuditOptions_Save(const EeUiAuditOptions *in)
+{
+    EeSettings s;
+    wchar_t *w;
+    if (in == NULL)
+    {
+        return 0;
+    }
+    EeSettings_Load(&s); /* (the settings other windows keep stay as they are) */
+    s.zoom_percent = EeUiOptions_ClampZoom(in->zoom_percent);
+    w = wide_of(in->test_words);
+    StringCchCopyW(s.audit_test_words, ARRAYSIZE(s.audit_test_words), w != NULL ? w : L"");
+    free(w);
+    EeUiAuditOptions_Use(in); /* (Windows' EeAudit_SetTestTaskWords on OK) */
+    return EeSettings_Save(&s) ? 1 : 0;
+}
+
+void EeUiAuditOptions_Use(const EeUiAuditOptions *o)
+{
+    if (o != NULL)
+    {
+        apply_words(o->test_words);
+    }
+}
+
+const char *EeUiAuditOptions_WordsText(const EeUiAuditOptions *o)
+{
+    return o != NULL && o->test_words[0] != '\0' ? o->test_words : EeUiAudit_DefaultTestWords();
+}
+
+void EeUiAuditOptions_SetWords(EeUiAuditOptions *o, const char *typed)
+{
+    if (o == NULL)
+    {
+        return;
+    }
+    snprintf(o->test_words, sizeof(o->test_words), "%s", typed != NULL ? typed : "");
+    utf8_cut(o->test_words, WORDS_UNITS);
+    if (strcmp(o->test_words, EeUiAudit_DefaultTestWords()) == 0)
+    {
+        o->test_words[0] = '\0'; /* (the built-in list, kept as it changes: Windows) */
+    }
+}
+
+int EeUiAudit_Recount(EeUiAudit *a)
+{
+    if (a == NULL || !is_hart(a))
+    {
+        return 0; /* (only Hart tasks are named; Windows counts an ES&S election as it was) */
+    }
+    if (a->have_notes)
+    {
+        EeAudit_FreeNotes(&a->notes);
+    }
+    EeAudit_FreeTimeline(&a->tl);
+    memset(&a->tl, 0, sizeof(a->tl));
+    if (a->have_acct)
+    {
+        EeAudit_FreeAccounting(&a->acct);
+    }
+    memset(&a->acct, 0, sizeof(a->acct));
+    a->have_acct = EeAudit_ElectionAccounting(a->el, &a->acct) ? 1 : 0;
+    a->session = default_session(a);
+    a->have_notes = EeAudit_Notable(a->el, &a->notes) ? 1 : 0;
+    a->have_tl = a->have_acct && EeAudit_Timeline(a->el, &a->acct, &a->tl) ? 1 : 0;
+    rebuild(a);
+    return 1;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Checking (--selftest-audit)                                                */
 /* -------------------------------------------------------------------------- */
 
@@ -5876,6 +6345,268 @@ static void st_reports(EeUiAudit *a, uint32_t rows)
     }
 }
 
+/* a file an export wrote: its size, byte order mark, lines (each ending in CR LF?) and the first
+ * @p max of them */
+static void st_file(const char *what, const char *path, uint32_t max)
+{
+    FILE *f = fopen(path, "rb");
+    char *buf = NULL;
+    long len = 0, i, start;
+    uint32_t lines = 0, shown = 0;
+    int crlf = 1, bom;
+    if (f != NULL && fseek(f, 0, SEEK_END) == 0 && (len = ftell(f)) >= 0 &&
+        fseek(f, 0, SEEK_SET) == 0)
+    {
+        buf = (char *)malloc((size_t)len + 1);
+        if (buf != NULL && fread(buf, 1, (size_t)len, f) != (size_t)len)
+        {
+            free(buf);
+            buf = NULL;
+        }
+    }
+    if (f != NULL)
+    {
+        fclose(f);
+    }
+    if (buf == NULL)
+    {
+        printf("%s: not written\n", what);
+        return;
+    }
+    buf[len] = '\0';
+    bom = len >= 3 && (unsigned char)buf[0] == 0xEF && (unsigned char)buf[1] == 0xBB &&
+          (unsigned char)buf[2] == 0xBF;
+    for (i = 0; i < len; i++)
+    {
+        if (buf[i] == '\n')
+        {
+            lines++;
+            crlf = crlf && i > 0 && buf[i - 1] == '\r';
+        }
+    }
+    printf("%s: %ld bytes, %s, %u lines, %s\n",
+           what,
+           len,
+           bom ? "a byte order mark" : "no byte order mark",
+           lines,
+           crlf ? "CR LF" : "not all CR LF");
+    for (start = bom ? 3 : 0, i = start; i < len && shown < max; i++)
+    {
+        if (buf[i] == '\n')
+        {
+            long end = i > start && buf[i - 1] == '\r' ? i - 1 : i;
+            printf("  | %.*s\n", (int)(end - start), buf + start);
+            shown++;
+            start = i + 1;
+        }
+    }
+    free(buf);
+}
+
+/* the rows of every column, as Copy gives them (to compare a window with its export loaded back) */
+static char *st_all_rows(const EeUiAudit *a)
+{
+    uint32_t i, n = EeUiAudit_Rows(a);
+    uint32_t *all = (uint32_t *)malloc(((size_t)n + 1) * sizeof(uint32_t));
+    char *text;
+    if (all == NULL)
+    {
+        return NULL;
+    }
+    for (i = 0; i < n; i++)
+    {
+        all[i] = i;
+    }
+    text = EeUiAudit_CopyText(a, all, n);
+    free(all);
+    return text;
+}
+
+/* the reloadable export at @p path opened again as audit logs: its status line and rows, and
+ * (@p same) whether they are @p a's */
+static void st_reload(const EeUiAudit *a, const char *path, int same)
+{
+    EeUiAudit **els = NULL;
+    uint32_t nels = 0, i;
+    char err[600];
+    const char *paths[1];
+    double t0 = st_now();
+    paths[0] = path;
+    if (EeUiAudit_Load(paths, 1, NULL, NULL, NULL, &els, &nels, err, sizeof(err)) != EE_UI_AUDIT_OK)
+    {
+        printf("loaded back: %s\n", err);
+        return;
+    }
+    fprintf(stderr, "loaded back: %.3f s\n", st_now() - t0);
+    printf("loaded back: %u election%s\n", nels, nels == 1 ? "" : "s");
+    if (nels > 0)
+    {
+        char *mine = same ? st_all_rows(a) : NULL, *back = same ? st_all_rows(els[0]) : NULL;
+        printf("loaded back: %s\n", EeUiAudit_StatusText(els[0]));
+        printf("loaded back: \"%s\", %u rows%s%s\n",
+               EeUiAudit_WindowTitle(els[0]),
+               EeUiAudit_Rows(els[0]),
+               same ? ", the same rows: " : "",
+               !same ? ""
+                     : (mine != NULL && back != NULL && strcmp(mine, back) == 0 ? "yes" : "no"));
+        free(mine);
+        free(back);
+    }
+    for (i = 0; i < nels; i++)
+    {
+        EeUiAudit_Free(els[i]);
+    }
+    free(els);
+}
+
+/* File > Export... (both layouts, a selection, a sort, a filter, one copy, the Ballot Batches
+ * view), the reports' Export All... and Export Selected..., a folder that is not there; then the
+ * Options' test words */
+static void st_export(EeUiAudit *a)
+{
+    static const char *const k_layouts[2] = {"Displayed view", "Reloadable"};
+    char path[300], tsv[300], name[700], err[300];
+    uint32_t sel[2] = {0, 1};
+    EeUiAuditReport *r;
+    EeUiAuditOptions o;
+    EeUiRule rule;
+    long wrote;
+    int k;
+    double t0;
+    printf("-- export --\n");
+    StringCchPrintfA(path, sizeof(path), "/tmp/ee_aud_selftest_%ld.csv", (long)getpid());
+    StringCchPrintfA(tsv, sizeof(tsv), "/tmp/ee_aud_selftest_%ld.tsv", (long)getpid());
+    EeUiAudit_SetView(a, EE_UI_AUDIT_EVENTS);
+    EeUiAudit_ShowLog(a, 0);
+    EeUiAudit_ShowCopy(a, -1);
+    EeUiAudit_ResetView(a);
+    printf("export asks the layout: %s; first %s\n",
+           EeUiAudit_ExportAsks(a) ? "yes" : "no",
+           k_layouts[EeUiAudit_ExportLayout()]);
+    for (k = 0; k < 2; k++)
+    {
+        EeUiAudit_ExportName(a, k, 0, name, sizeof(name));
+        printf("export name (%s): %s\n", k_layouts[k], name);
+        EeUiAudit_ExportName(a, k, 1, name, sizeof(name));
+        printf("export selected name (%s): %s\n", k_layouts[k], name);
+    }
+    t0 = st_now();
+    wrote = EeUiAudit_Export(a, path, EE_UI_AUDIT_EXPORT_VIEW, NULL, 0, ',', err, sizeof(err));
+    fprintf(stderr, "export (Displayed view): %.3f s\n", st_now() - t0);
+    printf("export (Displayed view): %ld rows%s%s\n", wrote, err[0] != '\0' ? ": " : "", err);
+    st_file("file", path, 3);
+    wrote = EeUiAudit_Export(a, tsv, EE_UI_AUDIT_EXPORT_VIEW, sel, 2, '\t', err, sizeof(err));
+    printf("export selected (rows 0, 1, TSV): %ld rows%s%s\n",
+           wrote,
+           err[0] != '\0' ? ": " : "",
+           err);
+    st_file("file", tsv, 3);
+    st_sort(a, "Event");
+    wrote = EeUiAudit_Export(a, path, EE_UI_AUDIT_EXPORT_VIEW, NULL, 0, ',', err, sizeof(err));
+    printf("export sorted (Displayed view): %ld rows\n", wrote);
+    st_file("file", path, 3);
+    t0 = st_now();
+    wrote = EeUiAudit_Export(a, path, EE_UI_AUDIT_EXPORT_RELOAD, NULL, 0, ',', err, sizeof(err));
+    fprintf(stderr, "export (Reloadable): %.3f s\n", st_now() - t0);
+    printf("export sorted (Reloadable): %ld events%s%s\n", wrote, err[0] != '\0' ? ": " : "", err);
+    st_file("file", path, 3);
+    EeUiAudit_ResetView(a);
+    st_reload(a, path, 1);
+    if (EeUiAudit_ParseRule("Event=Warning", &rule))
+    {
+        rule.exclude = 0;
+        EeUiAudit_SetRules(a, &rule, 1);
+        EeUiAudit_ExportName(a, EE_UI_AUDIT_EXPORT_RELOAD, 0, name, sizeof(name));
+        printf("filtered export name: %s\n", name);
+        wrote =
+            EeUiAudit_Export(a, tsv, EE_UI_AUDIT_EXPORT_RELOAD, NULL, 0, '\t', err, sizeof(err));
+        printf("export filtered (Reloadable, TSV): %ld events\n", wrote);
+        st_file("file", tsv, 0);
+        st_reload(a, tsv, 0); /* (one log: no Log column) */
+        EeUiAudit_SetRules(a, NULL, 0);
+    }
+    if (EeUiAudit_CopyItems(a) > 0)
+    {
+        char label[800];
+        EeUiAudit_ShowCopy(a, 0);
+        EeUiAudit_CopyItemText(a, 0, label, sizeof(label));
+        wrote =
+            EeUiAudit_Export(a, path, EE_UI_AUDIT_EXPORT_RELOAD, NULL, 0, ',', err, sizeof(err));
+        printf("export %s (Reloadable): %ld events\n", label, wrote);
+        st_file("file", path, 0);
+        st_reload(a, path, 0);
+        EeUiAudit_ShowCopy(a, -1);
+    }
+    if (EeUiAudit_SetView(a, EE_UI_AUDIT_BATCHES))
+    {
+        printf("%s: export asks the layout: %s\n",
+               EeUiAudit_BatchesMenuText(a),
+               EeUiAudit_ExportAsks(a) ? "yes" : "no");
+        EeUiAudit_ExportName(a, EE_UI_AUDIT_EXPORT_RELOAD, 0, name, sizeof(name));
+        printf("export name: %s\n", name);
+        wrote =
+            EeUiAudit_Export(a, path, EE_UI_AUDIT_EXPORT_RELOAD, NULL, 0, ',', err, sizeof(err));
+        printf("export %s: %ld rows\n", EeUiAudit_BatchesMenuText(a), wrote);
+        st_file("file", path, 2);
+        EeUiAudit_SetView(a, EE_UI_AUDIT_EVENTS);
+    }
+    for (k = 0; k < EE_UI_AUDREP_COUNT; k++)
+    {
+        int tab = k == EE_UI_AUDREP_ACCT ? EE_UI_AUDTAB_PLACES
+                                         : (k == EE_UI_AUDREP_NOTABLE ? EE_UI_AUDTAB_EVENTS : 0);
+        r = EeUiAudit_Report(a, k, tab);
+        if (r == NULL)
+        {
+            continue;
+        }
+        EeUiAuditReport_ExportName(r, 0, name, sizeof(name));
+        printf("report export name: %s\n", name);
+        EeUiAuditReport_ExportName(r, 1, name, sizeof(name));
+        printf("report export selected name: %s\n", name);
+        wrote = EeUiAuditReport_Export(r, path, NULL, 0, ',', err, sizeof(err));
+        printf("report export all: %ld rows%s%s\n", wrote, err[0] != '\0' ? ": " : "", err);
+        st_file("file", path, 2);
+        if (k == EE_UI_AUDREP_ACCT)
+        {
+            st_report_sort(r, 3, 0); /* (Ballots: most first, the total last) */
+            wrote = EeUiAuditReport_Export(r, tsv, sel, 1, '\t', err, sizeof(err));
+            printf("report export selected (row 0, TSV): %ld rows\n", wrote);
+            st_file("file", tsv, 2);
+        }
+        EeUiAuditReport_Free(r);
+    }
+    remove(path);
+    remove(tsv);
+    wrote = EeUiAudit_Export(a,
+                             "/nonexistent-ee-folder/x.csv",
+                             EE_UI_AUDIT_EXPORT_VIEW,
+                             NULL,
+                             0,
+                             ',',
+                             err,
+                             sizeof(err));
+    printf("export into a folder that is not there: %ld %s\n", wrote, err);
+
+    printf("-- options --\n");
+    printf("test words built in: %s\n", EeUiAudit_DefaultTestWords());
+    memset(&o, 0, sizeof(o));
+    o.zoom_percent = 100;
+    printf("words box (none saved): %s\n", EeUiAuditOptions_WordsText(&o));
+    EeUiAuditOptions_SetWords(&o, EeUiAudit_DefaultTestWords());
+    printf("the built-in list typed: \"%s\"\n", o.test_words);
+    EeUiAuditOptions_SetWords(&o, "LAT, Mock Election");
+    printf("words typed: \"%s\", box %s\n", o.test_words, EeUiAuditOptions_WordsText(&o));
+    {
+        char longer[400];
+        memset(longer, 'x', 300);
+        longer[300] = '\0';
+        EeUiAuditOptions_SetWords(&o, longer);
+        printf("300 letters typed: %u kept\n", (unsigned)strlen(o.test_words));
+    }
+    printf("count again (%s): %d\n", EeUiAudit_IsHart(a) ? "Hart" : "ES&S", EeUiAudit_Recount(a));
+    printf("status: %s\n", EeUiAudit_StatusText(a));
+}
+
 static void st_election(EeUiAudit *a, uint32_t rows)
 {
     uint32_t sel[2] = {0, 1};
@@ -5984,6 +6715,7 @@ static void st_election(EeUiAudit *a, uint32_t rows)
     }
     st_filter(a);
     st_reports(a, rows);
+    st_export(a);
 }
 
 static int st_progress(void *user, unsigned pct)

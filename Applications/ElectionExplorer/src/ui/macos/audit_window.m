@@ -8,8 +8,10 @@
  *        Reset View, Copy (Cmd-C, or the right-click menu), Go to Event from a batch (a
  *        double-click or the right-click menu), Close, Filter > Filter... (Cmd-L; the shared
  *        Filter sheet with Windows' audit rules: is / is not, contains / does not contain, on or
- *        after / before) and Reset Filter, and Windows' status line in two parts. The menu bar's
- *        View menu is filled for it (app_main.m). The rows come from the engine through
+ *        after / before) and Reset Filter, Windows' reports (a window each), File > Export...
+ *        (the displayed view or reloadable) and Export Selected..., Settings... (Windows' Edit >
+ *        Options...: the zoom, Hart's test words), and Windows' status line in two parts. The menu
+ *        bar's View menu is filled for it (app_main.m). The rows come from the engine through
  *        ee_ui_audit.h (plain C). Compiled with ARC.
  */
 
@@ -26,14 +28,22 @@ static NSString *ns_utf8(const char *s)
     return [NSString stringWithUTF8String:s != NULL ? s : ""] ?: @"";
 }
 
+/* --export's field separator: tabs for a .tsv, else commas (as the save sheet's type) */
+static char export_delim_of(NSString *path)
+{
+    return [path.pathExtension caseInsensitiveCompare:@"tsv"] == NSOrderedSame ? '\t' : ',';
+}
+
 @implementation EeAuditSnapshot
 @end
 
 @class EeAuditReportWindow;
+@class EeAuditOptionsSheet;
 
 @interface EeAuditWindow () <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSMenuDelegate,
                              NSMenuItemValidation, EeFilterHost>
 @property(strong) EeFilterSheet *filterSheet; /* the Filter sheet while it is open */
+@property(strong) EeAuditOptionsSheet *optionsSheet; /* the Settings sheet while it is open */
 @property(strong) NSMutableDictionary<NSNumber *, EeAuditReportWindow *> *reports; /* by EE_UI_AUDREP_* */
 - (NSFont *)listFont;
 - (int)zoomPercent;
@@ -41,11 +51,12 @@ static NSString *ns_utf8(const char *s)
 - (void)showEvent:(long)at hidden:(int)hidden;
 - (void)sessionChanged;
 - (void)reportClosed:(EeAuditReportWindow *)report;
+- (void)setZoom:(int)zoom words:(NSString *)words save:(BOOL)save;
 @property(strong) NSTableView *table;
 @property(strong) NSTextField *status;    /* Windows' status bar, part 1 */
 @property(strong) NSTextField *selection; /* part 2: where the focused row comes from */
 @property(assign) EeUiAudit *aud;
-@property(assign) int zoom; /* the list's text size (the saved zoom, as on Windows) */
+@property(assign) int zoom; /* the list's text size (the saved zoom; Settings change it) */
 @property(strong) EeAuditSnapshot *snap; /* --snapshot (nil: none) */
 @end
 
@@ -367,9 +378,88 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     [self activateRow:self.menuRow];
 }
 
-/* the right-click menu, as on Windows: Copy; Use This Session (grayed for the one shown), Show Its
- * Events or Go to Event (the row clicked selected first; Windows' Export Selected... and Export All... come with
- * the Export) */
+/* Export Selected... / Export All... (Windows' AudRep_Export): the tab shown, in the order shown, to @p path */
+- (BOOL)exportTo:(NSString *)path rows:(NSData *)rows delim:(char)delim
+{
+    char err[256];
+    long wrote = EeUiAuditReport_Export(self.rep, path.fileSystemRepresentation, rows != nil ? rows.bytes : NULL,
+                                        (uint32_t)(rows.length / sizeof(uint32_t)), delim, err, sizeof(err));
+    if (wrote < 0)
+    {
+        NSAlert *a = [[NSAlert alloc] init];
+        fprintf(stderr, "report export: %s\n", err);
+        a.messageText = ns_utf8(err);
+        [a beginSheetModalForWindow:self.window completionHandler:nil];
+        return NO;
+    }
+    fprintf(stderr, "exported %ld report rows\n", wrote);
+    return YES;
+}
+
+/* a save sheet with the file type (UTF-8 CSV or TSV) and Windows' suggested name */
+- (void)exportRows:(BOOL)selection
+{
+    NSSavePanel *panel;
+    NSView *extra;
+    NSPopUpButton *type;
+    NSMutableData *rows = nil;
+    char name[800];
+    if (self.window.attachedSheet != nil)
+    {
+        return;
+    }
+    if (selection)
+    {
+        rows = [NSMutableData data];
+        [self.table.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+          uint32_t r = (uint32_t)i;
+          [rows appendBytes:&r length:sizeof(r)];
+        }];
+        if (rows.length == 0)
+        {
+            return;
+        }
+    }
+    panel = [NSSavePanel savePanel];
+    panel.title = @"Export";
+    EeUiAuditReport_ExportName(self.rep, selection, name, sizeof(name));
+    panel.nameFieldStringValue = ns_utf8(name);
+    extra = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 420, 36)];
+    type = export_type_popup(extra, self);
+    panel.accessoryView = extra;
+    [panel beginSheetModalForWindow:self.window
+                  completionHandler:^(NSModalResponse r) {
+                    NSString *path = panel.URL.path;
+                    char delim;
+                    if (r != NSModalResponseOK || path == nil)
+                    {
+                        return;
+                    }
+                    delim = export_delim(&path, type.indexOfSelectedItem);
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                      /* (after the panel has gone, so a message can take its place) */
+                      [self exportTo:path rows:rows delim:delim];
+                    });
+                  }];
+}
+
+- (void)exportTypeChanged:(NSPopUpButton *)type
+{
+    export_type_changed(type);
+}
+
+- (IBAction)exportSelected:(id)sender
+{
+    [self exportRows:YES];
+}
+
+- (IBAction)exportAll:(id)sender
+{
+    [self exportRows:NO];
+}
+
+/* the right-click menu, as on Windows: Copy; Export Selected..., Export All...; Use This Session (grayed for the
+ * one shown), Show Its Events or Go to Event (the row clicked selected first) */
 - (void)menuNeedsUpdate:(NSMenu *)menu
 {
     NSInteger row = self.table.clickedRow;
@@ -386,6 +476,9 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     }
     self.menuRow = row;
     [menu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@""].target = self;
+    [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItemWithTitle:@"Export Selected…" action:@selector(exportSelected:) keyEquivalent:@""].target = self;
+    [menu addItemWithTitle:@"Export All…" action:@selector(exportAll:) keyEquivalent:@""].target = self;
     act = EeUiAuditReport_RowAction(self.rep, (uint32_t)row, &on);
     if (act != NULL)
     {
@@ -399,11 +492,129 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item
 {
-    if (item.action == @selector(copy:))
+    if (item.action == @selector(copy:) || item.action == @selector(exportSelected:))
     {
         return self.table.numberOfSelectedRows > 0;
     }
     return YES;
+}
+
+@end
+
+/* -------------------------------------------------------------------------- */
+/* Settings (Windows' Edit > Options..., "Audit Log Options": the zoom and the */
+/* words that make a Hart task a test task)                                   */
+/* -------------------------------------------------------------------------- */
+
+@interface EeAuditOptionsSheet : NSObject
+@property(weak) EeAuditWindow *owner;
+@property(strong) NSWindow *sheet;
+@property(strong) NSTextField *zoom;
+@property(strong) NSStepper *stepper;
+@property(strong) NSTextField *words;
+@end
+
+@implementation EeAuditOptionsSheet
+
+- (instancetype)initWithOwner:(EeAuditWindow *)owner
+{
+    NSView *v;
+    NSTextField *zoomLabel, *about;
+    NSButton *ok, *cancel;
+    NSNumberFormatter *digits;
+    EeUiAuditOptions o;
+    self = [super init];
+    if (self == nil)
+    {
+        return nil;
+    }
+    self.owner = owner;
+    EeUiAuditOptions_Load(&o);
+    self.sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 440, 196)
+                                             styleMask:NSWindowStyleMaskTitled
+                                               backing:NSBackingStoreBuffered
+                                                 defer:NO];
+    self.sheet.title = @"Audit Log Options";
+    v = self.sheet.contentView;
+    zoomLabel = [NSTextField labelWithString:@"Zoom (%):"];
+    digits = [[NSNumberFormatter alloc] init];
+    digits.numberStyle = NSNumberFormatterNoStyle;
+    digits.minimum = @(EE_UI_ZOOM_MIN);
+    digits.maximum = @(EE_UI_ZOOM_MAX);
+    digits.allowsFloats = NO;
+    self.zoom = [NSTextField textFieldWithString:[NSString stringWithFormat:@"%d", owner.zoom]];
+    self.zoom.formatter = digits;
+    self.zoom.alignment = NSTextAlignmentRight;
+    self.stepper = [[NSStepper alloc] initWithFrame:NSZeroRect];
+    self.stepper.minValue = EE_UI_ZOOM_MIN;
+    self.stepper.maxValue = EE_UI_ZOOM_MAX;
+    self.stepper.increment = 1;
+    self.stepper.valueWraps = NO;
+    self.stepper.integerValue = owner.zoom;
+    self.stepper.target = self;
+    self.stepper.action = @selector(stepped:);
+    about = [NSTextField wrappingLabelWithString:@"Hart Verity logs: a task is a test task when its name holds one of "
+                                                 @"these words (comma separated; empty for the built-in list):"];
+    about.preferredMaxLayoutWidth = 404;
+    self.words = [NSTextField textFieldWithString:ns_utf8(EeUiAuditOptions_WordsText(&o))];
+    ok = [NSButton buttonWithTitle:@"OK" target:self action:@selector(ok:)];
+    ok.keyEquivalent = @"\r";
+    cancel = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancel:)];
+    cancel.keyEquivalent = @"\033";
+    for (NSView *sub in @[ zoomLabel, self.zoom, self.stepper, about, self.words, ok, cancel ])
+    {
+        sub.translatesAutoresizingMaskIntoConstraints = NO;
+        [v addSubview:sub];
+    }
+    [NSLayoutConstraint activateConstraints:@[
+        [self.zoom.topAnchor constraintEqualToAnchor:v.topAnchor constant:18],
+        [zoomLabel.leadingAnchor constraintEqualToAnchor:v.leadingAnchor constant:18],
+        [zoomLabel.centerYAnchor constraintEqualToAnchor:self.zoom.centerYAnchor],
+        [self.zoom.leadingAnchor constraintEqualToAnchor:zoomLabel.trailingAnchor constant:8],
+        [self.zoom.widthAnchor constraintEqualToConstant:52],
+        [self.stepper.leadingAnchor constraintEqualToAnchor:self.zoom.trailingAnchor constant:2],
+        [self.stepper.centerYAnchor constraintEqualToAnchor:self.zoom.centerYAnchor],
+        [about.topAnchor constraintEqualToAnchor:self.zoom.bottomAnchor constant:14],
+        [about.leadingAnchor constraintEqualToAnchor:zoomLabel.leadingAnchor],
+        [about.trailingAnchor constraintEqualToAnchor:v.trailingAnchor constant:-18],
+        [self.words.topAnchor constraintEqualToAnchor:about.bottomAnchor constant:8],
+        [self.words.leadingAnchor constraintEqualToAnchor:zoomLabel.leadingAnchor],
+        [self.words.trailingAnchor constraintEqualToAnchor:v.trailingAnchor constant:-18],
+        [cancel.topAnchor constraintEqualToAnchor:self.words.bottomAnchor constant:20],
+        [cancel.bottomAnchor constraintEqualToAnchor:v.bottomAnchor constant:-16],
+        [cancel.trailingAnchor constraintEqualToAnchor:v.trailingAnchor constant:-16],
+        [ok.centerYAnchor constraintEqualToAnchor:cancel.centerYAnchor],
+        [ok.trailingAnchor constraintEqualToAnchor:cancel.leadingAnchor constant:-8],
+        [ok.widthAnchor constraintEqualToAnchor:cancel.widthAnchor],
+    ]];
+    [self.sheet makeFirstResponder:self.zoom]; /* (Windows' focus, the zoom) */
+    return self;
+}
+
+- (void)stepped:(id)sender
+{
+    self.zoom.integerValue = self.stepper.integerValue;
+}
+
+- (void)close
+{
+    [self.owner.window endSheet:self.sheet];
+    self.owner.optionsSheet = nil;
+}
+
+- (void)ok:(id)sender
+{
+    EeAuditWindow *owner = self.owner;
+    /* (Windows keeps the zoom when the box holds no number) */
+    int zoom = self.zoom.stringValue.length > 0 ? (int)self.zoom.integerValue : owner.zoom;
+    NSString *words = self.words.stringValue;
+    [self close];
+    [owner setZoom:zoom words:words save:YES];
+}
+
+- (void)cancel:(id)sender
+{
+    [self close];
 }
 
 @end
@@ -469,7 +680,7 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     NSScrollView *scroll;
     NSView *content;
     NSBox *line;
-    EeUiOptions opts;
+    EeUiAuditOptions opts;
     self = [super init];
     if (self == nil)
     {
@@ -479,8 +690,8 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     self.aud = aud;
     self.snap = snap;
     self.reports = [NSMutableDictionary dictionary];
-    EeUiOptions_Load(&opts);
-    self.zoom = EeUiOptions_ClampZoom(opts.zoom_percent);
+    EeUiAuditOptions_Load(&opts);
+    self.zoom = opts.zoom_percent;
     self.table = [[NSTableView alloc] initWithFrame:NSZeroRect];
     self.table.dataSource = self;
     self.table.delegate = self;
@@ -856,8 +1067,8 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     }
 }
 
-/* the right-click menu, as on Windows: Copy, and Go to Event on a batch (the row clicked selected
- * first; Windows' Export Selected... comes with the Export) */
+/* the right-click menu, as on Windows: Copy; Export Selected...; Go to Event on a batch (the row clicked
+ * selected first) */
 - (void)menuNeedsUpdate:(NSMenu *)menu
 {
     NSInteger row = self.table.clickedRow;
@@ -871,6 +1082,8 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
         [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
     }
     [menu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@""].target = self;
+    [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItemWithTitle:@"Export Selected…" action:@selector(exportSelected:) keyEquivalent:@""].target = self;
     if (EeUiAudit_RowIsBatch(self.aud, (uint32_t)row))
     {
         NSMenuItem *item;
@@ -887,6 +1100,19 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     if (item.action == @selector(copy:))
     {
         return self.table.numberOfSelectedRows > 0;
+    }
+    if (item.action == @selector(exportSelected:))
+    {
+        return self.window.attachedSheet == nil && self.table.numberOfSelectedRows > 0;
+    }
+    if (item.action == @selector(exportAudit:))
+    {
+        return self.window.attachedSheet == nil;
+    }
+    if (item.action == @selector(showOptions:))
+    {
+        /* (Windows: any time) */
+        return self.optionsSheet == nil && self.window.attachedSheet == nil;
     }
     if (item.action == @selector(showAuditEvents:))
     {
@@ -1167,11 +1393,219 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     self.filterSheet = nil;
 }
 
+/* ---- Export (Windows' File > Export... and Export Selected...: App_ExportAudit) ---- */
+
+/* the export written to @p path, or Windows' message */
+- (void)exportTo:(NSString *)path layout:(int)layout rows:(NSData *)rows delim:(char)delim
+{
+    char err[256];
+    CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
+    long wrote = EeUiAudit_Export(self.aud, path.fileSystemRepresentation, layout, rows != nil ? rows.bytes : NULL,
+                                  (uint32_t)(rows.length / sizeof(uint32_t)), delim, err, sizeof(err));
+    if (wrote < 0)
+    {
+        fprintf(stderr, "audit export: %s\n", err);
+        [self alert:ns_utf8(err)];
+        return;
+    }
+    fprintf(stderr, "exported %ld %s in %.2f s\n", wrote,
+            rows == nil && layout == EE_UI_AUDIT_EXPORT_RELOAD ? "events (reloadable)" : "rows",
+            CFAbsoluteTimeGetCurrent() - started);
+}
+
+/* File > Export... (in the Events view Windows' "Export the events as:" Displayed view or Reloadable, the last
+ * choice first, above the file type; the Ballot Batches view as shown) or Export Selected... (the rows as shown):
+ * a save sheet with Windows' suggested name */
+- (void)exportRows:(BOOL)selection
+{
+    NSSavePanel *panel;
+    NSView *extra;
+    NSPopUpButton *type;
+    NSButton *reload = nil;
+    NSMutableData *rows = nil;
+    char name[800];
+    BOOL asks = !selection && EeUiAudit_ExportAsks(self.aud);
+    int layout = asks ? EeUiAudit_ExportLayout() : EE_UI_AUDIT_EXPORT_VIEW;
+    if (self.window.attachedSheet != nil)
+    {
+        return;
+    }
+    if (selection)
+    {
+        rows = [NSMutableData data];
+        [self.table.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+          uint32_t r = (uint32_t)i;
+          [rows appendBytes:&r length:sizeof(r)];
+        }];
+        if (rows.length == 0)
+        {
+            return;
+        }
+    }
+    panel = [NSSavePanel savePanel];
+    panel.title = asks ? @"Export Audit Log" : @"Export";
+    EeUiAudit_ExportName(self.aud, layout, selection, name, sizeof(name));
+    panel.nameFieldStringValue = ns_utf8(name);
+    extra = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 520, asks ? 104 : 36)];
+    if (asks)
+    {
+        NSTextField *prompt = [NSTextField labelWithString:@"Export the events as:"];
+        NSButton *view =
+            [NSButton radioButtonWithTitle:@"Displayed view: the rows and columns shown (filter, log, copy, sort)"
+                                    target:self
+                                    action:@selector(exportLayoutChosen:)];
+        reload = [NSButton radioButtonWithTitle:@"Reloadable: every column, in printed order (loads back as audit logs)"
+                                         target:self
+                                         action:@selector(exportLayoutChosen:)];
+        prompt.frame = NSMakeRect(20, 78, 480, 18);
+        view.frame = NSMakeRect(28, 54, 480, 20);
+        reload.frame = NSMakeRect(28, 32, 480, 20);
+        view.tag = EE_UI_AUDIT_EXPORT_VIEW;
+        reload.tag = EE_UI_AUDIT_EXPORT_RELOAD;
+        (layout == EE_UI_AUDIT_EXPORT_RELOAD ? reload : view).state = NSControlStateValueOn;
+        [extra addSubview:prompt];
+        [extra addSubview:view];
+        [extra addSubview:reload];
+    }
+    type = export_type_popup(extra, self);
+    panel.accessoryView = extra;
+    [panel beginSheetModalForWindow:self.window
+                  completionHandler:^(NSModalResponse r) {
+                    NSString *path = panel.URL.path;
+                    int chosen = reload != nil && reload.state == NSControlStateValueOn ? EE_UI_AUDIT_EXPORT_RELOAD
+                                                                                        : EE_UI_AUDIT_EXPORT_VIEW;
+                    char delim;
+                    if (r != NSModalResponseOK || path == nil)
+                    {
+                        return;
+                    }
+                    if (asks)
+                    {
+                        EeUiAudit_SetExportLayout(chosen); /* (kept for the next export, as on Windows) */
+                    }
+                    delim = export_delim(&path, type.indexOfSelectedItem);
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                      /* (after the panel has gone, so a message can take its place) */
+                      [self exportTo:path layout:chosen rows:rows delim:delim];
+                    });
+                  }];
+}
+
+/* a layout chosen: the suggested name follows it (a name the user typed stays) */
+- (void)exportLayoutChosen:(NSButton *)sender
+{
+    NSSavePanel *panel = (NSSavePanel *)sender.window;
+    char other[800], name[800];
+    NSString *ext, *current;
+    if (![panel isKindOfClass:[NSSavePanel class]])
+    {
+        return;
+    }
+    current = panel.nameFieldStringValue;
+    ext = current.pathExtension.length > 0 ? current.pathExtension : @"csv";
+    EeUiAudit_ExportName(self.aud,
+                         sender.tag == EE_UI_AUDIT_EXPORT_RELOAD ? EE_UI_AUDIT_EXPORT_VIEW
+                                                                 : EE_UI_AUDIT_EXPORT_RELOAD,
+                         0, other, sizeof(other));
+    if ([ns_utf8(other).stringByDeletingPathExtension isEqualToString:current.stringByDeletingPathExtension])
+    {
+        EeUiAudit_ExportName(self.aud, (int)sender.tag, 0, name, sizeof(name));
+        panel.nameFieldStringValue = [ns_utf8(name).stringByDeletingPathExtension stringByAppendingPathExtension:ext];
+    }
+}
+
+- (void)exportTypeChanged:(NSPopUpButton *)type
+{
+    export_type_changed(type);
+}
+
+- (IBAction)exportAudit:(id)sender
+{
+    [self exportRows:NO];
+}
+
+- (IBAction)exportSelected:(id)sender
+{
+    [self exportRows:YES];
+}
+
+/* ---- Settings (Windows' Edit > Options...: App_ShowAuditOptions) ---- */
+
+- (IBAction)showOptions:(id)sender
+{
+    if (self.optionsSheet != nil || self.window.attachedSheet != nil)
+    {
+        return;
+    }
+    self.optionsSheet = [[EeAuditOptionsSheet alloc] initWithOwner:self];
+    [self.window beginSheet:self.optionsSheet.sheet completionHandler:nil];
+}
+
+/* the Settings sheet's OK (and --zoom, --test-words): Windows' App_ShowAuditOptions. Words that changed are saved
+ * and, for Hart logs, the window counts again (Aud_Recount; other windows when opened again); a new zoom is this
+ * window's and its reports' (and the next windows'). @p words nil keeps them; @p save NO (the command line) keeps
+ * them for this run only. */
+- (void)setZoom:(int)zoom words:(NSString *)words save:(BOOL)save
+{
+    EeUiAuditOptions saved, o;
+    BOOL wordsChanged, zoomChanged, recounted = NO;
+    EeUiAuditOptions_Load(&saved);
+    o = saved;
+    if (words != nil)
+    {
+        EeUiAuditOptions_SetWords(&o, words.UTF8String);
+    }
+    zoom = EeUiOptions_ClampZoom(zoom);
+    wordsChanged = strcmp(o.test_words, saved.test_words) != 0;
+    zoomChanged = zoom != self.zoom;
+    if (zoomChanged)
+    {
+        o.zoom_percent = zoom;
+    }
+    if (save && (wordsChanged || zoomChanged))
+    {
+        if (!EeUiAuditOptions_Save(&o))
+        {
+            fprintf(stderr, "could not save the options\n");
+        }
+    }
+    else if (wordsChanged)
+    {
+        EeUiAuditOptions_Use(&o);
+    }
+    if (wordsChanged)
+    {
+        recounted = EeUiAudit_Recount(self.aud) != 0;
+    }
+    if (zoomChanged)
+    {
+        self.zoom = zoom;
+    }
+    if (!recounted && !zoomChanged)
+    {
+        return;
+    }
+    [self rebuildColumns]; /* (Windows' Aud_Rebuild: the widths follow the zoom) */
+    for (EeAuditReportWindow *r in self.reports.allValues)
+    {
+        if (recounted)
+        {
+            EeUiAuditReport_Refresh(r.rep);
+        }
+        [r rebuild];
+    }
+}
+
 /* ---- --snapshot ---- */
 
 - (void)snapshotActions
 {
     EeAuditSnapshot *s = self.snap;
+    if (s.zoom > 0 || s.testWords != nil)
+    {
+        /* --zoom / --test-words: as the Settings sheet's OK sets them, but not saved */
+        [self setZoom:s.zoom > 0 ? s.zoom : self.zoom words:s.testWords save:NO];
+    }
     if (s.log != nil)
     {
         int kinds[8];
@@ -1266,7 +1700,32 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     }
     fprintf(stderr, "audit status: %s | %s\n", self.status.stringValue.UTF8String,
             self.selection.stringValue.UTF8String);
-    if (s.filterWindow || s.loadFilter != nil || s.exportFilter != nil)
+    if (s.exportTo != nil || s.exportReload != nil)
+    {
+        /* --export: File > Export... in the displayed view (with --audit-report, the report's Export All...);
+         * --export-reloadable: Reloadable (without the sheet) */
+        EeAuditReportWindow *r = s.report >= 0 ? self.reports[@(s.report)] : nil;
+        if (s.exportTo != nil && r != nil)
+        {
+            [r exportTo:s.exportTo rows:nil delim:export_delim_of(s.exportTo)];
+        }
+        else if (s.exportTo != nil)
+        {
+            [self exportTo:s.exportTo layout:EE_UI_AUDIT_EXPORT_VIEW rows:nil delim:export_delim_of(s.exportTo)];
+        }
+        if (s.exportReload != nil)
+        {
+            [self exportTo:s.exportReload
+                    layout:EE_UI_AUDIT_EXPORT_RELOAD
+                      rows:nil
+                     delim:export_delim_of(s.exportReload)];
+        }
+    }
+    if (s.optionsWindow)
+    {
+        [self showOptions:nil];
+    }
+    else if (s.filterWindow || s.loadFilter != nil || s.exportFilter != nil)
     {
         [self showFilter:nil];
         if (s.loadFilter != nil)
@@ -1280,16 +1739,21 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
       EeAuditReportWindow *report = s.report >= 0 ? self.reports[@(s.report)] : nil;
-      NSWindow *target = self.filterSheet != nil ? self.filterSheet.sheet
-                         : report != nil         ? report.window
-                                                 : self.window;
+      NSWindow *target = self.optionsSheet != nil  ? self.optionsSheet.sheet
+                         : self.filterSheet != nil ? self.filterSheet.sheet
+                         : report != nil           ? report.window
+                                                   : self.window;
       NSView *v = target.contentView.superview ?: target.contentView;
       NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
       [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
       [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:s.png atomically:YES];
+      if (self.optionsSheet != nil)
+      {
+          [self.optionsSheet close]; /* (terminate: does nothing while a sheet is open) */
+      }
       if (self.filterSheet != nil)
       {
-          [self.filterSheet close]; /* (terminate: does nothing while a sheet is open) */
+          [self.filterSheet close];
       }
       [NSApp terminate:nil];
     });

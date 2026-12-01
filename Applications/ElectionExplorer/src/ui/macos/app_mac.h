@@ -224,10 +224,16 @@ enum
 @property(assign) BOOL filterWindow;          /* --filter-window: the PNG is of the Filter sheet */
 @property(copy) NSString *loadFilter;         /* --load-filter <file>: Load Filter... in the sheet */
 @property(copy) NSString *exportFilter;       /* --export-filter <file>: then Export Filter... */
-@property(assign) int report;    /* --audit-report copies|accounting|users: EE_UI_AUDREP_*, the PNG is of
-                                  * its window and --sort clicks its heading; -1 */
-@property(assign) int reportTab; /* --audit-tab <n>: Ballot Accounting's tab; -1 */
+@property(assign) int report;    /* --audit-report copies|accounting|timeline|notable|users: EE_UI_AUDREP_*,
+                                  * the PNG is of its window and --sort clicks its heading; -1 */
+@property(assign) int reportTab; /* --audit-tab <n>: Ballot Accounting's, Notable Events' tab; -1 */
 @property(assign) int reportRow; /* --report-row <row>: that report row double-clicked; -1 */
+@property(assign) int zoom;           /* --zoom <percent>: as Settings' OK sets it, unsaved; 0 none */
+@property(copy) NSString *testWords;  /* --test-words <words>: Hart's test words, unsaved; nil */
+@property(assign) BOOL optionsWindow; /* --options-window: the PNG is of the Settings sheet */
+@property(copy) NSString *exportTo;   /* --export <file>: File > Export..., the displayed view (with
+                                       * --audit-report, the report's Export All...) */
+@property(copy) NSString *exportReload; /* --export-reloadable <file>: File > Export..., Reloadable */
 @end
 
 /* Windows' Audit Log window (audit_window.m) */
@@ -251,6 +257,9 @@ enum
 - (IBAction)showAuditLog:(NSMenuItem *)sender;  /* (representedObject: the log kind, 0 All) */
 - (IBAction)showAuditCopy:(NSMenuItem *)sender; /* (representedObject: the copy, -1 merged) */
 - (IBAction)resetSort:(id)sender;
+
+/* File > Export... (the menu bar's) */
+- (IBAction)exportAudit:(id)sender;
 
 /* Filter (the menu bar's) */
 - (IBAction)showFilter:(id)sender;

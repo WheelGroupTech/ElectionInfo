@@ -104,7 +104,13 @@
  *   title, op `=` is, `!=` is not, `~` contains, `!~` does not contain, `>=` on or after, `<`
  *   before), `--sort <column>[:desc]`, then `--select <row>` (the status line's second part) or
  *   `--goto-event <row>` (Go to Event from that batch); `--filter-window`, `--load-filter` and
- *   `--export-filter` as for a voter list.
+ *   `--export-filter` as for a voter list. `--audit-report copies|accounting|timeline|notable|
+ *   users` makes it of that report, on tab `--audit-tab <n>`, `--sort` clicking its heading and
+ *   `--report-row <row>` double-clicking that row. `--zoom <percent>` and `--test-words <words>`
+ *   set the Settings (unsaved) and `--options-window` makes the PNG of the Settings sheet;
+ *   `--export <file>` does File > Export... in the displayed view (with --audit-report, the
+ *   report's Export All...) and `--export-reloadable <file>` in the reloadable layout, without
+ *   the sheet.
  *
  * The menu bar is shared by every window, as AppKit has it: an item's (or a menu's) tag says
  * which windows show it (EE_MENU_*), so a results window has Windows' results menus (View; Filter
@@ -3882,6 +3888,7 @@ static void app_window_closed(EeVoterWindow *w);
     [file addItemWithTitle:@"Export Compare…" action:@selector(exportCompare:) keyEquivalent:@""].tag = EE_MENU_RESCMP;
     [file addItemWithTitle:@"Export Cast Vote Records…" action:@selector(exportCvr:) keyEquivalent:@""].tag =
         EE_MENU_CVR;
+    [file addItemWithTitle:@"Export…" action:@selector(exportAudit:) keyEquivalent:@""].tag = EE_MENU_AUDIT;
     [file addItem:[NSMenuItem separatorItem]];
     [file addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
     fileItem.submenu = file;
@@ -4248,6 +4255,9 @@ static void app_window_closed(EeVoterWindow *w);
         self.auditSnapshot.filterWindow = self.snapshotFilterWindow;
         self.auditSnapshot.loadFilter = self.snapshotLoadFilter;
         self.auditSnapshot.exportFilter = self.snapshotExportFilter;
+        self.auditSnapshot.zoom = self.snapshotZoom;
+        self.auditSnapshot.optionsWindow = self.snapshotOptionsWindow;
+        self.auditSnapshot.exportTo = self.snapshotExport;
         [EeAuditWindow openPaths:self.pendingFiles
                             over:self.main.window
                         snapshot:self.snapshot != nil ? self.auditSnapshot : nil];
@@ -4740,6 +4750,14 @@ int main(int argc, const char **argv)
                                                 : strcmp(argv[i], "notable") == 0    ? EE_UI_AUDREP_NOTABLE
                                                 : strcmp(argv[i], "users") == 0      ? EE_UI_AUDREP_USERS
                                                                                      : -1;
+            }
+            else if (strcmp(argv[i], "--test-words") == 0 && i + 1 < argc)
+            {
+                delegate.auditSnapshot.testWords = ns_utf8(argv[++i]);
+            }
+            else if (strcmp(argv[i], "--export-reloadable") == 0 && i + 1 < argc)
+            {
+                delegate.auditSnapshot.exportReload = ns_utf8(argv[++i]);
             }
             else if (strcmp(argv[i], "--audit-tab") == 0 && i + 1 < argc)
             {

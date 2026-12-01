@@ -112,7 +112,11 @@
  *   users` makes it of that report (Reports > Copies Check..., Ballot Accounting..., L&A Testing
  *   Timeline..., Notable Events..., Users and Workstations...), on tab `--audit-tab <n>`, `--sort`
  *   clicking its heading, and `--report-row <row>` double-clicks that row (Use This Session, Show
- *   Its Events, or Go to Event).
+ *   Its Events, or Go to Event). `--zoom <percent>` and `--test-words <words>` set the Options
+ *   (unsaved), `--options-window` makes the PNG of the Options window and `--export-window` of
+ *   File > Export...'s layout window; `--export <file>` does File > Export... in the displayed
+ *   view (with --audit-report, the report's Export All...) and `--export-reloadable <file>` in
+ *   the reloadable layout, without the dialogs.
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -5786,6 +5790,8 @@ typedef struct AppArgs
     int audit_report;      /* --audit-report copies|accounting|timeline|notable|users: -1 */
     int audit_tab;         /* --audit-tab <n>, with --audit-report accounting|notable: -1 */
     int report_row;        /* --report-row <row>, with --audit-report: -1 */
+    const char *test_words;    /* --test-words <words>, with --audit */
+    const char *export_reload; /* --export-reloadable <file>, with --audit */
 } AppArgs;
 
 static void on_activate(GtkApplication *app, gpointer user)
@@ -5864,6 +5870,12 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.report = args->audit_report;
         snap.report_tab = args->audit_tab;
         snap.report_row = args->report_row;
+        snap.zoom = args->zoom;
+        snap.test_words = args->test_words;
+        snap.options_window = args->options_window;
+        snap.export_window = args->export_window;
+        snap.export_to = args->export_to;
+        snap.export_reload = args->export_reload;
         gtk_window_present(first->window);
         ee_gtk_open_audit(app, first->window, args->files, &snap);
         return;
@@ -6097,6 +6109,14 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--export-detail") == 0 && i + 1 < argc)
         {
             args.export_detail = argv[++i];
+        }
+        else if (strcmp(argv[i], "--export-reloadable") == 0 && i + 1 < argc)
+        {
+            args.export_reload = argv[++i];
+        }
+        else if (strcmp(argv[i], "--test-words") == 0 && i + 1 < argc)
+        {
+            args.test_words = argv[++i];
         }
         else if (strcmp(argv[i], "--export-window") == 0)
         {

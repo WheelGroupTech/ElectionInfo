@@ -331,6 +331,27 @@ jobs:
           grep -qxF "events tab by hand: 0" aud.txt
           grep -qxF "events tab by hand: 1" aud.txt
           grep -qxF "summary: Showing all 4 notable events, most serious first." aud.txt
+          grep -qxF "export asks the layout: yes; first Displayed view" aud.txt
+          grep -qxF "export name (Reloadable): G26 Election Audit Log 2026-10-30-Events_Reloadable.csv" aud.txt
+          grep -qxF "export selected name (Displayed view): G26 Election Audit Log 2026-10-30-Selected_Events.csv" aud.txt
+          grep -qxF "export (Displayed view): 42 rows" aud.txt
+          grep -qxF "file: 5526 bytes, a byte order mark, 43 lines, CR LF" aud.txt
+          grep -qxF "export sorted (Reloadable): 42 events" aud.txt
+          grep -qxF "loaded back: \"Sample County — November 3, 2026 General Election (11/03/2026) — Audit Logs\", 42 rows, the same rows: yes" aud.txt
+          grep -qxF "filtered export name: G26 Election Audit Log 2026-10-30-Filtered_Events_Reloadable.csv" aud.txt
+          grep -qxF "export filtered (Reloadable, TSV): 4 events" aud.txt
+          grep -qxF "loaded back: Election log: 3 copies  •  4 of 4 events" aud.txt
+          grep -qxF "Ballot Batches: export asks the layout: no" aud.txt
+          grep -qxF "export name: G26 Election Audit Log 2026-10-30-Ballot_Batches.csv" aud.txt
+          grep -qxF "  | Committed,Batch ID,Batch Name,Poll Place,Media,Vote Type,Ballots,User Id,Status,Session" aud.txt
+          grep -qxF "report export name: G26 Election Audit Log 2026-10-30-Ballot_Accounting-Poll_Places.csv" aud.txt
+          grep -qxF "report export selected name: G26 Election Audit Log 2026-10-30-Selected_L_A_Testing_Timeline.csv" aud.txt
+          grep -qxF "report export name: G26 Election Audit Log 2026-10-30-Notable_Events-Events.csv" aud.txt
+          grep -qxF "report export selected (row 0, TSV): 1 rows" aud.txt
+          grep -qxF "export into a folder that is not there: -1 Could not create the export file." aud.txt
+          grep -qxF "the built-in list typed: \"\"" aud.txt
+          grep -qxF "300 letters typed: 127 kept" aud.txt
+          grep -qxF "count again (ES&S): 0" aud.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -637,3 +658,24 @@ jobs:
           grep -qxF "events tab by hand: 0" aud.txt
           grep -qxF "events tab by hand: 1" aud.txt
           grep -qxF "summary: Showing all 4 notable events, most serious first." aud.txt
+          grep -qxF "export asks the layout: yes; first Displayed view" aud.txt
+          grep -qxF "export name (Reloadable): G26 Election Audit Log 2026-10-30-Events_Reloadable.csv" aud.txt
+          grep -qxF "export selected name (Displayed view): G26 Election Audit Log 2026-10-30-Selected_Events.csv" aud.txt
+          grep -qxF "export (Displayed view): 42 rows" aud.txt
+          grep -qxF "file: 5526 bytes, a byte order mark, 43 lines, CR LF" aud.txt
+          grep -qxF "export sorted (Reloadable): 42 events" aud.txt
+          grep -qxF "loaded back: \"Sample County — November 3, 2026 General Election (11/03/2026) — Audit Logs\", 42 rows, the same rows: yes" aud.txt
+          grep -qxF "filtered export name: G26 Election Audit Log 2026-10-30-Filtered_Events_Reloadable.csv" aud.txt
+          grep -qxF "export filtered (Reloadable, TSV): 4 events" aud.txt
+          grep -qxF "loaded back: Election log: 3 copies  •  4 of 4 events" aud.txt
+          grep -qxF "Ballot Batches: export asks the layout: no" aud.txt
+          grep -qxF "export name: G26 Election Audit Log 2026-10-30-Ballot_Batches.csv" aud.txt
+          grep -qxF "  | Committed,Batch ID,Batch Name,Poll Place,Media,Vote Type,Ballots,User Id,Status,Session" aud.txt
+          grep -qxF "report export name: G26 Election Audit Log 2026-10-30-Ballot_Accounting-Poll_Places.csv" aud.txt
+          grep -qxF "report export selected name: G26 Election Audit Log 2026-10-30-Selected_L_A_Testing_Timeline.csv" aud.txt
+          grep -qxF "report export name: G26 Election Audit Log 2026-10-30-Notable_Events-Events.csv" aud.txt
+          grep -qxF "report export selected (row 0, TSV): 1 rows" aud.txt
+          grep -qxF "export into a folder that is not there: -1 Could not create the export file." aud.txt
+          grep -qxF "the built-in list typed: \"\"" aud.txt
+          grep -qxF "300 letters typed: 127 kept" aud.txt
+          grep -qxF "count again (ES&S): 0" aud.txt

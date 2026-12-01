@@ -259,6 +259,8 @@ enum
 /* Reports (the menu bar's) */
 - (IBAction)showCopiesCheck:(id)sender;
 - (IBAction)showBallotAccounting:(id)sender;
+- (IBAction)showTimeline:(id)sender;
+- (IBAction)showNotableEvents:(id)sender;
 - (IBAction)showUsersReport:(id)sender;
 - (IBAction)selectSession:(id)sender; /* (its title: Select Session... or Select Task...) */
 @end

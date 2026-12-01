@@ -63,6 +63,8 @@ struct EeUiAudit
     int have_acct;
     EeAuditNotes notes;     /* notable events (the status line's red flag) */
     int have_notes;
+    EeAuditTimeline tl;     /* the L&A testing timeline (from the accounting) */
+    int have_tl;
     int show_log;           /* View > Log: 0 = all, else the kind shown */
     int show_copy_log;      /* View > Copy: the log (index in el->logs) of the copy shown */
     int show_copy;          /* the copy shown as printed, or AUD_MERGED */
@@ -1188,6 +1190,7 @@ void EeUiAudit_Free(EeUiAudit *a)
     {
         EeAudit_FreeNotes(&a->notes);
     }
+    EeAudit_FreeTimeline(&a->tl); /* (whatever a failed build left) */
     if (a->have_acct)
     {
         EeAudit_FreeAccounting(&a->acct);
@@ -1262,6 +1265,7 @@ static EeUiAudit *audit_new(EeAuditElection *el)
     }
     a->session = default_session(a);
     a->have_notes = EeAudit_Notable(mine, &a->notes) ? 1 : 0;
+    a->have_tl = a->have_acct && EeAudit_Timeline(mine, &a->acct, &a->tl) ? 1 : 0;
     /* "Travis County — 2026 Primary Runoff (05/26/2026) — Audit Logs" (Windows' Aud_ElectionLabel) */
     cust = mine->customer != NULL ? mine->customer : "";
     name = mine->election != NULL ? mine->election : "";
@@ -2735,15 +2739,14 @@ int EeUiAudit_ParseRule(const char *text, EeUiRule *out)
 }
 
 /* -------------------------------------------------------------------------- */
-/* Reports: Copies Check, Ballot Accounting, Users and Workstations (Windows'  */
-/* AudReportWindow: AudRep_BuildCopies, AudRep_BuildAcct, AudRep_BuildUsers,   */
+/* Reports: Copies Check, Ballot Accounting, L&A Testing Timeline, Notable    */
+/* Events, Users and Workstations (Windows' AudReportWindow: AudRep_Build*,   */
 /* AudRep_Sort, AudRep_CopySelected, AudRep_Activate)                         */
 /* -------------------------------------------------------------------------- */
 
 #define REP_MAX_COLS 12
 #define REP_CELL     768 /* bytes of a report cell, built (Windows: 256 characters) */
 
-/* Notable Events and the L&A Testing Timeline come with step 4 */
 static const char *const k_rep_titles[EE_UI_AUDREP_COUNT] = {"Copies Check",
                                                              "Ballot Accounting",
                                                              "L&A Testing Timeline",
@@ -2754,15 +2757,18 @@ struct EeUiAuditReport
 {
     EeUiAudit *a;
     int kind; /* EE_UI_AUDREP_* */
-    int tab;  /* Ballot Accounting's: EE_UI_AUDTAB_* */
+    int tab;  /* Ballot Accounting's, Notable Events': EE_UI_AUDTAB_* */
+    /* Notable Events' Events tab: one category (EE_AUDIT_N_*), or -1 for all */
+    int cat_filter;
     int ncols;
     const char *col_title[REP_MAX_COLS];
     int col_width[REP_MAX_COLS];
     int col_right[REP_MAX_COLS];
     char **cells;    /* nrows * REP_MAX_COLS, each malloc'd (NULL = "") */
     uint8_t *flags;  /* EE_UI_AUDREP_BOLD ... per row */
-    int *keys;       /* per row: its session (Sessions tab), its event (log + NLOGS * merged event:
-                      * Users, Deleted Batches), else -1 */
+    int *keys;       /* per row: its session (Sessions tab), its category (Notable Events'
+                      * Categories), its event (log + NLOGS * merged event: the Timeline, Notable
+                      * Events' Events, Users, Deleted Batches), else -1 */
     uint32_t *order; /* display order: row indexes */
     uint32_t nrows, cap;
     int sort_col;    /* -1: built order */
@@ -3841,6 +3847,758 @@ static int rep_build_acct(EeUiAuditReport *r)
     }
 }
 
+/* @p s cut to at most @p units UTF-16 characters, on a character (Windows' wide buffers: a
+ * report cell holds 255) */
+static void utf8_cut(char *s, unsigned units)
+{
+    size_t i = 0;
+    unsigned n = 0;
+    while (s[i] != '\0')
+    {
+        unsigned char c = (unsigned char)s[i];
+        size_t len = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+        unsigned u = len == 4 ? 2u : 1u;
+        size_t k = 1;
+        while (k < len && s[i + k] != '\0')
+        {
+            k++;
+        }
+        if (k < len || n + u > units)
+        {
+            break;
+        }
+        n += u;
+        i += len;
+    }
+    s[i] = '\0';
+}
+
+/* a row's cells as Windows' 256-character cells hold them */
+static void rep_fit_cells(EeUiAuditReport *r, char cells[][REP_CELL])
+{
+    int c;
+    for (c = 0; c < r->ncols; c++)
+    {
+        utf8_cut(cells[c], 255);
+    }
+}
+
+/* ---- L&A Testing Timeline (Windows' AudRep_BuildTimeline) ---- */
+
+/* Windows' Aud_AcctLogName */
+static const char *acct_log_name(const EeUiAudit *a)
+{
+    return is_hart(a) ? "VerityCount" : "Election";
+}
+
+/* midnight of Election Day, or 0 when the headers give no date */
+static int64_t election_day(const EeUiAudit *a)
+{
+    int d = a->el->election_date;
+    return d > 0 ? EeAudit_MakeTime(d / 10000, d / 100 % 100, d % 100, 0, 0, 0) : 0;
+}
+
+/* "12 min", "2 h 45 min", "3 d 4 h" (Windows' Aud_Duration) */
+static const char *duration_text(int64_t secs, char *out, size_t cap)
+{
+    if (secs < 0)
+    {
+        secs = -secs;
+    }
+    if (secs < 60)
+    {
+        snprintf(out, cap, "under a minute");
+    }
+    else if (secs < 3600)
+    {
+        snprintf(out, cap, "%lld min", (long long)(secs / 60));
+    }
+    else if (secs < 86400)
+    {
+        snprintf(out,
+                 cap,
+                 "%lld h %lld min",
+                 (long long)(secs / 3600),
+                 (long long)(secs % 3600 / 60));
+    }
+    else
+    {
+        snprintf(out,
+                 cap,
+                 "%lld d %lld h",
+                 (long long)(secs / 86400),
+                 (long long)(secs % 86400 / 3600));
+    }
+    return out;
+}
+
+/* "05/26 01:11PM", or "01:11PM" without the date (Windows' Aud_ShortTime) */
+static const char *short_time(int64_t ts, int with_date, char *out, size_t cap)
+{
+    char t[48];
+    time_text(ts, t, sizeof(t)); /* MM/DD/YYYY hh:mm:ssAM */
+    if (strlen(t) < 21)
+    {
+        snprintf(out, cap, "%s", t);
+    }
+    else if (with_date)
+    {
+        snprintf(out, cap, "%.5s %.5s%.2s", t, t + 11, t + 19);
+    }
+    else
+    {
+        snprintf(out, cap, "%.5s%.2s", t + 11, t + 19);
+    }
+    return out;
+}
+
+/* Windows' Aud_TestLabel */
+static void test_label(const EeUiAudit *a, const EeAuditTest *t, char *out, size_t cap)
+{
+    char nm[600], n1[32];
+    if (t->kind == EE_AUDIT_TEST_SESSION && a->acct.hart && t->session < a->acct.nsessions)
+    {
+        const char *name = a->acct.sessions[t->session].name;
+        snprintf(nm, sizeof(nm), "%s", name != NULL ? name : "");
+        utf8_cut(nm, 199);
+        snprintf(out,
+                 cap,
+                 "Test task %s: %u vDrive%s read, %s ballots",
+                 nm,
+                 t->batches,
+                 t->batches == 1 ? "" : "s",
+                 count_text(t->ballots, n1, sizeof(n1)));
+        return;
+    }
+    if (t->kind == EE_AUDIT_TEST_SESSION)
+    {
+        snprintf(out,
+                 cap,
+                 "Test session %u in the Election log: %u test batch%s, %s ballots",
+                 t->session + 1,
+                 t->batches,
+                 t->batches == 1 ? "" : "es",
+                 count_text(t->ballots, n1, sizeof(n1)));
+        return;
+    }
+    snprintf(nm, sizeof(nm), "%s", t->name != NULL ? t->name : "");
+    utf8_cut(nm, 199);
+    snprintf(out,
+             cap,
+             t->kind == EE_AUDIT_TEST_RESTORED ? "Test copy restored and opened: %s"
+                                               : "Test copy opened: %s",
+             nm);
+}
+
+/* "05/23 10:49AM, 2 h 44 min before (Election log)", or "No test found in these logs"
+ * (Windows' Aud_TestRef) */
+static void test_ref(const EeAuditTimeline *tl,
+                     int ti,
+                     int64_t at,
+                     int before,
+                     char *out,
+                     size_t cap)
+{
+    char when[32], dur[48];
+    if (ti < 0)
+    {
+        snprintf(out, cap, "No test found in these logs");
+        return;
+    }
+    short_time(tl->tests[ti].start, 1, when, sizeof(when));
+    duration_text(before ? at - tl->tests[ti].start : tl->tests[ti].start - at, dur, sizeof(dur));
+    snprintf(out,
+             cap,
+             "%s, %s %s (%s log)",
+             when,
+             dur,
+             before ? "before" : "after",
+             log_name(tl->tests[ti].log + 1));
+}
+
+static int rep_build_timeline(EeUiAuditReport *r)
+{
+    static const char *const k_titles[7] =
+        {"Start", "End", "Kind", "Log", "What", "Test Before", "Test After"};
+    static const int k_widths[7] = {140, 140, 110, 64, 330, 290, 290};
+    static const int k_right[7] = {0, 0, 0, 0, 0, 0, 0};
+    const EeUiAudit *a = r->a;
+    const EeAuditTimeline *tl = &a->tl;
+    uint32_t ti = 0, pi = 0, missing = 0, el_tests = 0, k;
+    char line[1400], n1[32], date[32];
+    rep_columns(r, 7, k_titles, k_widths, k_right);
+    if (!a->have_tl)
+    {
+        rep_line(r,
+                 log_of(a, a->acct.log)->ncopies == 0
+                     ? (is_hart(a) ? "No VerityCount log is loaded: the timeline needs its vDrive "
+                                     "reads."
+                                   : "No Election log is loaded: the timeline needs its batch "
+                                     "loads.")
+                     : "The timeline could not be built.");
+        return 1;
+    }
+    /* tests and counting periods in time order */
+    while (ti < tl->ntests || pi < tl->nperiods)
+    {
+        char cells[REP_MAX_COLS][REP_CELL];
+        int test =
+            pi >= tl->nperiods || (ti < tl->ntests && tl->tests[ti].start <= tl->periods[pi].first);
+        uint8_t fl = 0;
+        int key;
+        memset(cells, 0, sizeof(cells));
+        if (test)
+        {
+            const EeAuditTest *t = &tl->tests[ti++];
+            time_text(t->start, cells[0], REP_CELL);
+            time_text(t->end, cells[1], REP_CELL);
+            snprintf(cells[2], REP_CELL, "L&A test");
+            snprintf(cells[3], REP_CELL, "%s", log_name(t->log + 1));
+            test_label(a, t, cells[4], REP_CELL);
+            key = REP_KEY(t->log, t->event);
+            el_tests += t->kind == EE_AUDIT_TEST_SESSION ? 1u : 0u;
+        }
+        else
+        {
+            const EeAuditPeriod *p = &tl->periods[pi++];
+            time_text(p->first, cells[0], REP_CELL);
+            time_text(p->last, cells[1], REP_CELL);
+            snprintf(cells[2], REP_CELL, "Counting period");
+            snprintf(cells[3], REP_CELL, "%s", acct_log_name(a));
+            count_text(p->ballots, n1, sizeof(n1));
+            if (a->acct.hart)
+            {
+                snprintf(cells[4],
+                         REP_CELL,
+                         "%u vDrive%s read into official tasks, %s ballots",
+                         p->batches,
+                         p->batches == 1 ? "" : "s",
+                         n1);
+            }
+            else
+            {
+                snprintf(cells[4],
+                         REP_CELL,
+                         "%u batch%s loaded, %s ballots",
+                         p->batches,
+                         p->batches == 1 ? "" : "es",
+                         n1);
+            }
+            for (k = p->first_pause; k < p->first_pause + p->npauses; k++)
+            {
+                const EeAuditPause *ps = &tl->pauses[k];
+                char t1[32], t2[32], part[128];
+                int days = ps->to / 86400 != ps->from / 86400;
+                snprintf(part,
+                         sizeof(part),
+                         "%s %s\xE2\x80\x93%s%s",
+                         k == p->first_pause ? "; pauses" : ",",
+                         short_time(ps->from, days, t1, sizeof(t1)),
+                         short_time(ps->to, days, t2, sizeof(t2)),
+                         ps->closed ? " (election closed)" : "");
+                cat(cells[4], REP_CELL, part);
+            }
+            test_ref(tl, p->test_before, p->first, 1, cells[5], REP_CELL);
+            test_ref(tl, p->test_after, p->last, 0, cells[6], REP_CELL);
+            key = REP_KEY(a->acct.log, p->first_event);
+            fl = EE_UI_AUDREP_BOLD;
+            if (p->test_before < 0 || p->test_after < 0)
+            {
+                fl |= EE_UI_AUDREP_RED;
+                missing++;
+            }
+        }
+        rep_fit_cells(r, cells);
+        if (!rep_add_row(r, fl, key, cells))
+        {
+            return 0;
+        }
+    }
+    /* summary */
+    date_text(a->el->election_date, date, sizeof(date));
+    if (tl->ntests > 0)
+    {
+        char first[48];
+        int64_t eday = election_day(a);
+        time_text(tl->tests[0].start, first, sizeof(first));
+        if (eday != 0)
+        {
+            snprintf(
+                line,
+                sizeof(line),
+                "Election Day: %s. The first test found: %s, %lld days before Election Day (%s "
+                "log).",
+                date,
+                first,
+                (long long)((eday - tl->tests[0].start + 86399) / 86400),
+                log_name(tl->tests[0].log + 1));
+        }
+        else
+        {
+            snprintf(line,
+                     sizeof(line),
+                     "The first test found: %s (%s log).",
+                     first,
+                     log_name(tl->tests[0].log + 1));
+        }
+    }
+    else
+    {
+        snprintf(line, sizeof(line), "Election Day: %s. No test was found in these logs.", date);
+    }
+    rep_line(r, line);
+    if (a->acct.hart)
+    {
+        snprintf(
+            line,
+            sizeof(line),
+            "%u test%s (vDrives read into test tasks, one test per task and day) and %u "
+            "counting period%s of vDrives read into official tasks, each running from one test "
+            "to the next.",
+            tl->ntests,
+            tl->ntests == 1 ? "" : "s",
+            tl->nperiods,
+            tl->nperiods == 1 ? "" : "s");
+    }
+    else
+    {
+        snprintf(line,
+                 sizeof(line),
+                 "%u test%s (%u test session%s in the Election log, %u test cop%s opened in the "
+                 "Admin log) and %u counting period%s of ballots (not test decks), each running "
+                 "from one test to the next.",
+                 tl->ntests,
+                 tl->ntests == 1 ? "" : "s",
+                 el_tests,
+                 el_tests == 1 ? "" : "s",
+                 tl->ntests - el_tests,
+                 tl->ntests - el_tests == 1 ? "y" : "ies",
+                 tl->nperiods,
+                 tl->nperiods == 1 ? "" : "s");
+    }
+    rep_line(r, line);
+    if (missing > 0)
+    {
+        snprintf(line,
+                 sizeof(line),
+                 "%u counting period%s %s no test found before or after it in these logs (red).",
+                 missing,
+                 missing == 1 ? "" : "s",
+                 missing == 1 ? "has" : "have");
+        rep_line(r, line);
+    }
+    else if (tl->nperiods > 0)
+    {
+        rep_line(r, "Every counting period has a test found before it and after it.");
+    }
+    if (tl->other_copies > 0)
+    {
+        char nm[600];
+        snprintf(nm, sizeof(nm), "%s", tl->other_copy != NULL ? tl->other_copy : "");
+        utf8_cut(nm, 159);
+        snprintf(
+            line,
+            sizeof(line),
+            "%u test cop%s of other elections in the Admin log %s left out (for example %s): a "
+            "test copy counts as this election's when one of its restores follows a backup of "
+            "this election.",
+            tl->other_copies,
+            tl->other_copies == 1 ? "y" : "ies",
+            tl->other_copies == 1 ? "is" : "are",
+            nm);
+        rep_line(r, line);
+    }
+    if (tl->other_loads > 0)
+    {
+        snprintf(line,
+                 sizeof(line),
+                 "%u load%s while the Election log shows another election open (the database's "
+                 "earlier life as a copy of that election) %s left out.",
+                 tl->other_loads,
+                 tl->other_loads == 1 ? "" : "s",
+                 tl->other_loads == 1 ? "is" : "are");
+        rep_line(r, line);
+    }
+    rep_line(
+        r,
+        a->acct.hart
+            ? "Test tasks are told by name (Edit \xE2\x86\x92 Options\xE2\x80\xA6). The timeline "
+              "reports what the logs show; it does not judge compliance."
+            : "A test copy's own log is not loaded, so its test shows only as the Admin log's "
+              "restore and open. The timeline reports what the logs show; it does not judge "
+              "compliance.");
+    return 1;
+}
+
+/* ---- Notable Events (Windows' AudRep_BuildNotable) ---- */
+
+static const char *severity_name(int sev)
+{
+    return sev == EE_AUDIT_SEV_RED      ? "Red flag"
+           : sev == EE_AUDIT_SEV_REVIEW ? "Review"
+                                        : "Information";
+}
+
+static uint8_t severity_flags(int sev)
+{
+    return sev == EE_AUDIT_SEV_RED    ? EE_UI_AUDREP_RED
+           : sev == EE_AUDIT_SEV_INFO ? EE_UI_AUDREP_GREY
+                                      : 0;
+}
+
+/* the event a note points to, and its copy (Windows' Aud_NoteEvent) */
+static const EeAuditEvent *note_event(const EeUiAudit *a,
+                                      const EeAuditNote *n,
+                                      const EeAuditCopy **copy)
+{
+    return EeAudit_MergedEvent(log_of(a, n->log), n->event, copy);
+}
+
+/* Windows' Aud_NoteDetail */
+static void note_detail(const EeUiAudit *a, const EeAuditNote *n, char *out, size_t cap)
+{
+    char n1[32], dur[48];
+    out[0] = '\0';
+    switch (n->category)
+    {
+        case EE_AUDIT_N_RESULTS_EARLY:
+            snprintf(out,
+                     cap,
+                     "%u batch%s, %s ballots loaded",
+                     n->batches,
+                     n->batches == 1 ? "" : "es",
+                     count_text(n->value, n1, sizeof(n1)));
+            break;
+        case EE_AUDIT_N_RESULTS_TEST:
+            if (n->batches > 0)
+            {
+                snprintf(out,
+                         cap,
+                         "%u test batch%s loaded",
+                         n->batches,
+                         n->batches == 1 ? "" : "es");
+            }
+            else
+            {
+                snprintf(out, cap, "no ballots loaded");
+            }
+            break;
+        case EE_AUDIT_N_LOADED_EARLY:
+        {
+            const EeAuditCopy *c;
+            const EeAuditEvent *e = note_event(a, n, &c);
+            snprintf(out,
+                     cap,
+                     "%s ballots, %lld days before Election Day",
+                     count_text(n->value, n1, sizeof(n1)),
+                     (long long)((election_day(a) - e->ts + 86399) / 86400));
+            break;
+        }
+        case EE_AUDIT_N_CLOCK:
+            duration_text(n->value, dur, sizeof(dur));
+            if (EE_AUDIT_IS_HART(log_of(a, n->log)->kind))
+            {
+                snprintf(out,
+                         cap,
+                         "logged %s %s its Time read",
+                         dur,
+                         n->value < 0 ? "before" : "after");
+            }
+            else
+            {
+                snprintf(out, cap, "%s later than the event printed above it", dur);
+            }
+            break;
+        case EE_AUDIT_N_MACHINE_DELETED:
+            if (n->value > 0)
+            {
+                snprintf(out,
+                         cap,
+                         "%s ballot%s of this batch's earlier load no longer count",
+                         count_text(n->value, n1, sizeof(n1)),
+                         n->value == 1 ? "" : "s");
+            }
+            else
+            {
+                snprintf(out, cap, "no ballots: the batch had not been loaded");
+            }
+            break;
+        case EE_AUDIT_N_BALLOTS_AFTER:
+        {
+            const EeAuditCopy *c;
+            const EeAuditEvent *e = note_event(a, n, &c);
+            const char *d = EeAudit_Desc(c, e);
+            const char *comma = strchr(d, ',');
+            const char *num = strstr(d, "starting ballot #: ");
+            char first[24] = "";
+            size_t k = 0, len = comma != NULL ? (size_t)(comma - d) : strlen(d);
+            while (num != NULL && k + 1 < sizeof(first) && num[19 + k] >= '0' && num[19 + k] <= '9')
+            {
+                first[k] = num[19 + k];
+                k++;
+            }
+            first[k] = '\0';
+            snprintf(out,
+                     cap,
+                     "%s ballot%s of style %.*s%s%s, %lld days after Election Day",
+                     count_text(n->value, n1, sizeof(n1)),
+                     n->value == 1 ? "" : "s",
+                     (int)(len < 63 ? len : 63), /* (Windows' style[64]) */
+                     d,
+                     first[0] != '\0' ? ", from #" : "",
+                     first,
+                     (long long)((e->ts - election_day(a)) / 86400));
+            break;
+        }
+        case EE_AUDIT_N_MANUAL_VOTES:
+            if (n->value > 0)
+            {
+                snprintf(out,
+                         cap,
+                         "%s ballot%s",
+                         count_text(n->value, n1, sizeof(n1)),
+                         n->value == 1 ? "" : "s");
+            }
+            break;
+        case EE_AUDIT_N_TRANSFER:
+            if (n->value != 0)
+            {
+                snprintf(out,
+                         cap,
+                         "VerityCount read %lld ballot%s %s than written",
+                         (long long)(n->value < 0 ? -n->value : n->value),
+                         n->value == 1 || n->value == -1 ? "" : "s",
+                         n->value < 0 ? "fewer" : "more");
+            }
+            else
+            {
+                snprintf(out, cap, "no read of this vDrive in the VerityCount log");
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+static int rep_build_notable(EeUiAuditReport *r)
+{
+    const EeUiAudit *a = r->a;
+    const EeAuditNotes *nt = &a->notes;
+    char line[2800], n1[32], name[400];
+    int cat_i, sev;
+    uint32_t i;
+    if (!a->have_notes)
+    {
+        static const char *const k_t[1] = {"Notable Events"};
+        static const int k_w[1] = {400};
+        static const int k_r[1] = {0};
+        rep_columns(r, 1, k_t, k_w, k_r);
+        rep_line(r, "The notable events could not be found (out of memory).");
+        return 1;
+    }
+    /* summary */
+    if (nt->per_category[EE_AUDIT_N_RESULTS_EARLY] > 0)
+    {
+        const EeAuditNote *first = NULL;
+        const EeAuditCopy *c;
+        const EeAuditEvent *e;
+        char when[48], user[400];
+        for (i = 0; i < nt->count && first == NULL; i++)
+        {
+            if (nt->notes[i].category == EE_AUDIT_N_RESULTS_EARLY)
+            {
+                first = &nt->notes[i];
+            }
+        }
+        e = note_event(a, first, &c);
+        snprintf(user, sizeof(user), "%s", EeAudit_Str(c, e->user));
+        utf8_cut(user, 63);
+        snprintf(
+            line,
+            sizeof(line),
+            "RED FLAG: %u results report%s printed, saved to a file or exported before "
+            "Election Day while ballots (not test decks%s) were loaded; the first at %s by %s. "
+            "Ballots may be tabulated early (in a county of 100,000 or more, from %d days "
+            "before Election Day), but results are not to be printed or released before "
+            "Election Day.",
+            nt->per_category[EE_AUDIT_N_RESULTS_EARLY],
+            nt->per_category[EE_AUDIT_N_RESULTS_EARLY] == 1 ? " was" : "s were",
+            is_hart(a) ? "; read into the official task open at the time" : "",
+            time_text(e->ts, when, sizeof(when)),
+            user,
+            EE_AUDIT_EARLY_COUNT_DAYS);
+        rep_line(r, line);
+    }
+    else if (a->el->election_date > 0)
+    {
+        rep_line(r,
+                 "No results report was printed, saved to a file or exported before Election Day "
+                 "while ballots (not test decks) were loaded.");
+    }
+    else
+    {
+        rep_line(r,
+                 "The reports' headers give no election date, so no event is compared with "
+                 "Election Day.");
+    }
+    for (sev = EE_AUDIT_SEV_REVIEW; sev >= EE_AUDIT_SEV_INFO; sev--)
+    {
+        int any = 0;
+        snprintf(line,
+                 sizeof(line),
+                 "%s",
+                 sev == EE_AUDIT_SEV_REVIEW ? "For review: " : "Information: ");
+        for (cat_i = 0; cat_i < EE_AUDIT_N_COUNT; cat_i++)
+        {
+            if (EeAudit_NoteSeverity(cat_i) != sev || nt->per_category[cat_i] == 0)
+            {
+                continue;
+            }
+            if (any)
+            {
+                cat(line, sizeof(line), "; ");
+            }
+            cat(line, sizeof(line), utf8_into(EeAudit_NoteName(cat_i), name, sizeof(name)));
+            cat(line, sizeof(line), " ");
+            cat(line, sizeof(line), count_text((int64_t)nt->per_category[cat_i], n1, sizeof(n1)));
+            any = 1;
+        }
+        if (any)
+        {
+            cat(line, sizeof(line), ".");
+            rep_line(r, line);
+        }
+    }
+    if (nt->other_events > 0)
+    {
+        char nm[600];
+        snprintf(nm, sizeof(nm), "%s", nt->other_election != NULL ? nt->other_election : "");
+        utf8_cut(nm, 159);
+        snprintf(line,
+                 sizeof(line),
+                 "%s Election log events while %s was open (the database's earlier life as a copy "
+                 "of that election) are not checked.",
+                 count_text((int64_t)nt->other_events, n1, sizeof(n1)),
+                 nm[0] != '\0' ? nm : "another election");
+        rep_line(r, line);
+    }
+    rep_line(r,
+             is_hart(a)
+                 ? "A task is official unless its name holds a test word (Edit \xE2\x86\x92 "
+                   "Options\xE2\x80\xA6). Double-click a category to list its events, and an event "
+                   "to see it in the Events view."
+                 : "The Admin log covers the whole system, so its deletes, restores and user "
+                   "changes may concern other elections. Double-click a category to list its "
+                   "events, and an event to see it in the Events view.");
+
+    if (r->tab == EE_UI_AUDTAB_CATEGORIES)
+    {
+        static const char *const k_titles[6] =
+            {"Severity", "Category", "Events", "First", "Last", "What It Means"};
+        static const int k_widths[6] = {90, 280, 70, 150, 150, 560};
+        static const int k_right[6] = {0, 0, 1, 0, 0, 0};
+        rep_columns(r, 6, k_titles, k_widths, k_right);
+        for (cat_i = 0; cat_i < EE_AUDIT_N_COUNT; cat_i++)
+        {
+            char cells[REP_MAX_COLS][REP_CELL];
+            int64_t first = 0, last = 0;
+            int any = 0;
+            if (nt->per_category[cat_i] == 0)
+            {
+                continue;
+            }
+            for (i = 0; i < nt->count; i++)
+            {
+                if (nt->notes[i].category == cat_i)
+                {
+                    const EeAuditCopy *c;
+                    int64_t ts = note_event(a, &nt->notes[i], &c)->ts;
+                    first = !any || ts < first ? ts : first;
+                    last = !any || ts > last ? ts : last;
+                    any = 1;
+                }
+            }
+            memset(cells, 0, sizeof(cells));
+            snprintf(cells[0], REP_CELL, "%s", severity_name(EeAudit_NoteSeverity(cat_i)));
+            utf8_into(EeAudit_NoteName(cat_i), cells[1], REP_CELL);
+            count_text((int64_t)nt->per_category[cat_i], cells[2], REP_CELL);
+            time_text(first, cells[3], REP_CELL);
+            time_text(last, cells[4], REP_CELL);
+            utf8_into(EeAudit_NoteMeaning(cat_i), cells[5], REP_CELL);
+            rep_fit_cells(r, cells);
+            if (!rep_add_row(r, severity_flags(EeAudit_NoteSeverity(cat_i)), cat_i, cells))
+            {
+                return 0;
+            }
+        }
+        if (r->nrows == 0)
+        {
+            rep_line(r, "No notable events.");
+        }
+        return 1;
+    }
+    {
+        static const char *const k_titles[7] =
+            {"Severity", "Category", "Timestamp", "Log", "User Id", "Description", "Detail"};
+        static const int k_widths[7] = {90, 240, 150, 90, 100, 440, 240};
+        static const int k_right[7] = {0, 0, 0, 0, 0, 0, 0};
+        uint32_t shown = 0;
+        rep_columns(r, 7, k_titles, k_widths, k_right);
+        for (cat_i = 0; cat_i < EE_AUDIT_N_COUNT; cat_i++)
+        {
+            if (r->cat_filter >= 0 && cat_i != r->cat_filter)
+            {
+                continue;
+            }
+            for (i = 0; i < nt->count; i++)
+            {
+                const EeAuditNote *n = &nt->notes[i];
+                const EeAuditCopy *c;
+                const EeAuditEvent *e;
+                char cells[REP_MAX_COLS][REP_CELL];
+                if (n->category != cat_i)
+                {
+                    continue;
+                }
+                e = note_event(a, n, &c);
+                memset(cells, 0, sizeof(cells));
+                snprintf(cells[0], REP_CELL, "%s", severity_name(EeAudit_NoteSeverity(cat_i)));
+                utf8_into(EeAudit_NoteName(cat_i), cells[1], REP_CELL);
+                time_text(e->ts, cells[2], REP_CELL);
+                snprintf(cells[3], REP_CELL, "%s", log_name(n->log + 1));
+                snprintf(cells[4], REP_CELL, "%s", EeAudit_Str(c, e->user));
+                snprintf(cells[5], REP_CELL, "%s", EeAudit_Desc(c, e));
+                note_detail(a, n, cells[6], REP_CELL);
+                rep_fit_cells(r, cells);
+                if (!rep_add_row(r,
+                                 severity_flags(EeAudit_NoteSeverity(cat_i)),
+                                 REP_KEY(n->log, n->event),
+                                 cells))
+                {
+                    return 0;
+                }
+                shown++;
+            }
+        }
+        count_text((int64_t)shown, n1, sizeof(n1));
+        if (r->cat_filter >= 0)
+        {
+            snprintf(line,
+                     sizeof(line),
+                     "Showing %s: %s event%s (the Events tab chosen by hand shows all).",
+                     utf8_into(EeAudit_NoteName(r->cat_filter), name, sizeof(name)),
+                     n1,
+                     shown == 1 ? "" : "s");
+        }
+        else
+        {
+            snprintf(line, sizeof(line), "Showing all %s notable events, most serious first.", n1);
+        }
+        rep_line(r, line);
+    }
+    return 1;
+}
+
 /* ---- Users and Workstations ---- */
 
 #define USER_MAX_ITEMS 24
@@ -4280,6 +5038,12 @@ int EeUiAuditReport_Refresh(EeUiAuditReport *r)
         case EE_UI_AUDREP_COPIES:
             ok = rep_build_copies(r);
             break;
+        case EE_UI_AUDREP_TIMELINE:
+            ok = rep_build_timeline(r);
+            break;
+        case EE_UI_AUDREP_NOTABLE:
+            ok = rep_build_notable(r);
+            break;
         case EE_UI_AUDREP_USERS:
             ok = rep_build_users(r);
             break;
@@ -4307,8 +5071,7 @@ EeUiAuditReport *EeUiAudit_Report(EeUiAudit *a, int kind, int tab)
     EeUiAuditReport *r;
     const char *t;
     size_t n;
-    if (a == NULL ||
-        (kind != EE_UI_AUDREP_COPIES && kind != EE_UI_AUDREP_ACCT && kind != EE_UI_AUDREP_USERS))
+    if (a == NULL || kind < 0 || kind >= EE_UI_AUDREP_COUNT)
     {
         return NULL;
     }
@@ -4318,8 +5081,8 @@ EeUiAuditReport *EeUiAudit_Report(EeUiAudit *a, int kind, int tab)
     }
     r->a = a;
     r->kind = kind;
-    r->tab =
-        kind == EE_UI_AUDREP_ACCT && tab >= 0 && (uint32_t)tab < EeUiAuditReport_Tabs(r) ? tab : 0;
+    r->tab = tab >= 0 && (uint32_t)tab < EeUiAuditReport_Tabs(r) ? tab : 0;
+    r->cat_filter = -1;
     /* "Copies Check - Sample County — November 3, 2026 General Election (11/03/2026)": the
      * window's title without its " — Audit Logs" */
     t = EeUiAudit_WindowTitle(a);
@@ -4361,6 +5124,10 @@ int EeUiAuditReport_WindowWidth(const EeUiAuditReport *r)
 
 uint32_t EeUiAuditReport_Tabs(const EeUiAuditReport *r)
 {
+    if (r != NULL && r->kind == EE_UI_AUDREP_NOTABLE)
+    {
+        return 2;
+    }
     if (r == NULL || r->kind != EE_UI_AUDREP_ACCT)
     {
         return 0;
@@ -4379,9 +5146,14 @@ const char *EeUiAuditReport_TabText(const EeUiAuditReport *r, uint32_t i)
                                                "Polling Places",
                                                "Vote Types",
                                                "Central Transfers"};
+    static const char *const k_note_tabs[2] = {"Categories", "Events"};
     if (i >= EeUiAuditReport_Tabs(r))
     {
         return "";
+    }
+    if (r->kind == EE_UI_AUDREP_NOTABLE)
+    {
+        return k_note_tabs[i];
     }
     return is_hart(r->a) ? k_hart_tabs[i] : k_tabs[i];
 }
@@ -4398,6 +5170,21 @@ int EeUiAuditReport_SetTab(EeUiAuditReport *r, int tab)
         return 0;
     }
     r->tab = tab;
+    r->cat_filter = -1; /* (Windows: a tab chosen by hand shows every event) */
+    EeUiAuditReport_Refresh(r);
+    return 1;
+}
+
+/* (Windows' AudRep_ShowNotableEvents) */
+int EeUiAuditReport_ShowCategory(EeUiAuditReport *r, int category)
+{
+    if (r == NULL || r->kind != EE_UI_AUDREP_NOTABLE || category < 0 ||
+        category >= EE_AUDIT_N_COUNT)
+    {
+        return 0;
+    }
+    r->cat_filter = category;
+    r->tab = EE_UI_AUDTAB_EVENTS;
     EeUiAuditReport_Refresh(r);
     return 1;
 }
@@ -4540,12 +5327,25 @@ int EeUiAuditReport_RowSession(const EeUiAuditReport *r, uint32_t row)
     return r->keys[r->order[row]];
 }
 
-/* (Windows' AudRep_RowEvent: the Users report's and the Deleted Batches tab's rows) */
+/* (Windows' AudRep_RowEvent: the Timeline's, the Users report's, Notable Events' Events tab's and
+ * the Deleted Batches tab's rows) */
 long EeUiAuditReport_RowEvent(const EeUiAuditReport *r, uint32_t row)
 {
-    int events = r != NULL && (r->kind == EE_UI_AUDREP_USERS ||
+    int events = r != NULL && (r->kind == EE_UI_AUDREP_TIMELINE || r->kind == EE_UI_AUDREP_USERS ||
+                               (r->kind == EE_UI_AUDREP_NOTABLE && r->tab == EE_UI_AUDTAB_EVENTS) ||
                                (r->kind == EE_UI_AUDREP_ACCT && r->tab == EE_UI_AUDTAB_DELETED));
     if (!events || row >= r->nrows)
+    {
+        return -1;
+    }
+    return r->keys[r->order[row]];
+}
+
+/* (Windows' AudRep_RowCategory) */
+int EeUiAuditReport_RowCategory(const EeUiAuditReport *r, uint32_t row)
+{
+    if (r == NULL || r->kind != EE_UI_AUDREP_NOTABLE || r->tab != EE_UI_AUDTAB_CATEGORIES ||
+        row >= r->nrows)
     {
         return -1;
     }
@@ -4566,6 +5366,10 @@ const char *EeUiAuditReport_RowAction(const EeUiAuditReport *r, uint32_t row, in
             *enabled = si != r->a->session; /* (Windows grays the session shown) */
         }
         return r->a->acct.hart ? "Use This Task" : "Use This Session";
+    }
+    if (EeUiAuditReport_RowCategory(r, row) >= 0)
+    {
+        return "Show Its Events";
     }
     return EeUiAuditReport_RowEvent(r, row) >= 0 ? "Go to Event" : NULL;
 }
@@ -4950,20 +5754,40 @@ static void st_report_sort(EeUiAuditReport *r, uint32_t col, uint32_t rows)
     printf("\n");
 }
 
-/* Reports: Copies Check, Ballot Accounting's tabs, Use This Session, Users and Workstations and
- * its Go to Event */
+/* a report row's Go to Event, and the event it shows */
+static void st_report_goto(EeUiAudit *a, const EeUiAuditReport *r, uint32_t row)
+{
+    int hidden = 0;
+    long at;
+    if (row >= EeUiAuditReport_Rows(r))
+    {
+        return;
+    }
+    at = EeUiAudit_GotoReportEvent(a, EeUiAuditReport_RowEvent(r, row), &hidden);
+    printf("report go to event: row %ld%s, view %s\n",
+           at,
+           hidden ? " (hidden by the filter)" : "",
+           EeUiAudit_View(a) == EE_UI_AUDIT_EVENTS ? "Events" : "batches");
+    if (at >= 0)
+    {
+        printf("selection (row %ld): %s\n", at, EeUiAudit_SelectionText(a, at));
+    }
+}
+
+/* Reports: Copies Check, Ballot Accounting's tabs, Use This Session, the L&A Testing Timeline,
+ * Notable Events' tabs and Show Its Events, Users and Workstations, and their Go to Event */
 static void st_reports(EeUiAudit *a, uint32_t rows)
 {
     EeUiAuditReport *r;
     uint32_t t, i, sel[2] = {0, 1};
     char *copy;
-    int hidden = 0;
-    long at;
     double t0;
     printf("-- reports --\n");
-    printf("reports menu: %s | %s | %s | %s (%s)\n",
+    printf("reports menu: %s | %s | %s | %s | %s | %s (%s)\n",
            EeUiAudit_ReportMenuText(EE_UI_AUDREP_COPIES),
            EeUiAudit_ReportMenuText(EE_UI_AUDREP_ACCT),
+           EeUiAudit_ReportMenuText(EE_UI_AUDREP_TIMELINE),
+           EeUiAudit_ReportMenuText(EE_UI_AUDREP_NOTABLE),
            EeUiAudit_ReportMenuText(EE_UI_AUDREP_USERS),
            EeUiAudit_SelectSessionText(a),
            EeUiAudit_HasBatches(a) ? "offered" : "grayed");
@@ -5011,24 +5835,43 @@ static void st_reports(EeUiAudit *a, uint32_t rows)
         EeUiAuditReport_Free(r);
     }
     t0 = st_now();
+    r = EeUiAudit_Report(a, EE_UI_AUDREP_TIMELINE, 0);
+    fprintf(stderr, "report L&A Testing Timeline: %.3f s\n", st_now() - t0);
+    if (r != NULL)
+    {
+        st_report_show(r, rows);
+        st_report_sort(r, 2, rows); /* (Kind: A to Z) */
+        st_report_goto(a, r, EeUiAuditReport_Rows(r) - 1);
+        EeUiAuditReport_Free(r);
+    }
+    t0 = st_now();
+    r = EeUiAudit_Report(a, EE_UI_AUDREP_NOTABLE, EE_UI_AUDTAB_CATEGORIES);
+    fprintf(stderr, "report Notable Events: %.3f s\n", st_now() - t0);
+    if (r != NULL)
+    {
+        st_report_show(r, rows);
+        st_report_sort(r, 2, rows); /* (Events: most first) */
+        if (EeUiAuditReport_Rows(r) > 0)
+        {
+            int c = EeUiAuditReport_RowCategory(r, 0);
+            printf("show its events (row 0): %d\n", EeUiAuditReport_ShowCategory(r, c));
+            st_report_show(r, rows);
+            st_report_goto(a, r, 0);
+        }
+        printf("events tab by hand: %d\n", EeUiAuditReport_SetTab(r, EE_UI_AUDTAB_EVENTS));
+        EeUiAuditReport_SetTab(r, EE_UI_AUDTAB_CATEGORIES);
+        printf("events tab by hand: %d\n", EeUiAuditReport_SetTab(r, EE_UI_AUDTAB_EVENTS));
+        st_report_show(r, rows);
+        EeUiAuditReport_Free(r);
+    }
+    t0 = st_now();
     r = EeUiAudit_Report(a, EE_UI_AUDREP_USERS, 0);
     fprintf(stderr, "report Users and Workstations: %.3f s\n", st_now() - t0);
     if (r != NULL)
     {
         st_report_show(r, rows);
         st_report_sort(r, 1, rows); /* (Events: most first) */
-        if (EeUiAuditReport_Rows(r) > 0)
-        {
-            at = EeUiAudit_GotoReportEvent(a, EeUiAuditReport_RowEvent(r, 0), &hidden);
-            printf("report go to event: row %ld%s, view %s\n",
-                   at,
-                   hidden ? " (hidden by the filter)" : "",
-                   EeUiAudit_View(a) == EE_UI_AUDIT_EVENTS ? "Events" : "batches");
-            if (at >= 0)
-            {
-                printf("selection (row %ld): %s\n", at, EeUiAudit_SelectionText(a, at));
-            }
-        }
+        st_report_goto(a, r, 0);
         EeUiAuditReport_Free(r);
     }
 }

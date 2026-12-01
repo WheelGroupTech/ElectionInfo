@@ -291,7 +291,7 @@ jobs:
           grep -qxF "loaded rule 1: Description does not contain \"batch\" then Exclude" aud.txt
           grep -qxF "Rule 2 (User Id begins with \"j\"): this window filters only with \"is\" and \"is not\"." aud.txt
           grep -qxF "reset filter: Election log: 3 copies  •  Admin log: 2 copies  •  42 of 42 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event (filtered 0, rules 0)" aud.txt
-          grep -qxF "reports menu: Copies Check… | Ballot Accounting… | Users and Workstations… | Select Session… (offered)" aud.txt
+          grep -qxF "reports menu: Copies Check… | Ballot Accounting… | L&A Testing Timeline… | Notable Events… | Users and Workstations… | Select Session… (offered)" aud.txt
           grep -qxF "report: \"Copies Check - Sample County — November 3, 2026 General Election (11/03/2026)\", 1360 wide, 5 rows" aud.txt
           grep -qxF "summary: Election log: the final copy (G26 Election Audit Log 2026-11-10.pdf) lacks 1 events that earlier copies hold: 0 outside its own time span (a copy printed for a date range) and 1 inside it (missing)." aud.txt
           grep -qxF "summary: Admin log: the final copy (G26 Admin Audit Log 2026-11-10.pdf) contains every event of the 1 earlier copy (8 events merged)." aud.txt
@@ -309,6 +309,28 @@ jobs:
           grep -qxF "  [0] jsmith | 22 | 16 | 6 | 10/20/2026 08:55:00AM | 11/09/2026 11:30:00AM | Election Manager, Results Tally & Reporting, Administration | EMS-WS-01 | {Go to Event}" aud.txt
           grep -qxF "report go to event: row 40, view Events" aud.txt
           grep -qxF "selection (row 40): First in copy 1 of 2: G26 Admin Audit Log 2026-10-30.pdf, page 1" aud.txt
+          grep -qxF "report: \"L&A Testing Timeline - Sample County — November 3, 2026 General Election (11/03/2026)\", 1420 wide, 3 rows" aud.txt
+          grep -qxF "summary: Election Day: 11/03/2026. The first test found: 10/20/2026 09:30:20AM, 14 days before Election Day (Election log)." aud.txt
+          grep -qxF "summary: 2 tests (1 test session in the Election log, 1 test copy opened in the Admin log) and 1 counting period of ballots (not test decks), each running from one test to the next." aud.txt
+          grep -qxF "summary: Every counting period has a test found before it and after it." aud.txt
+          grep -qxF "  [1] 10/31/2026 09:05:20AM | 11/09/2026 10:05:00AM | Counting period | Election | 9 batches loaded, 12,367 ballots; pauses 10/31 09:06AM–11/03 07:15PM, 07:20PM–09:40PM, 11/03 10:20PM–11/09 10:00AM | 10/20 09:30AM, 10 d 23 h before (Election log) | 11/09 11:00AM, 55 min after (Admin log) | [bold] {Go to Event}" aud.txt
+          grep -qxF "  [2] 11/09/2026 11:00:00AM | 11/09/2026 11:30:00AM | L&A test | Admin | Test copy restored and opened: G26 Canvass CC 3rd Tab Test |  |  | {Go to Event}" aud.txt
+          grep -qxF "report sort by Kind (ascending): Counting period | L&A test | L&A test |" aud.txt
+          grep -qxF "report go to event: row 2, view Events" aud.txt
+          grep -qxF "report: \"Notable Events - Sample County — November 3, 2026 General Election (11/03/2026)\", 1320 wide, 4 rows" aud.txt
+          grep -qxF "tabs: Categories (shown) Events" aud.txt
+          grep -qxF "summary: For review: Ballot sheet load errors 1; Media clears 1." aud.txt
+          grep -qxF "summary: Information: Full clears 1; Elections restored 1." aud.txt
+          grep -qxF "  [3] Information | Elections restored | 1 | 11/09/2026 11:00:00AM | 11/09/2026 11:00:00AM | An election was restored from a backup. | [grey] {Show Its Events}" aud.txt
+          grep -qxF "report sort by Events (descending): 1 | 1 | 1 | 1 |" aud.txt
+          grep -qxF "show its events (row 0): 1" aud.txt
+          grep -qxF "tabs: Categories Events (shown)" aud.txt
+          grep -qxF "summary: Showing Ballot sheet load errors: 1 event (the Events tab chosen by hand shows all)." aud.txt
+          grep -qxF "  [0] Review | Ballot sheet load errors | 11/03/2026 10:21:00PM | Election | mdavis | An error occurred while loading Ballot Sheet ID 4417 |  | {Go to Event}" aud.txt
+          grep -qxF "report go to event: row 11, view Events" aud.txt
+          grep -qxF "events tab by hand: 0" aud.txt
+          grep -qxF "events tab by hand: 1" aud.txt
+          grep -qxF "summary: Showing all 4 notable events, most serious first." aud.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -575,7 +597,7 @@ jobs:
           grep -qxF "loaded rule 1: Description does not contain \"batch\" then Exclude" aud.txt
           grep -qxF "Rule 2 (User Id begins with \"j\"): this window filters only with \"is\" and \"is not\"." aud.txt
           grep -qxF "reset filter: Election log: 3 copies  •  Admin log: 2 copies  •  42 of 42 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event (filtered 0, rules 0)" aud.txt
-          grep -qxF "reports menu: Copies Check… | Ballot Accounting… | Users and Workstations… | Select Session… (offered)" aud.txt
+          grep -qxF "reports menu: Copies Check… | Ballot Accounting… | L&A Testing Timeline… | Notable Events… | Users and Workstations… | Select Session… (offered)" aud.txt
           grep -qxF "report: \"Copies Check - Sample County — November 3, 2026 General Election (11/03/2026)\", 1360 wide, 5 rows" aud.txt
           grep -qxF "summary: Election log: the final copy (G26 Election Audit Log 2026-11-10.pdf) lacks 1 events that earlier copies hold: 0 outside its own time span (a copy printed for a date range) and 1 inside it (missing)." aud.txt
           grep -qxF "summary: Admin log: the final copy (G26 Admin Audit Log 2026-11-10.pdf) contains every event of the 1 earlier copy (8 events merged)." aud.txt
@@ -593,3 +615,25 @@ jobs:
           grep -qxF "  [0] jsmith | 22 | 16 | 6 | 10/20/2026 08:55:00AM | 11/09/2026 11:30:00AM | Election Manager, Results Tally & Reporting, Administration | EMS-WS-01 | {Go to Event}" aud.txt
           grep -qxF "report go to event: row 40, view Events" aud.txt
           grep -qxF "selection (row 40): First in copy 1 of 2: G26 Admin Audit Log 2026-10-30.pdf, page 1" aud.txt
+          grep -qxF "report: \"L&A Testing Timeline - Sample County — November 3, 2026 General Election (11/03/2026)\", 1420 wide, 3 rows" aud.txt
+          grep -qxF "summary: Election Day: 11/03/2026. The first test found: 10/20/2026 09:30:20AM, 14 days before Election Day (Election log)." aud.txt
+          grep -qxF "summary: 2 tests (1 test session in the Election log, 1 test copy opened in the Admin log) and 1 counting period of ballots (not test decks), each running from one test to the next." aud.txt
+          grep -qxF "summary: Every counting period has a test found before it and after it." aud.txt
+          grep -qxF "  [1] 10/31/2026 09:05:20AM | 11/09/2026 10:05:00AM | Counting period | Election | 9 batches loaded, 12,367 ballots; pauses 10/31 09:06AM–11/03 07:15PM, 07:20PM–09:40PM, 11/03 10:20PM–11/09 10:00AM | 10/20 09:30AM, 10 d 23 h before (Election log) | 11/09 11:00AM, 55 min after (Admin log) | [bold] {Go to Event}" aud.txt
+          grep -qxF "  [2] 11/09/2026 11:00:00AM | 11/09/2026 11:30:00AM | L&A test | Admin | Test copy restored and opened: G26 Canvass CC 3rd Tab Test |  |  | {Go to Event}" aud.txt
+          grep -qxF "report sort by Kind (ascending): Counting period | L&A test | L&A test |" aud.txt
+          grep -qxF "report go to event: row 2, view Events" aud.txt
+          grep -qxF "report: \"Notable Events - Sample County — November 3, 2026 General Election (11/03/2026)\", 1320 wide, 4 rows" aud.txt
+          grep -qxF "tabs: Categories (shown) Events" aud.txt
+          grep -qxF "summary: For review: Ballot sheet load errors 1; Media clears 1." aud.txt
+          grep -qxF "summary: Information: Full clears 1; Elections restored 1." aud.txt
+          grep -qxF "  [3] Information | Elections restored | 1 | 11/09/2026 11:00:00AM | 11/09/2026 11:00:00AM | An election was restored from a backup. | [grey] {Show Its Events}" aud.txt
+          grep -qxF "report sort by Events (descending): 1 | 1 | 1 | 1 |" aud.txt
+          grep -qxF "show its events (row 0): 1" aud.txt
+          grep -qxF "tabs: Categories Events (shown)" aud.txt
+          grep -qxF "summary: Showing Ballot sheet load errors: 1 event (the Events tab chosen by hand shows all)." aud.txt
+          grep -qxF "  [0] Review | Ballot sheet load errors | 11/03/2026 10:21:00PM | Election | mdavis | An error occurred while loading Ballot Sheet ID 4417 |  | {Go to Event}" aud.txt
+          grep -qxF "report go to event: row 11, view Events" aud.txt
+          grep -qxF "events tab by hand: 0" aud.txt
+          grep -qxF "events tab by hand: 1" aud.txt
+          grep -qxF "summary: Showing all 4 notable events, most serious first." aud.txt

@@ -108,10 +108,11 @@
  *   title, op `=` is, `!=` is not, `~` contains, `!~` does not contain, `>=` on or after, `<`
  *   before), `--sort <column>[:desc]`, then `--select <row>` (the status line's second part) or
  *   `--goto-event <row>` (Go to Event from that batch); `--filter-window`, `--load-filter` and
- *   `--export-filter` as for a voter list. `--audit-report copies|accounting|users` makes it of
- *   that report (Reports > Copies Check..., Ballot Accounting..., Users and Workstations...), on
- *   tab `--audit-tab <n>`, `--sort` clicking its heading, and `--report-row <row>` double-clicks
- *   that row (Use This Session, or Go to Event).
+ *   `--export-filter` as for a voter list. `--audit-report copies|accounting|timeline|notable|
+ *   users` makes it of that report (Reports > Copies Check..., Ballot Accounting..., L&A Testing
+ *   Timeline..., Notable Events..., Users and Workstations...), on tab `--audit-tab <n>`, `--sort`
+ *   clicking its heading, and `--report-row <row>` double-clicks that row (Use This Session, Show
+ *   Its Events, or Go to Event).
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -5782,8 +5783,8 @@ typedef struct AppArgs
     int audit_view;        /* --audit-view events|batches, with --audit: -1 for none */
     int select;            /* --select <row>, with --audit: -1 for none */
     int goto_event;        /* --goto-event <row>, with --audit: -1 for none */
-    int audit_report;      /* --audit-report copies|accounting|users, with --audit: -1 */
-    int audit_tab;         /* --audit-tab <n>, with --audit-report accounting: -1 */
+    int audit_report;      /* --audit-report copies|accounting|timeline|notable|users: -1 */
+    int audit_tab;         /* --audit-tab <n>, with --audit-report accounting|notable: -1 */
     int report_row;        /* --report-row <row>, with --audit-report: -1 */
 } AppArgs;
 
@@ -6076,6 +6077,8 @@ int main(int argc, char **argv)
             i++;
             args.audit_report = strcmp(argv[i], "copies") == 0      ? EE_UI_AUDREP_COPIES
                                 : strcmp(argv[i], "accounting") == 0 ? EE_UI_AUDREP_ACCT
+                                : strcmp(argv[i], "timeline") == 0   ? EE_UI_AUDREP_TIMELINE
+                                : strcmp(argv[i], "notable") == 0    ? EE_UI_AUDREP_NOTABLE
                                 : strcmp(argv[i], "users") == 0      ? EE_UI_AUDREP_USERS
                                                                      : -1;
         }

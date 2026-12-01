@@ -804,8 +804,9 @@ static void action_reset_filter(GSimpleAction *action, GVariant *param, gpointer
 }
 
 /* -------------------------------------------------------------------------- */
-/* Reports (Windows' Copies Check, Ballot Accounting, Users and Workstations: */
-/* a window each, closed with the audit window)                               */
+/* Reports (Windows' Copies Check, Ballot Accounting, L&A Testing Timeline,   */
+/* Notable Events, Users and Workstations: a window each, closed with the     */
+/* audit window)                                                              */
 /* -------------------------------------------------------------------------- */
 
 typedef struct AuditReportWin
@@ -814,7 +815,7 @@ typedef struct AuditReportWin
     EeUiAuditReport *rep;
     GtkWindow *win;
     GtkLabel *summary;   /* the lines above the table */
-    GtkNotebook *tabs;   /* Ballot Accounting's tabs (empty pages), or NULL */
+    GtkNotebook *tabs;   /* Ballot Accounting's, Notable Events' tabs (empty pages), or NULL */
     GtkColumnView *view;
     GtkWidget *menu;     /* the right-click menu while it is open */
     EeRows *rows;
@@ -909,11 +910,12 @@ static void session_changed(AuditWindow *aw)
 }
 
 /* a double-click, or the right-click menu's item (Windows' AudRep_Activate): Use This Session
- * on a Sessions row, Go to Event on a user or a deleted batch */
+ * on a Sessions row, Show Its Events on a notable category, Go to Event on a row of events */
 static void report_activate(AuditReportWin *rw, guint row)
 {
     AuditWindow *aw = rw->aw;
     int si = EeUiAuditReport_RowSession(rw->rep, row);
+    int category = EeUiAuditReport_RowCategory(rw->rep, row);
     long key = EeUiAuditReport_RowEvent(rw->rep, row);
     if (aw->closed)
     {
@@ -924,6 +926,13 @@ static void report_activate(AuditReportWin *rw, guint row)
         if (EeUiAudit_SetSession(aw->aud, si))
         {
             session_changed(aw);
+        }
+    }
+    else if (category >= 0)
+    {
+        if (EeUiAuditReport_ShowCategory(rw->rep, category))
+        {
+            report_build(rw); /* (the Events tab) */
         }
     }
     else if (key >= 0)
@@ -983,8 +992,8 @@ static void on_report_menu_closed(GtkPopover *popover, gpointer user)
     g_idle_add(report_drop_menu, rw); /* (later: the menu's action runs after "closed") */
 }
 
-/* the right-click menu, as on Windows: Copy; Use This Session (grayed for the one shown) or Go to
- * Event (the row clicked selected first; Windows' Export Selected... and Export All... come with
+/* the right-click menu, as on Windows: Copy; Use This Session (grayed for the one shown), Show
+ * Its Events or Go to Event (the row clicked selected first; Windows' Export Selected... and Export All... come with
  * the Export) */
 static void on_report_right_click(GtkGestureClick *g,
                                   int n_press,
@@ -1158,7 +1167,7 @@ static void report_build(AuditReportWin *rw)
     gtk_window_set_title(rw->win, EeUiAuditReport_Title(rw->rep));
 }
 
-/* a Ballot Accounting tab chosen */
+/* a Ballot Accounting or Notable Events tab chosen */
 static void on_report_tab(GtkNotebook *nb, GtkWidget *page, guint num, gpointer user)
 {
     AuditReportWin *rw = (AuditReportWin *)user;
@@ -1192,7 +1201,7 @@ static void on_report_destroy(GtkWidget *widget, gpointer user)
 }
 
 /* a report's window, taking @p rep over: Windows' size, the summary above the table (Ballot
- * Accounting's tabs between), not kept above the audit window */
+ * Accounting's or Notable Events' tabs between), not kept above the audit window */
 static AuditReportWin *report_window_new(AuditWindow *aw, EeUiAuditReport *rep)
 {
     static const GActionEntry actions[] = {
@@ -1286,7 +1295,7 @@ static AuditReportWin *report_window_new(AuditWindow *aw, EeUiAuditReport *rep)
 }
 
 /* Reports > <kind> (Windows' App_ShowAuditReport): its window, or the open one brought forward
- * (Ballot Accounting on tab @p tab; -1 keeps the tab it shows) */
+ * (Ballot Accounting, Notable Events on tab @p tab; -1 keeps the tab it shows) */
 static void show_report(AuditWindow *aw, int kind, int tab)
 {
     AuditReportWin *rw = aw->reps[kind];
@@ -1325,6 +1334,14 @@ static void action_report(GSimpleAction *action, GVariant *param, gpointer user)
     else if (strcmp(name, "report-acct") == 0)
     {
         show_report(aw, EE_UI_AUDREP_ACCT, -1);
+    }
+    else if (strcmp(name, "report-timeline") == 0)
+    {
+        show_report(aw, EE_UI_AUDREP_TIMELINE, -1);
+    }
+    else if (strcmp(name, "report-notable") == 0)
+    {
+        show_report(aw, EE_UI_AUDREP_NOTABLE, EE_UI_AUDTAB_CATEGORIES); /* (as on Windows) */
     }
     else if (strcmp(name, "report-users") == 0)
     {
@@ -1587,6 +1604,8 @@ static AuditWindow *audit_window_new(GtkApplication *app,
         {"reset-filter", action_reset_filter, NULL, NULL, NULL, {0}},
         {"report-copies", action_report, NULL, NULL, NULL, {0}},
         {"report-acct", action_report, NULL, NULL, NULL, {0}},
+        {"report-timeline", action_report, NULL, NULL, NULL, {0}},
+        {"report-notable", action_report, NULL, NULL, NULL, {0}},
         {"report-users", action_report, NULL, NULL, NULL, {0}},
         {"select-session", action_report, NULL, NULL, NULL, {0}},
     };
@@ -1668,9 +1687,10 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     g_menu_append(reset, "Reset View", "win.reset-view");
     g_menu_append(filt, "Filter\xE2\x80\xA6", "win.filter");
     g_menu_append(filt, "Reset Filter", "win.reset-filter");
-    /* (Windows' L&A Testing Timeline... and Notable Events... come with their step) */
     g_menu_append(reports, EeUiAudit_ReportMenuText(EE_UI_AUDREP_COPIES), "win.report-copies");
     g_menu_append(reports, EeUiAudit_ReportMenuText(EE_UI_AUDREP_ACCT), "win.report-acct");
+    g_menu_append(reports, EeUiAudit_ReportMenuText(EE_UI_AUDREP_TIMELINE), "win.report-timeline");
+    g_menu_append(reports, EeUiAudit_ReportMenuText(EE_UI_AUDREP_NOTABLE), "win.report-notable");
     g_menu_append(reports, EeUiAudit_ReportMenuText(EE_UI_AUDREP_USERS), "win.report-users");
     g_menu_append(select, EeUiAudit_SelectSessionText(aud), "win.select-session");
     g_menu_append(help, "About Election Explorer", "win.about");

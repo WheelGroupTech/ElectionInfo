@@ -52,8 +52,9 @@ static NSString *ns_utf8(const char *s)
 static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window */
 
 /* -------------------------------------------------------------------------- */
-/* Reports (Windows' Copies Check, Ballot Accounting, Users and Workstations: */
-/* a window each, closed with the audit window)                               */
+/* Reports (Windows' Copies Check, Ballot Accounting, L&A Testing Timeline,   */
+/* Notable Events, Users and Workstations: a window each, closed with the     */
+/* audit window)                                                              */
 /* -------------------------------------------------------------------------- */
 
 @interface EeAuditReportWindow : NSObject <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate,
@@ -62,7 +63,7 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
 @property(weak) EeAuditWindow *owner;
 @property(assign) EeUiAuditReport *rep;
 @property(strong) NSTextField *summary;      /* the lines above the table */
-@property(strong) NSSegmentedControl *tabs;  /* Ballot Accounting's tabs, or nil */
+@property(strong) NSSegmentedControl *tabs;  /* Ballot Accounting's, Notable Events' tabs, or nil */
 @property(strong) NSTableView *table;
 @property(assign) NSInteger menuRow;         /* the row the right-click menu is for */
 - (void)rebuild;
@@ -73,7 +74,7 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
 @implementation EeAuditReportWindow
 
 /* a report's window, taking @p rep over: Windows' size, the summary above the table (Ballot
- * Accounting's tabs between), below and right of the audit window's corner */
+ * Accounting's or Notable Events' tabs between), below and right of the audit window's corner */
 - (instancetype)initWithOwner:(EeAuditWindow *)owner report:(EeUiAuditReport *)rep
 {
     NSScrollView *scroll;
@@ -246,7 +247,7 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     }
 }
 
-/* a Ballot Accounting tab chosen */
+/* a Ballot Accounting or Notable Events tab chosen */
 - (void)tabChosen:(id)sender
 {
     if (EeUiAuditReport_SetTab(self.rep, (int)self.tabs.selectedSegment))
@@ -321,23 +322,31 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
 }
 
 /* a double-click, or the right-click menu's item (Windows' AudRep_Activate): Use This Session on a
- * Sessions row, Go to Event on a user or a deleted batch */
+ * Sessions row, Show Its Events on a notable category, Go to Event on a row of events */
 - (void)activateRow:(NSInteger)row
 {
     EeAuditWindow *owner = self.owner;
-    int si;
+    int si, category;
     long key;
     if (owner == nil || row < 0 || (uint32_t)row >= EeUiAuditReport_Rows(self.rep))
     {
         return;
     }
     si = EeUiAuditReport_RowSession(self.rep, (uint32_t)row);
+    category = EeUiAuditReport_RowCategory(self.rep, (uint32_t)row);
     key = EeUiAuditReport_RowEvent(self.rep, (uint32_t)row);
     if (si >= 0)
     {
         if (EeUiAudit_SetSession([owner records], si))
         {
             [owner sessionChanged];
+        }
+    }
+    else if (category >= 0)
+    {
+        if (EeUiAuditReport_ShowCategory(self.rep, category))
+        {
+            [self rebuild]; /* (the Events tab) */
         }
     }
     else if (key >= 0)
@@ -358,8 +367,8 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     [self activateRow:self.menuRow];
 }
 
-/* the right-click menu, as on Windows: Copy; Use This Session (grayed for the one shown) or Go to
- * Event (the row clicked selected first; Windows' Export Selected... and Export All... come with
+/* the right-click menu, as on Windows: Copy; Use This Session (grayed for the one shown), Show Its
+ * Events or Go to Event (the row clicked selected first; Windows' Export Selected... and Export All... come with
  * the Export) */
 - (void)menuNeedsUpdate:(NSMenu *)menu
 {
@@ -922,7 +931,8 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     return YES;
 }
 
-/* ---- Reports (Windows' Copies Check..., Ballot Accounting..., Users and Workstations...) ---- */
+/* ---- Reports (Windows' Copies Check..., Ballot Accounting..., L&A Testing Timeline..., Notable
+ * Events..., Users and Workstations...) ---- */
 
 - (int)zoomPercent
 {
@@ -966,7 +976,7 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
 }
 
 /* Reports > <kind> (Windows' App_ShowAuditReport): its window, or the open one brought forward
- * (Ballot Accounting on tab @p tab; -1 keeps the tab it shows) */
+ * (Ballot Accounting, Notable Events on tab @p tab; -1 keeps the tab it shows) */
 - (void)showReport:(int)kind tab:(int)tab
 {
     EeAuditReportWindow *r = self.reports[@(kind)];
@@ -1001,6 +1011,17 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
 - (IBAction)showBallotAccounting:(id)sender
 {
     [self showReport:EE_UI_AUDREP_ACCT tab:-1];
+}
+
+- (IBAction)showTimeline:(id)sender
+{
+    [self showReport:EE_UI_AUDREP_TIMELINE tab:-1];
+}
+
+/* (as on Windows: on its Categories tab) */
+- (IBAction)showNotableEvents:(id)sender
+{
+    [self showReport:EE_UI_AUDREP_NOTABLE tab:EE_UI_AUDTAB_CATEGORIES];
 }
 
 - (IBAction)showUsersReport:(id)sender

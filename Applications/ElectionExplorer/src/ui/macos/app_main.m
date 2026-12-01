@@ -3986,15 +3986,23 @@ static void app_window_closed(EeVoterWindow *w);
             item.representedObject = @(k);
         }
     }
-    /* (an Audit Log window's: Copies Check..., Ballot Accounting..., Users and Workstations..., a
-     * separator, Select Session... or Select Task...; the L&A Testing Timeline and Notable
-     * Events come with their step) */
+    /* (an Audit Log window's: Copies Check..., Ballot Accounting..., L&A Testing Timeline...,
+     * Notable Events..., Users and Workstations..., a separator, Select Session... or Select
+     * Task...) */
     [reports addItemWithTitle:ns_utf8(EeUiAudit_ReportMenuText(EE_UI_AUDREP_COPIES))
                        action:@selector(showCopiesCheck:)
                 keyEquivalent:@""]
         .tag = EE_MENU_AUDIT;
     [reports addItemWithTitle:ns_utf8(EeUiAudit_ReportMenuText(EE_UI_AUDREP_ACCT))
                        action:@selector(showBallotAccounting:)
+                keyEquivalent:@""]
+        .tag = EE_MENU_AUDIT;
+    [reports addItemWithTitle:ns_utf8(EeUiAudit_ReportMenuText(EE_UI_AUDREP_TIMELINE))
+                       action:@selector(showTimeline:)
+                keyEquivalent:@""]
+        .tag = EE_MENU_AUDIT;
+    [reports addItemWithTitle:ns_utf8(EeUiAudit_ReportMenuText(EE_UI_AUDREP_NOTABLE))
+                       action:@selector(showNotableEvents:)
                 keyEquivalent:@""]
         .tag = EE_MENU_AUDIT;
     [reports addItemWithTitle:ns_utf8(EeUiAudit_ReportMenuText(EE_UI_AUDREP_USERS))
@@ -4728,6 +4736,8 @@ int main(int argc, const char **argv)
                 i++;
                 delegate.auditSnapshot.report = strcmp(argv[i], "copies") == 0       ? EE_UI_AUDREP_COPIES
                                                 : strcmp(argv[i], "accounting") == 0 ? EE_UI_AUDREP_ACCT
+                                                : strcmp(argv[i], "timeline") == 0   ? EE_UI_AUDREP_TIMELINE
+                                                : strcmp(argv[i], "notable") == 0    ? EE_UI_AUDREP_NOTABLE
                                                 : strcmp(argv[i], "users") == 0      ? EE_UI_AUDREP_USERS
                                                                                      : -1;
             }

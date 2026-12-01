@@ -83,6 +83,16 @@ a bullet each.
   - Counts behind the rule: grouped by their first 4 digits, the G24 CVR's ballots equal the results' ballots cast in all 844 precincts.
 - **Details:** [election-results-design.md, "Precinct + ballot style with no separator"](docs/election-results-design.md).
 
+### 2026-11-30 — macOS and Linux: the Audit Log window's L&A Testing Timeline and Notable Events (step 4)
+- **What:** Reports > L&A Testing Timeline... and Notable Events... in the macOS and Linux Audit Log window, as on Windows. The Timeline lists the tests and the counting periods between them, with the test before and after each period (red when there is none). Notable Events has Windows' summary and two tabs: the categories (Show Its Events on a double-click or the right-click menu) and their events. Go to Event works from both, and the Reports menu now has all of Windows' items.
+- **Where:**
+  - `src/ui/ee_ui_audit.{h,c}`: the timeline is made when the window opens (Windows' `EeAudit_Timeline`); Windows' `AudRep_BuildTimeline` and `AudRep_BuildNotable` (with `Aud_Duration`, `Aud_ShortTime`, `Aud_TestLabel`, `Aud_TestRef`, `Aud_NoteDetail`); `EeUiAuditReport_RowCategory`, `EeUiAuditReport_ShowCategory`, Notable Events' tabs; the self-test's part for both.
+  - `src/ui/gtk/audit_window.c`: the two menu items and Show Its Events; `app_main.c`: `--audit-report timeline|notable`.
+  - `src/ui/macos/audit_window.m`, `app_mac.h`, `app_main.m`: the same.
+  - `.github/workflows/election-explorer.yml`: 22 more self-test checks on both runners; the reports menu's line names all five reports.
+- **Checked:** Linux and Mac, Debug and Release, no warnings. The self-test is the same on both, and `ctest` and the CI step pass on both. Snapshots on both. Travis G26, Dallas G24, Hays G26 and Burnet P26 build both reports in under a millisecond (Travis G26: 60 tests, 5 counting periods, 5,996 notable events; Burnet P26: a counting period without a test found).
+- **Details:** [cross-platform-design.md, "Step 4: the reports"](docs/cross-platform-design.md#step-4-the-reports-la-testing-timeline-and-notable-events-2026-11-30).
+
 ### 2026-11-30 — macOS and Linux: the Audit Log window's reports (step 3)
 - **What:** Reports > Copies Check..., Ballot Accounting... and Users and Workstations..., and Select Session... (Hart: Select Task...), in the macOS and Linux Audit Log window, as on Windows. Each report is a window of its own, with Windows' summary above the table. Ballot Accounting has its tabs (Sessions, Poll Places, Vote Types, Media Clears, Deleted Batches; Hart: Tasks, ..., Central Transfers). Use This Session makes another session the one shown, and Go to Event shows a user's first event or a deletion. Heading sorts and Copy work as on Windows, with bold, red and grey rows.
 - **Where:**

@@ -2054,21 +2054,15 @@ int EeUiAudit_RowIsBatch(const EeUiAudit *a, uint32_t row)
     return a != NULL && a->view == EE_UI_AUDIT_BATCHES && row < a->nrows;
 }
 
-/* (Windows' Aud_GotoEvent, Aud_GotoBatchEvent) */
-long EeUiAudit_GotoEvent(EeUiAudit *a, uint32_t row, int *hidden)
+/* merged event @p ev of log @p li in the merged Events view (Windows' Aud_GotoEvent): its row, or
+ * -1 (*@p hidden 1 when the filter hides it) */
+static long goto_log_event(EeUiAudit *a, int li, uint32_t ev, int *hidden)
 {
-    int li;
-    uint32_t ev, i;
+    uint32_t i;
     if (hidden != NULL)
     {
         *hidden = 0;
     }
-    if (!EeUiAudit_RowIsBatch(a, row))
-    {
-        return -1;
-    }
-    li = a->acct.log;
-    ev = a->acct.batches[a->rows[row].idx].event;
     a->view = EE_UI_AUDIT_EVENTS;
     a->show_copy = AUD_MERGED;
     if (a->show_log != 0 && a->show_log != log_of(a, li)->kind)
@@ -2088,6 +2082,20 @@ long EeUiAudit_GotoEvent(EeUiAudit *a, uint32_t row, int *hidden)
         *hidden = 1;
     }
     return -1;
+}
+
+/* (Windows' Aud_GotoBatchEvent) */
+long EeUiAudit_GotoEvent(EeUiAudit *a, uint32_t row, int *hidden)
+{
+    if (hidden != NULL)
+    {
+        *hidden = 0;
+    }
+    if (!EeUiAudit_RowIsBatch(a, row))
+    {
+        return -1;
+    }
+    return goto_log_event(a, a->acct.log, a->acct.batches[a->rows[row].idx].event, hidden);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2727,6 +2735,1842 @@ int EeUiAudit_ParseRule(const char *text, EeUiRule *out)
 }
 
 /* -------------------------------------------------------------------------- */
+/* Reports: Copies Check, Ballot Accounting, Users and Workstations (Windows'  */
+/* AudReportWindow: AudRep_BuildCopies, AudRep_BuildAcct, AudRep_BuildUsers,   */
+/* AudRep_Sort, AudRep_CopySelected, AudRep_Activate)                         */
+/* -------------------------------------------------------------------------- */
+
+#define REP_MAX_COLS 12
+#define REP_CELL     768 /* bytes of a report cell, built (Windows: 256 characters) */
+
+/* Notable Events and the L&A Testing Timeline come with step 4 */
+static const char *const k_rep_titles[EE_UI_AUDREP_COUNT] = {"Copies Check",
+                                                             "Ballot Accounting",
+                                                             "L&A Testing Timeline",
+                                                             "Notable Events",
+                                                             "Users and Workstations"};
+
+struct EeUiAuditReport
+{
+    EeUiAudit *a;
+    int kind; /* EE_UI_AUDREP_* */
+    int tab;  /* Ballot Accounting's: EE_UI_AUDTAB_* */
+    int ncols;
+    const char *col_title[REP_MAX_COLS];
+    int col_width[REP_MAX_COLS];
+    int col_right[REP_MAX_COLS];
+    char **cells;    /* nrows * REP_MAX_COLS, each malloc'd (NULL = "") */
+    uint8_t *flags;  /* EE_UI_AUDREP_BOLD ... per row */
+    int *keys;       /* per row: its session (Sessions tab), its event (log + NLOGS * merged event:
+                      * Users, Deleted Batches), else -1 */
+    uint32_t *order; /* display order: row indexes */
+    uint32_t nrows, cap;
+    int sort_col;    /* -1: built order */
+    int sort_asc;
+    CBuf summary;    /* lines, "\n" between */
+    char title[700];
+};
+
+#define REP_KEY(log, ev) ((int)(log) + EE_AUDIT_NLOGS * (int)(ev))
+
+static void rep_free_rows(EeUiAuditReport *r)
+{
+    uint32_t i;
+    int c;
+    for (i = 0; i < r->nrows; i++)
+    {
+        for (c = 0; c < REP_MAX_COLS; c++)
+        {
+            free(r->cells[(size_t)i * REP_MAX_COLS + c]);
+        }
+    }
+    free(r->cells);
+    free(r->flags);
+    free(r->keys);
+    free(r->order);
+    r->cells = NULL;
+    r->flags = NULL;
+    r->keys = NULL;
+    r->order = NULL;
+    r->nrows = r->cap = 0;
+}
+
+static void rep_columns(EeUiAuditReport *r,
+                        int n,
+                        const char *const *titles,
+                        const int *widths,
+                        const int *right)
+{
+    int c;
+    r->ncols = n < REP_MAX_COLS ? n : REP_MAX_COLS;
+    for (c = 0; c < r->ncols; c++)
+    {
+        r->col_title[c] = titles[c];
+        r->col_width[c] = widths[c];
+        r->col_right[c] = right[c];
+    }
+}
+
+/* a row of r->ncols cells (copied); 0 when out of memory */
+static int rep_add_row(EeUiAuditReport *r, uint8_t flags, int key, char cells[][REP_CELL])
+{
+    int c;
+    if (r->nrows == r->cap)
+    {
+        uint32_t nc = r->cap ? r->cap * 2 : 64;
+        char **pc = (char **)realloc(r->cells, (size_t)nc * REP_MAX_COLS * sizeof(char *));
+        uint8_t *pf;
+        int *pk;
+        if (pc == NULL)
+        {
+            return 0;
+        }
+        r->cells = pc;
+        if ((pf = (uint8_t *)realloc(r->flags, nc)) == NULL)
+        {
+            return 0;
+        }
+        r->flags = pf;
+        if ((pk = (int *)realloc(r->keys, (size_t)nc * sizeof(int))) == NULL)
+        {
+            return 0;
+        }
+        r->keys = pk;
+        r->cap = nc;
+    }
+    for (c = 0; c < REP_MAX_COLS; c++)
+    {
+        r->cells[(size_t)r->nrows * REP_MAX_COLS + c] =
+            (c < r->ncols && cells[c][0] != '\0') ? dup_utf8(cells[c]) : NULL;
+    }
+    r->flags[r->nrows] = flags;
+    r->keys[r->nrows] = key;
+    r->nrows++;
+    return 1;
+}
+
+/* built row @p row's cell */
+static const char *rep_cell(const EeUiAuditReport *r, uint32_t row, int col)
+{
+    const char *s = r->cells[(size_t)row * REP_MAX_COLS + col];
+    return s != NULL ? s : "";
+}
+
+static void rep_line(EeUiAuditReport *r, const char *line)
+{
+    if (r->summary.len > 0)
+    {
+        cb_cat(&r->summary, "\n", 1);
+    }
+    cb_cat(&r->summary, line, strlen(line));
+}
+
+/* Windows' Aud_SessionLabel: "Session 14 of 16 (Election session), <start> to <end>"; Hart:
+ * "Task 1 of 4, <name> (Election task), <start> to <end>" */
+static void session_label(const EeUiAudit *a, uint32_t si, char *out, size_t cap)
+{
+    const EeAuditSession *s = &a->acct.sessions[si];
+    char t0[48], t1[48];
+    time_text(s->start, t0, sizeof(t0));
+    time_text(s->end, t1, sizeof(t1));
+    if (a->acct.hart)
+    {
+        snprintf(out,
+                 cap,
+                 "Task %u of %u, %s (%s), %s to %s",
+                 si + 1,
+                 a->acct.nsessions,
+                 s->name != NULL ? s->name : "",
+                 session_kind(a, si),
+                 t0,
+                 t1);
+        return;
+    }
+    snprintf(out,
+             cap,
+             "Session %u of %u (%s), %s to %s",
+             si + 1,
+             a->acct.nsessions,
+             session_kind(a, si),
+             t0,
+             t1);
+}
+
+/* ---- Copies Check ---- */
+
+static int rep_build_copies(EeUiAuditReport *r)
+{
+    static const char *const k_titles[12] = {"Log",
+                                             "Copy",
+                                             "File",
+                                             "Printed",
+                                             "Election",
+                                             "First Event",
+                                             "Last Event",
+                                             "Events",
+                                             "New Events",
+                                             "Lacks: Outside Span",
+                                             "Lacks: Missing",
+                                             "Printed Incomplete"};
+    static const int k_widths[12] = {64, 56, 220, 150, 170, 150, 150, 70, 80, 124, 100, 120};
+    static const int k_right[12] = {0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1};
+    const EeUiAudit *a = r->a;
+    int li;
+    rep_columns(r, 12, k_titles, k_widths, k_right);
+    for (li = 0; li < EE_AUDIT_NLOGS; li++)
+    {
+        const EeAuditLog *log = log_of(a, li);
+        const char *name = log_name(log->kind);
+        uint32_t ci;
+        char line[1400], n1[32], n2[32], n3[32], leaf[400];
+        if (log->ncopies == 0)
+        {
+            continue;
+        }
+        for (ci = 0; ci < log->ncopies; ci++)
+        {
+            const EeAuditCopy *c = &log->copies[ci];
+            const EeAuditCopyCheck *k = &log->checks[ci];
+            char cells[REP_MAX_COLS][REP_CELL];
+            uint8_t fl = 0;
+            memset(cells, 0, sizeof(cells));
+            snprintf(cells[0], REP_CELL, "%s", name);
+            snprintf(cells[1], REP_CELL, "%u of %u", ci + 1, log->ncopies);
+            leaf_utf8(c->path, cells[2], REP_CELL);
+            if (c->missing_rows > 0)
+            {
+                fl |= EE_UI_AUDREP_RED;
+            }
+            if (c->printed != 0)
+            {
+                time_text(c->printed, cells[3], REP_CELL);
+            }
+            snprintf(cells[4], REP_CELL, "%s", c->election != NULL ? c->election : "");
+            if (k->events > 0)
+            {
+                time_text(k->first_ts, cells[5], REP_CELL);
+                time_text(k->last_ts, cells[6], REP_CELL);
+            }
+            count_text((int64_t)k->events, cells[7], REP_CELL);
+            count_text((int64_t)k->new_events, cells[8], REP_CELL);
+            count_text((int64_t)k->lacks_outside, cells[9], REP_CELL);
+            count_text((int64_t)k->lacks_missing, cells[10], REP_CELL);
+            count_text((int64_t)k->incomplete, cells[11], REP_CELL);
+            if (ci + 1 == log->ncopies)
+            {
+                fl |= EE_UI_AUDREP_BOLD;
+            }
+            if (k->lacks_missing > 0)
+            {
+                fl |= EE_UI_AUDREP_RED;
+            }
+            if (!rep_add_row(r, fl, -1, cells))
+            {
+                return 0;
+            }
+        }
+        /* the verdict on the final copy */
+        {
+            const EeAuditCopy *last = &log->copies[log->ncopies - 1];
+            const EeAuditCopyCheck *k = &log->checks[log->ncopies - 1];
+            leaf_utf8(last->path, leaf, sizeof(leaf));
+            count_text((int64_t)log->nevents, n3, sizeof(n3));
+            if (log->ncopies == 1)
+            {
+                snprintf(
+                    line,
+                    sizeof(line),
+                    "%s log: one copy (%s, %s events), so there is no earlier copy to compare it "
+                    "with.",
+                    name,
+                    leaf,
+                    n3);
+            }
+            else if (k->lacks_outside == 0 && k->lacks_missing == 0)
+            {
+                snprintf(
+                    line,
+                    sizeof(line),
+                    "%s log: the final copy (%s) contains every event of the %u earlier cop%s (%s "
+                    "events merged).",
+                    name,
+                    leaf,
+                    log->ncopies - 1,
+                    log->ncopies == 2 ? "y" : "ies",
+                    n3);
+            }
+            else if (k->lacks_missing == 0)
+            {
+                snprintf(
+                    line,
+                    sizeof(line),
+                    "%s log: the final copy (%s) lacks %s events that earlier copies hold, all "
+                    "outside its own time span (it was printed for a date range), so none is "
+                    "missing.",
+                    name,
+                    leaf,
+                    count_text((int64_t)k->lacks_outside, n1, sizeof(n1)));
+            }
+            else
+            {
+                snprintf(
+                    line,
+                    sizeof(line),
+                    "%s log: the final copy (%s) lacks %s events that earlier copies hold: %s "
+                    "outside its own time span (a copy printed for a date range) and %s inside it "
+                    "(missing).",
+                    name,
+                    leaf,
+                    count_text((int64_t)k->lacks_outside + k->lacks_missing, n1, sizeof(n1)),
+                    count_text((int64_t)k->lacks_outside, n2, sizeof(n2)),
+                    count_text((int64_t)k->lacks_missing, n3, sizeof(n3)));
+            }
+            rep_line(r, line);
+            for (ci = 0; ci + 1 < log->ncopies; ci++)
+            {
+                if (log->checks[ci].lacks_missing > 0)
+                {
+                    rep_line(
+                        r,
+                        "   An earlier copy lacks events inside its own time span: see the red "
+                        "rows.");
+                    break;
+                }
+            }
+            for (ci = 0; ci < log->ncopies; ci++)
+            {
+                uint32_t i, h;
+                if (log->checks[ci].incomplete == 0)
+                {
+                    continue;
+                }
+                for (i = 0; i < log->nevents; i++)
+                {
+                    const EeAuditCopy *wc;
+                    const EeAuditEvent *we;
+                    const EeAuditCopy *pc = &log->copies[ci];
+                    char t1[48];
+                    uint32_t page = 0;
+                    if ((log->events[i].partial & (1ull << ci)) == 0)
+                    {
+                        continue;
+                    }
+                    we = EeAudit_MergedEvent(log, i, &wc);
+                    for (h = 0; h + 1 < pc->nevents && page == 0; h++)
+                    {
+                        if (pc->events[h].ts == we->ts &&
+                            pc->events[h + 1].page > pc->events[h].page)
+                        {
+                            page = pc->events[h].page;
+                        }
+                    }
+                    leaf_utf8(pc->path, leaf, sizeof(leaf));
+                    /* (Windows' description is cut at 159 characters) */
+                    snprintf(
+                        line,
+                        sizeof(line),
+                        "   Copy %u (%s) printed the %s event \"%.159s\" with part of its text lost "
+                        "where it breaks from page %u to %u; copy %u prints it whole, so it is the "
+                        "same event, not missing.",
+                        ci + 1,
+                        leaf,
+                        time_text(we->ts, t1, sizeof(t1)),
+                        EeAudit_Desc(wc, we),
+                        page,
+                        page + 1,
+                        (unsigned)(wc - log->copies) + 1u);
+                    rep_line(r, line);
+                }
+            }
+            if (log->names_differ)
+            {
+                snprintf(line,
+                         sizeof(line),
+                         "   The %s log copies' headers name more than one election (see the "
+                         "Election column).",
+                         name);
+                rep_line(r, line);
+            }
+            for (ci = 0; ci < log->ncopies; ci++)
+            {
+                const EeAuditCopy *c = &log->copies[ci];
+                if (c->component != NULL && c->missing_rows == 0)
+                {
+                    snprintf(line,
+                             sizeof(line),
+                             "   Copy %u (%s): rows numbered 1 to %u, none missing.",
+                             ci + 1,
+                             c->component,
+                             c->nevents);
+                    rep_line(r, line);
+                }
+                else if (c->component != NULL)
+                {
+                    snprintf(
+                        line,
+                        sizeof(line),
+                        "   Copy %u (%s): %u row number%s missing from its numbering (shown in "
+                        "red).",
+                        ci + 1,
+                        c->component,
+                        c->missing_rows,
+                        c->missing_rows == 1 ? " is" : "s are");
+                    rep_line(r, line);
+                }
+            }
+        }
+    }
+    if (r->summary.len == 0)
+    {
+        rep_line(r, "No copies loaded.");
+    }
+    return 1;
+}
+
+/* ---- Ballot Accounting ---- */
+
+static int rep_build_sessions(EeUiAuditReport *r)
+{
+    static const char *const k_titles[9] = {"Session",
+                                            "Start",
+                                            "End",
+                                            "Started By",
+                                            "Batches",
+                                            "Counted",
+                                            "Ballots",
+                                            "Media Clears",
+                                            "Kind"};
+    static const int k_widths[9] = {64, 150, 150, 100, 70, 70, 80, 90, 220};
+    static const int k_right[9] = {1, 0, 0, 0, 1, 1, 1, 1, 0};
+    static const char *const k_hart_titles[8] =
+        {"Task", "Name", "First Opened", "Last Event", "vDrives", "Counted", "Ballots", "Kind"};
+    static const int k_hart_widths[8] = {48, 220, 150, 150, 70, 70, 80, 200};
+    static const int k_hart_right[8] = {1, 0, 0, 0, 1, 1, 1, 0};
+    const EeUiAudit *a = r->a;
+    int hart = a->acct.hart;
+    uint32_t si;
+    if (hart)
+    {
+        rep_columns(r, 8, k_hart_titles, k_hart_widths, k_hart_right);
+    }
+    else
+    {
+        rep_columns(r, 9, k_titles, k_widths, k_right);
+    }
+    for (si = 0; si < a->acct.nsessions; si++)
+    {
+        const EeAuditSession *s = &a->acct.sessions[si];
+        char cells[REP_MAX_COLS][REP_CELL];
+        const char *shown = (int)si == a->session ? " \xE2\x80\x94 shown" : "";
+        uint8_t fl = 0;
+        memset(cells, 0, sizeof(cells));
+        snprintf(cells[0], REP_CELL, "%u", si + 1);
+        if (hart)
+        {
+            snprintf(cells[1], REP_CELL, "%s", s->name != NULL ? s->name : "");
+            time_text(s->start, cells[2], REP_CELL);
+            time_text(s->end, cells[3], REP_CELL);
+            count_text((int64_t)s->nbatches, cells[4], REP_CELL);
+            count_text((int64_t)s->counted, cells[5], REP_CELL);
+            count_text(s->ballots, cells[6], REP_CELL);
+            snprintf(cells[7], REP_CELL, "%s%s", session_kind(a, si), shown);
+        }
+        else
+        {
+            time_text(s->start, cells[1], REP_CELL);
+            time_text(s->end, cells[2], REP_CELL);
+            snprintf(cells[3], REP_CELL, "%s", s->after_clear ? "Full clear" : "Start of log");
+            count_text((int64_t)s->nbatches, cells[4], REP_CELL);
+            count_text((int64_t)s->counted, cells[5], REP_CELL);
+            count_text(s->ballots, cells[6], REP_CELL);
+            count_text((int64_t)s->nclears, cells[7], REP_CELL);
+            snprintf(cells[8], REP_CELL, "%s%s", session_kind(a, si), shown);
+        }
+        if ((int)si == a->acct.election_session)
+        {
+            fl |= EE_UI_AUDREP_BOLD;
+        }
+        else if (s->test || s->nbatches == 0)
+        {
+            fl |= EE_UI_AUDREP_GREY;
+        }
+        if (!rep_add_row(r, fl, (int)si, cells))
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+typedef struct PlaceSum
+{
+    const char *place;
+    int vote_type;
+    uint32_t counted;
+    int64_t ballots;
+    uint32_t removed;
+    uint32_t replaced;
+    uint32_t deleted;
+} PlaceSum;
+
+static int rep_build_places(EeUiAuditReport *r, const EeAuditSession *s)
+{
+    static const char *const k_titles[7] = {"Poll Place",
+                                            "Vote Type",
+                                            "Batches Counted",
+                                            "Ballots",
+                                            "Removed by Media Clears",
+                                            "Replaced",
+                                            "Deleted at Scanner"};
+    static const int k_widths[7] = {260, 110, 110, 90, 160, 80, 130};
+    static const int k_right[7] = {0, 0, 1, 1, 1, 1, 1};
+    static const char *const k_hart_titles[5] = {"Polling Place",
+                                                 "Vote Type",
+                                                 "vDrives Counted",
+                                                 "Ballots",
+                                                 "Read Again"};
+    const EeUiAudit *a = r->a;
+    int hart = a->acct.hart;
+    PlaceSum *sums = NULL, tot;
+    uint32_t nsums = 0, i, k;
+    int ok = 1;
+    rep_columns(r, hart ? 5 : 7, hart ? k_hart_titles : k_titles, k_widths, k_right);
+    memset(&tot, 0, sizeof(tot));
+    if (s->nbatches > 0 && (sums = (PlaceSum *)calloc(s->nbatches, sizeof(PlaceSum))) == NULL)
+    {
+        return 0;
+    }
+    for (i = s->first_batch; i < s->first_batch + s->nbatches; i++)
+    {
+        const EeAuditBatch *b = &a->acct.batches[i];
+        for (k = 0; k < nsums && strcmp(sums[k].place, b->place) != 0; k++)
+        {
+        }
+        if (k == nsums)
+        {
+            sums[nsums].place = b->place;
+            sums[nsums].vote_type = b->vote_type;
+            nsums++;
+        }
+        if (b->status == EE_AUDIT_BATCH_COUNTED)
+        {
+            sums[k].counted++;
+            sums[k].ballots += b->ballots;
+        }
+        else if (b->status == EE_AUDIT_BATCH_CLEARED)
+        {
+            sums[k].removed++;
+        }
+        else if (b->status == EE_AUDIT_BATCH_DELETED)
+        {
+            sums[k].deleted++;
+        }
+        else
+        {
+            sums[k].replaced++;
+        }
+    }
+    for (k = 0; k <= nsums && ok; k++)
+    {
+        const PlaceSum *p = k < nsums ? &sums[k] : &tot;
+        char cells[REP_MAX_COLS][REP_CELL];
+        memset(cells, 0, sizeof(cells));
+        if (k < nsums)
+        {
+            snprintf(cells[0],
+                     REP_CELL,
+                     "%s",
+                     p->place != NULL && p->place[0] != '\0' ? p->place : "(none named)");
+            vote_type_name(p->vote_type, cells[1], REP_CELL);
+            tot.counted += p->counted;
+            tot.ballots += p->ballots;
+            tot.removed += p->removed;
+            tot.replaced += p->replaced;
+            tot.deleted += p->deleted;
+        }
+        else
+        {
+            snprintf(cells[0],
+                     REP_CELL,
+                     hart ? "Total (%u polling places)" : "Total (%u poll places)",
+                     nsums);
+        }
+        count_text((int64_t)p->counted, cells[2], REP_CELL);
+        count_text(p->ballots, cells[3], REP_CELL);
+        count_text((int64_t)(hart ? p->replaced : p->removed), cells[4], REP_CELL);
+        if (!hart)
+        {
+            count_text((int64_t)p->replaced, cells[5], REP_CELL);
+            count_text((int64_t)p->deleted, cells[6], REP_CELL);
+        }
+        ok = rep_add_row(r, k < nsums ? 0 : EE_UI_AUDREP_TOTAL, -1, cells);
+    }
+    free(sums);
+    return ok;
+}
+
+static int rep_build_vote_types(EeUiAuditReport *r, const EeAuditSession *s)
+{
+    static const char *const k_titles[4] = {"Vote Type", "Batches Counted", "Ballots", "Share"};
+    static const char *const k_hart_titles[4] = {"Vote Type",
+                                                 "vDrives Counted",
+                                                 "Ballots",
+                                                 "Share"};
+    static const int k_widths[4] = {160, 120, 100, 80};
+    static const int k_right[4] = {0, 1, 1, 1};
+    static const int k_order[EE_AUDIT_VT_COUNT] = {EE_AUDIT_VT_EARLY,
+                                                   EE_AUDIT_VT_ELECTION_DAY,
+                                                   EE_AUDIT_VT_MAIL,
+                                                   EE_AUDIT_VT_PROVISIONAL,
+                                                   EE_AUDIT_VT_OTHER};
+    const EeUiAudit *a = r->a;
+    uint32_t counted[EE_AUDIT_VT_COUNT] = {0}, total_counted = 0, i;
+    int k;
+    rep_columns(r, 4, a->acct.hart ? k_hart_titles : k_titles, k_widths, k_right);
+    for (i = s->first_batch; i < s->first_batch + s->nbatches; i++)
+    {
+        const EeAuditBatch *b = &a->acct.batches[i];
+        if (b->status == EE_AUDIT_BATCH_COUNTED && b->vote_type >= 0 &&
+            b->vote_type < EE_AUDIT_VT_COUNT)
+        {
+            counted[b->vote_type]++;
+            total_counted++;
+        }
+    }
+    for (k = 0; k <= EE_AUDIT_VT_COUNT; k++)
+    {
+        char cells[REP_MAX_COLS][REP_CELL];
+        int64_t ballots = k < EE_AUDIT_VT_COUNT ? s->ballots_vt[k_order[k]] : s->ballots;
+        memset(cells, 0, sizeof(cells));
+        if (k < EE_AUDIT_VT_COUNT && counted[k_order[k]] == 0 && ballots == 0)
+        {
+            continue;
+        }
+        if (k < EE_AUDIT_VT_COUNT)
+        {
+            vote_type_name(k_order[k], cells[0], REP_CELL);
+        }
+        else
+        {
+            snprintf(cells[0], REP_CELL, "Total");
+        }
+        count_text((int64_t)(k < EE_AUDIT_VT_COUNT ? counted[k_order[k]] : total_counted),
+                   cells[1],
+                   REP_CELL);
+        count_text(ballots, cells[2], REP_CELL);
+        if (s->ballots > 0)
+        {
+            snprintf(cells[3], REP_CELL, "%.1f%%", 100.0 * (double)ballots / (double)s->ballots);
+        }
+        if (!rep_add_row(r, k < EE_AUDIT_VT_COUNT ? 0 : EE_UI_AUDREP_TOTAL, -1, cells))
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Hart: VerityCentral's vDrives and VerityCount's reads of them */
+static int rep_build_transfers(EeUiAuditReport *r)
+{
+    static const char *const k_titles[8] = {"Written",
+                                            "Central Batches",
+                                            "Ballots Written",
+                                            "vDrive ID",
+                                            "Read Into Count",
+                                            "Ballots Read",
+                                            "Difference",
+                                            "Status"};
+    static const int k_widths[8] = {150, 200, 110, 190, 150, 100, 80, 260};
+    static const int k_right[8] = {0, 0, 1, 0, 0, 1, 1, 0};
+    const EeUiAudit *a = r->a;
+    uint32_t i;
+    rep_columns(r, 8, k_titles, k_widths, k_right);
+    for (i = 0; i < a->acct.ntransfers; i++)
+    {
+        const EeAuditTransfer *t = &a->acct.transfers[i];
+        char cells[REP_MAX_COLS][REP_CELL];
+        uint8_t fl = 0;
+        memset(cells, 0, sizeof(cells));
+        time_text(t->ts, cells[0], REP_CELL);
+        snprintf(cells[1], REP_CELL, "%s", t->batches != NULL ? t->batches : "");
+        count_text(t->ballots, cells[2], REP_CELL);
+        snprintf(cells[3],
+                 REP_CELL,
+                 "%s",
+                 t->device != NULL ? t->device : "(no vDrive closed logged)");
+        if (t->read_batch >= 0)
+        {
+            time_text(a->acct.batches[t->read_batch].ts, cells[4], REP_CELL);
+            count_text(t->read_ballots, cells[5], REP_CELL);
+            snprintf(cells[6], REP_CELL, "%+lld", (long long)(t->read_ballots - t->ballots));
+        }
+        switch (t->status)
+        {
+            case EE_AUDIT_XFER_MATCHED:
+                snprintf(cells[7],
+                         REP_CELL,
+                         "%s",
+                         t->by_count ? "Match (by ballots and time: no vDrive ID logged)"
+                                     : "Match");
+                break;
+            case EE_AUDIT_XFER_DIFFERS:
+                snprintf(cells[7], REP_CELL, "Differs");
+                fl |= EE_UI_AUDREP_RED;
+                break;
+            case EE_AUDIT_XFER_UNREAD:
+                snprintf(cells[7], REP_CELL, "No read of this vDrive in the VerityCount log");
+                fl |= EE_UI_AUDREP_RED;
+                break;
+            default:
+                snprintf(cells[7], REP_CELL, "No VerityCount log loaded");
+                break;
+        }
+        if (!rep_add_row(r, fl, -1, cells))
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int rep_build_clears(EeUiAuditReport *r, const EeAuditSession *s)
+{
+    static const char *const k_titles[9] = {"Cleared At",
+                                            "Media",
+                                            "Device",
+                                            "Poll Place",
+                                            "Batches Removed",
+                                            "Ballots Removed",
+                                            "Places on Media",
+                                            "Total If None Removed",
+                                            "Total If All Places Removed"};
+    static const int k_widths[9] = {140, 50, 96, 170, 120, 110, 110, 150, 180};
+    static const int k_right[9] = {0, 1, 0, 0, 1, 1, 1, 1, 1};
+    const EeUiAudit *a = r->a;
+    uint32_t i;
+    rep_columns(r, 9, k_titles, k_widths, k_right);
+    for (i = s->first_clear; i < s->first_clear + s->nclears; i++)
+    {
+        const EeAuditMediaClear *mc = &a->acct.clears[i];
+        char cells[REP_MAX_COLS][REP_CELL];
+        memset(cells, 0, sizeof(cells));
+        time_text(mc->ts, cells[0], REP_CELL);
+        snprintf(cells[1], REP_CELL, "%d", mc->media);
+        snprintf(cells[2],
+                 REP_CELL,
+                 "%s",
+                 mc->device == 1   ? "Central count"
+                 : mc->device == 2 ? "Poll place"
+                                   : "Not named");
+        if (mc->place != NULL)
+        {
+            snprintf(cells[3], REP_CELL, "%s", mc->place);
+        }
+        else
+        {
+            snprintf(cells[3],
+                     REP_CELL,
+                     "%s",
+                     mc->places == 0 ? "(no batches on this media)"
+                                     : "(not known: nothing removed)");
+        }
+        count_text((int64_t)mc->removed, cells[4], REP_CELL);
+        count_text(mc->removed_ballots, cells[5], REP_CELL);
+        count_text((int64_t)mc->places, cells[6], REP_CELL);
+        count_text(s->ballots + mc->removed_ballots, cells[7], REP_CELL);
+        count_text(s->ballots - (mc->all_ballots - mc->removed_ballots), cells[8], REP_CELL);
+        if (!rep_add_row(r, 0, -1, cells))
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* the batches deleted at the scanner in the session shown: what each removed, the scanner and
+ * load the deletion came in, and a later batch of the same poll place and ballot count */
+static int rep_build_deleted(EeUiAuditReport *r)
+{
+    static const char *const k_titles[10] = {"Deleted At",
+                                             "Batch Name",
+                                             "Scanner (Machine SN)",
+                                             "Media (Poll ID)",
+                                             "Came In Load",
+                                             "Batches Found",
+                                             "New Batches in Load",
+                                             "Loaded Earlier",
+                                             "Ballots Removed",
+                                             "Possibly Scanned Again As"};
+    static const int k_widths[10] = {140, 220, 140, 110, 140, 100, 150, 190, 110, 300};
+    static const int k_right[10] = {0, 0, 0, 0, 0, 1, 0, 0, 1, 0};
+    const EeUiAudit *a = r->a;
+    const EeAuditAccounting *acct = &a->acct;
+    uint32_t i;
+    rep_columns(r, 10, k_titles, k_widths, k_right);
+    for (i = 0; i < acct->machine_deleted; i++)
+    {
+        const EeAuditDeletion *x = &acct->deletions[i];
+        char cells[REP_MAX_COLS][REP_CELL], t1[48], n1[32];
+        if (a->session >= 0 && x->session != (uint32_t)a->session)
+        {
+            continue;
+        }
+        memset(cells, 0, sizeof(cells));
+        time_text(x->ts, cells[0], REP_CELL);
+        snprintf(cells[1], REP_CELL, "%s", x->name != NULL ? x->name : "");
+        snprintf(cells[2], REP_CELL, "%s", x->machine != NULL ? x->machine : "(not logged)");
+        if (x->media >= 0)
+        {
+            snprintf(cells[3], REP_CELL, "%d (%lld)", x->media, (long long)x->poll_id);
+        }
+        if (x->load != UINT32_MAX)
+        {
+            time_text(x->load_ts, cells[4], REP_CELL);
+            if (x->load_found > 0)
+            {
+                snprintf(cells[5], REP_CELL, "%u", x->load_found);
+            }
+            snprintf(cells[6],
+                     REP_CELL,
+                     "%u (%s ballots)",
+                     x->load_new,
+                     count_text(x->load_new_ballots, n1, sizeof(n1)));
+        }
+        if (x->batch >= 0)
+        {
+            const EeAuditBatch *b = &acct->batches[x->batch];
+            snprintf(cells[7], REP_CELL, "%s, ID %u", time_text(b->ts, t1, sizeof(t1)), b->id);
+            count_text(b->ballots, cells[8], REP_CELL);
+        }
+        else
+        {
+            snprintf(cells[7], REP_CELL, "Not loaded");
+            snprintf(cells[8], REP_CELL, "0");
+        }
+        if (x->rescan >= 0)
+        {
+            const EeAuditBatch *b = &acct->batches[x->rescan];
+            snprintf(cells[9],
+                     REP_CELL,
+                     "%.300s at %s (%s ballots)",
+                     b->name != NULL ? b->name : "",
+                     time_text(b->ts, t1, sizeof(t1)),
+                     count_text(b->ballots, n1, sizeof(n1)));
+        }
+        if (!rep_add_row(r,
+                         x->batch >= 0 ? 0 : EE_UI_AUDREP_GREY,
+                         REP_KEY(acct->log, x->event),
+                         cells))
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Hart: tasks, the election task, the task shown, rejected vDrives and the Central transfers */
+static void rep_hart_acct_summary(EeUiAuditReport *r)
+{
+    const EeUiAudit *a = r->a;
+    const EeAuditAccounting *acct = &a->acct;
+    char line[1400], lab[600], n1[32], n2[32], n3[32], n4[32], n5[32], n6[32];
+    uint32_t si, tests = 0, differ = 0;
+    for (si = 0; si < acct->nsessions; si++)
+    {
+        tests += acct->sessions[si].test ? 1u : 0u;
+    }
+    snprintf(
+        line,
+        sizeof(line),
+        "The VerityCount log shows %u task%s (%u test task%s, told by name) and %s vDrive%s read "
+        "(State Read).",
+        acct->nsessions,
+        acct->nsessions == 1 ? "" : "s",
+        tests,
+        tests == 1 ? "" : "s",
+        count_text((int64_t)acct->nbatches, n1, sizeof(n1)),
+        acct->nbatches == 1 ? "" : "s");
+    rep_line(r, line);
+    if (acct->election_session >= 0)
+    {
+        const EeAuditSession *s = &acct->sessions[acct->election_session];
+        session_label(a, (uint32_t)acct->election_session, lab, sizeof(lab));
+        snprintf(
+            line,
+            sizeof(line),
+            "Election task (the official task read into last): %s. %s ballots on %s vDrives (by "
+            "polling place name: early voting %s, Election Day %s, mail %s, other %s).",
+            lab,
+            count_text(s->ballots, n1, sizeof(n1)),
+            count_text((int64_t)s->counted, n2, sizeof(n2)),
+            count_text(s->ballots_vt[EE_AUDIT_VT_EARLY], n3, sizeof(n3)),
+            count_text(s->ballots_vt[EE_AUDIT_VT_ELECTION_DAY], n4, sizeof(n4)),
+            count_text(s->ballots_vt[EE_AUDIT_VT_MAIL], n5, sizeof(n5)),
+            count_text(s->ballots_vt[EE_AUDIT_VT_PROVISIONAL] + s->ballots_vt[EE_AUDIT_VT_OTHER],
+                       n6,
+                       sizeof(n6)));
+    }
+    else
+    {
+        snprintf(line,
+                 sizeof(line),
+                 "No official task (a name without a test word) had vDrives read.");
+    }
+    rep_line(r, line);
+    if (a->session >= 0 && a->session != acct->election_session)
+    {
+        session_label(a, (uint32_t)a->session, lab, sizeof(lab));
+        snprintf(line, sizeof(line), "Shown in vDrive Reads and these tabs: %s.", lab);
+        rep_line(r, line);
+    }
+    if (acct->rejected > 0)
+    {
+        snprintf(line,
+                 sizeof(line),
+                 "%u vDrive%s rejected (not counted).",
+                 acct->rejected,
+                 acct->rejected == 1 ? " was" : "s were");
+        rep_line(r, line);
+    }
+    for (si = 0; si < acct->ntransfers; si++)
+    {
+        differ += acct->transfers[si].status == EE_AUDIT_XFER_DIFFERS ||
+                  acct->transfers[si].status == EE_AUDIT_XFER_UNREAD;
+    }
+    if (acct->ntransfers > 0)
+    {
+        snprintf(
+            line,
+            sizeof(line),
+            "VerityCentral wrote %u vDrive%s of CVRs; %u %s not read into VerityCount with the "
+            "same ballots (Central Transfers tab).",
+            acct->ntransfers,
+            acct->ntransfers == 1 ? "" : "s",
+            differ,
+            differ == 1 ? "was" : "were");
+        rep_line(r, line);
+    }
+    rep_line(
+        r,
+        "Ballots are each vDrive read's Ballot count. A vDrive read into a task again replaces "
+        "its earlier read. Test tasks are told by name (Edit \xE2\x86\x92 Options\xE2\x80\xA6).");
+}
+
+/* the lines above the accounting tabs: sessions, the election session and the session shown,
+ * the media clears' other readings, and the load errors (Windows' AudRep_AcctSummary) */
+static void rep_acct_summary(EeUiAuditReport *r)
+{
+    const EeUiAudit *a = r->a;
+    const EeAuditAccounting *acct = &a->acct;
+    char line[1400], lab[600], n1[32], n2[32], n3[32], n4[32], n5[32], n6[32];
+    uint32_t si, tests = 0;
+    if (acct->hart)
+    {
+        rep_hart_acct_summary(r);
+        return;
+    }
+    for (si = 0; si < acct->nsessions; si++)
+    {
+        tests += acct->sessions[si].test && acct->sessions[si].nbatches > 0 ? 1u : 0u;
+    }
+    snprintf(line,
+             sizeof(line),
+             "The Election log shows %u session%s (each full clear starts one; %u L&A test "
+             "session%s), %s batch commits and %u media clear%s.",
+             acct->nsessions,
+             acct->nsessions == 1 ? "" : "s",
+             tests,
+             tests == 1 ? "" : "s",
+             count_text((int64_t)acct->nbatches, n1, sizeof(n1)),
+             acct->nclears,
+             acct->nclears == 1 ? "" : "s");
+    rep_line(r, line);
+    if (acct->election_session >= 0)
+    {
+        const EeAuditSession *s = &acct->sessions[acct->election_session];
+        session_label(a, (uint32_t)acct->election_session, lab, sizeof(lab));
+        snprintf(
+            line,
+            sizeof(line),
+            "Election session: %s. %s ballots in %s batches still loaded at its end (early voting "
+            "%s, Election Day %s, mail %s, provisional and other %s).",
+            lab,
+            count_text(s->ballots, n1, sizeof(n1)),
+            count_text((int64_t)s->counted, n2, sizeof(n2)),
+            count_text(s->ballots_vt[EE_AUDIT_VT_EARLY], n3, sizeof(n3)),
+            count_text(s->ballots_vt[EE_AUDIT_VT_ELECTION_DAY], n4, sizeof(n4)),
+            count_text(s->ballots_vt[EE_AUDIT_VT_MAIL], n5, sizeof(n5)),
+            count_text(s->ballots_vt[EE_AUDIT_VT_PROVISIONAL] + s->ballots_vt[EE_AUDIT_VT_OTHER],
+                       n6,
+                       sizeof(n6)));
+    }
+    else
+    {
+        snprintf(line, sizeof(line), "No session loaded batches other than L&A test decks.");
+    }
+    rep_line(r, line);
+    if (a->session >= 0 && a->session != acct->election_session)
+    {
+        session_label(a, (uint32_t)a->session, lab, sizeof(lab));
+        snprintf(line, sizeof(line), "Shown in Ballot Batches and these tabs: %s.", lab);
+        rep_line(r, line);
+    }
+    if (a->session >= 0 && acct->sessions[a->session].nclears > 0)
+    {
+        const EeAuditSession *s = &acct->sessions[a->session];
+        int64_t none = s->ballots, every = s->ballots;
+        for (si = s->first_clear; si < s->first_clear + s->nclears; si++)
+        {
+            none += acct->clears[si].removed_ballots;
+            every -= acct->clears[si].all_ballots - acct->clears[si].removed_ballots;
+        }
+        snprintf(
+            line,
+            sizeof(line),
+            "Media clears: the session holds %s ballots with each clear removing the poll place "
+            "loaded next; %s had they removed nothing, %s had each removed every poll place's "
+            "batches on its media.",
+            count_text(s->ballots, n3, sizeof(n3)),
+            count_text(none, n1, sizeof(n1)),
+            count_text(every, n2, sizeof(n2)));
+        rep_line(r, line);
+    }
+    if (acct->machine_deleted > 0)
+    {
+        int64_t gone = 0;
+        uint32_t k;
+        for (k = 0; k < acct->nbatches; k++)
+        {
+            if (acct->batches[k].status == EE_AUDIT_BATCH_DELETED)
+            {
+                gone += acct->batches[k].ballots;
+            }
+        }
+        snprintf(line,
+                 sizeof(line),
+                 "%s batch%s deleted at the scanner (\"Committing Machine Deleted Batch\"): %u had "
+                 "been loaded, and their %s ballots no longer count (see the Deleted Batches tab).",
+                 count_text((int64_t)acct->machine_deleted, n1, sizeof(n1)),
+                 acct->machine_deleted == 1 ? " was" : "es were",
+                 acct->machine_deleted_hits,
+                 count_text(gone, n2, sizeof(n2)));
+        rep_line(r, line);
+        if (acct->machine_deleted_hits > 0)
+        {
+            uint32_t named = 0, rescans = 0;
+            for (k = 0; k < acct->machine_deleted; k++)
+            {
+                const EeAuditDeletion *x = &acct->deletions[k];
+                if (x->batch >= 0)
+                {
+                    named += x->machine != NULL ? 1u : 0u;
+                    rescans += x->rescan >= 0 ? 1u : 0u;
+                }
+            }
+            snprintf(
+                line,
+                sizeof(line),
+                "How: a deletion is logged when a later media of the same scanner is loaded, so "
+                "the batches were deleted on the scanner after their media had been exported and "
+                "loaded, and the next media carried the deletion. %u of the %u loaded batches "
+                "deleted name the scanner (\"Reloading media with images \xE2\x80\xA6 Machine "
+                "SN\"). %u ha%s a later batch of the same poll place and ballot count, possibly "
+                "the same ballots scanned again (a hint only: many batches hold the same count).",
+                named,
+                acct->machine_deleted_hits,
+                rescans,
+                rescans == 1 ? "s" : "ve");
+            rep_line(r, line);
+        }
+    }
+    if (acct->previously_loaded > 0)
+    {
+        snprintf(line,
+                 sizeof(line),
+                 "%s batch%s reported as \"previously loaded\" (not loaded again).",
+                 count_text((int64_t)acct->previously_loaded, n1, sizeof(n1)),
+                 acct->previously_loaded == 1 ? " was" : "es were");
+        rep_line(r, line);
+    }
+    if (acct->sheet_errors > 0)
+    {
+        snprintf(line,
+                 sizeof(line),
+                 "%s ballot sheet load errors (%s sheet IDs).",
+                 count_text((int64_t)acct->sheet_errors, n2, sizeof(n2)),
+                 count_text((int64_t)acct->sheet_error_ids, n3, sizeof(n3)));
+        rep_line(r, line);
+    }
+    rep_line(r, "Ballots are each commit's Number of Ballots: ballots, not ballot sheets.");
+}
+
+static int rep_build_acct(EeUiAuditReport *r)
+{
+    static const EeAuditSession k_empty;
+    const EeUiAudit *a = r->a;
+    const EeAuditSession *s;
+    if (!a->have_acct || (log_of(a, a->acct.log)->ncopies == 0 && a->acct.ntransfers == 0))
+    {
+        static const char *const k_t[1] = {"Ballot Accounting"};
+        static const int k_w[1] = {400};
+        static const int k_r[1] = {0};
+        rep_columns(r, 1, k_t, k_w, k_r);
+        rep_line(r,
+                 is_hart(a)
+                     ? "No VerityCount log is loaded: the ballot accounting comes from its vDrive "
+                       "reads."
+                     : "No Election log is loaded: the ballot accounting comes from the Election "
+                       "log.");
+        return 1;
+    }
+    rep_acct_summary(r);
+    s = a->session >= 0 ? &a->acct.sessions[a->session] : &k_empty;
+    switch (r->tab)
+    {
+        case EE_UI_AUDTAB_PLACES:
+            return rep_build_places(r, s);
+        case EE_UI_AUDTAB_VOTETYPES:
+            return rep_build_vote_types(r, s);
+        case EE_UI_AUDTAB_CLEARS:
+            return a->acct.hart ? rep_build_transfers(r) : rep_build_clears(r, s);
+        case EE_UI_AUDTAB_DELETED:
+            return rep_build_deleted(r);
+        default:
+            return rep_build_sessions(r);
+    }
+}
+
+/* ---- Users and Workstations ---- */
+
+#define USER_MAX_ITEMS 24
+
+typedef struct UserSum
+{
+    const char *user;
+    uint32_t events[EE_AUDIT_NLOGS];
+    int64_t first, last;
+    uint32_t first_log, first_event;
+    const char *modules[USER_MAX_ITEMS];
+    uint32_t nmodules;
+    char stations[USER_MAX_ITEMS][40];
+    uint32_t nstations;
+} UserSum;
+
+/* the workstation an event names ("... on WORKSTATION-11.", "from machine TCC12"), or 0
+ * (Windows' Aud_Workstation) */
+static int workstation(const char *d, char *out, size_t cap)
+{
+    const char *p = strstr(d, " from machine ");
+    const char *best = NULL;
+    size_t n = 0;
+    if (p != NULL)
+    {
+        best = p + 14;
+    }
+    else
+    {
+        for (p = strstr(d, " on "); p != NULL; p = strstr(p + 1, " on "))
+        {
+            const char *q = p + 4;
+            int digit = 0;
+            size_t k = 0;
+            while ((q[k] >= 'A' && q[k] <= 'Z') || (q[k] >= '0' && q[k] <= '9') || q[k] == '-' ||
+                   q[k] == '_')
+            {
+                digit = digit || (q[k] >= '0' && q[k] <= '9') || q[k] == '-';
+                k++;
+            }
+            if (k >= 3 && digit && (q[k] == '\0' || q[k] == '.' || q[k] == ' ' || q[k] == ','))
+            {
+                best = q;
+            }
+        }
+    }
+    if (best == NULL)
+    {
+        return 0;
+    }
+    while (best[n] != '\0' && best[n] != ' ' && best[n] != '.' && best[n] != ',' && n + 1 < cap)
+    {
+        n++;
+    }
+    memcpy(out, best, n);
+    out[n] = '\0';
+    return n > 0;
+}
+
+/* @p items joined with ", " into @p out */
+static void join_items(const char *const *items, uint32_t n, char *out, size_t cap)
+{
+    uint32_t k;
+    out[0] = '\0';
+    for (k = 0; k < n; k++)
+    {
+        if (k > 0)
+        {
+            cat(out, cap, ", ");
+        }
+        cat(out, cap, items[k]);
+    }
+}
+
+static int rep_build_users(EeUiAuditReport *r)
+{
+    static const char *const k_titles[8] = {"User Id",
+                                            "Events",
+                                            "Election Log",
+                                            "Admin Log",
+                                            "First",
+                                            "Last",
+                                            "Modules",
+                                            "Workstations"};
+    static const int k_widths[8] = {120, 80, 90, 80, 150, 150, 330, 230};
+    static const int k_right[8] = {0, 1, 1, 1, 0, 0, 0, 0};
+    /* Hart: one count per component log; the Device ID is the workstation */
+    static const char *const k_hart_titles[9] = {"User",
+                                                 "Events",
+                                                 "VerityCount",
+                                                 "VerityCentral",
+                                                 "VerityData",
+                                                 "VerityBuild",
+                                                 "First",
+                                                 "Last",
+                                                 "Device IDs"};
+    static const int k_hart_widths[9] = {120, 70, 90, 100, 90, 90, 150, 150, 300};
+    static const int k_hart_right[9] = {0, 1, 1, 1, 1, 1, 0, 0, 0};
+    const EeUiAudit *a = r->a;
+    int hart = is_hart(a);
+    UserSum *sums = NULL;
+    uint32_t nsums = 0, cap = 0, i, k;
+    int li;
+    char all_stations[USER_MAX_ITEMS * 2][40];
+    const char *all_ptrs[USER_MAX_ITEMS * 2];
+    uint32_t nall = 0;
+    char line[3000], list[2000];
+    rep_columns(r,
+                hart ? 9 : 8,
+                hart ? k_hart_titles : k_titles,
+                hart ? k_hart_widths : k_widths,
+                hart ? k_hart_right : k_right);
+    for (li = 0; li < EE_AUDIT_NLOGS; li++)
+    {
+        const EeAuditLog *log = log_of(a, li);
+        for (i = log->nevents; i-- > 0;) /* oldest first */
+        {
+            const EeAuditCopy *c;
+            const EeAuditEvent *e = EeAudit_MergedEvent(log, i, &c);
+            const char *user = EeAudit_Str(c, e->user);
+            const char *module = EeAudit_Str(c, e->module);
+            char ws[40];
+            UserSum *u = NULL;
+            if (user[0] == '\0')
+            {
+                continue;
+            }
+            for (k = 0; k < nsums; k++)
+            {
+                if (strcmp(sums[k].user, user) == 0)
+                {
+                    u = &sums[k];
+                    break;
+                }
+            }
+            if (u == NULL)
+            {
+                if (nsums == cap)
+                {
+                    uint32_t nc = cap ? cap * 2 : 32;
+                    UserSum *p = (UserSum *)realloc(sums, nc * sizeof(UserSum));
+                    if (p == NULL)
+                    {
+                        free(sums);
+                        return 0;
+                    }
+                    sums = p;
+                    cap = nc;
+                }
+                u = &sums[nsums++];
+                memset(u, 0, sizeof(*u));
+                u->user = user;
+                u->first = e->ts;
+                u->first_log = (uint32_t)li;
+                u->first_event = i;
+                u->last = e->ts;
+            }
+            u->events[li]++;
+            if (e->ts < u->first)
+            {
+                u->first = e->ts;
+                u->first_log = (uint32_t)li;
+                u->first_event = i;
+            }
+            u->last = e->ts > u->last ? e->ts : u->last;
+            for (k = 0; k < u->nmodules && strcmp(u->modules[k], module) != 0; k++)
+            {
+            }
+            if (k == u->nmodules && u->nmodules < USER_MAX_ITEMS && module[0] != '\0')
+            {
+                u->modules[u->nmodules++] = module;
+            }
+            if (workstation(EeAudit_Desc(c, e), ws, sizeof(ws)))
+            {
+                for (k = 0; k < u->nstations && strcmp(u->stations[k], ws) != 0; k++)
+                {
+                }
+                if (k == u->nstations && u->nstations < USER_MAX_ITEMS)
+                {
+                    snprintf(u->stations[u->nstations++], 40, "%s", ws);
+                }
+                for (k = 0; k < nall && strcmp(all_stations[k], ws) != 0; k++)
+                {
+                }
+                if (k == nall && nall < USER_MAX_ITEMS * 2)
+                {
+                    snprintf(all_stations[nall++], 40, "%s", ws);
+                }
+            }
+        }
+    }
+    for (i = 0; i < nsums; i++)
+    {
+        const UserSum *u = &sums[i];
+        const char *st[USER_MAX_ITEMS];
+        char cells[REP_MAX_COLS][REP_CELL];
+        memset(cells, 0, sizeof(cells));
+        snprintf(cells[0], REP_CELL, "%s", u->user);
+        if (hart)
+        {
+            count_text((int64_t)u->events[2] + u->events[3] + u->events[4] + u->events[5],
+                       cells[1],
+                       REP_CELL);
+            count_text((int64_t)u->events[2], cells[2], REP_CELL);
+            count_text((int64_t)u->events[3], cells[3], REP_CELL);
+            count_text((int64_t)u->events[4], cells[4], REP_CELL);
+            count_text((int64_t)u->events[5], cells[5], REP_CELL);
+            time_text(u->first, cells[6], REP_CELL);
+            time_text(u->last, cells[7], REP_CELL);
+            join_items(u->modules, u->nmodules, cells[8], REP_CELL);
+        }
+        else
+        {
+            count_text((int64_t)u->events[0] + u->events[1], cells[1], REP_CELL);
+            count_text((int64_t)u->events[0], cells[2], REP_CELL);
+            count_text((int64_t)u->events[1], cells[3], REP_CELL);
+            time_text(u->first, cells[4], REP_CELL);
+            time_text(u->last, cells[5], REP_CELL);
+            join_items(u->modules, u->nmodules, cells[6], REP_CELL);
+            for (k = 0; k < u->nstations; k++)
+            {
+                st[k] = u->stations[k];
+            }
+            join_items(st, u->nstations, cells[7], REP_CELL);
+        }
+        if (!rep_add_row(r, 0, REP_KEY(u->first_log, u->first_event), cells))
+        {
+            free(sums);
+            return 0;
+        }
+    }
+    snprintf(line, sizeof(line), "%u user%s in these logs.", nsums, nsums == 1 ? "" : "s");
+    if (nall > 0)
+    {
+        for (k = 0; k < nall; k++)
+        {
+            all_ptrs[k] = all_stations[k];
+        }
+        join_items(all_ptrs, nall, list, sizeof(list));
+        cat(line, sizeof(line), " Workstations the events name: ");
+        cat(line, sizeof(line), list);
+        cat(line, sizeof(line), ".");
+    }
+    rep_line(r, line);
+    rep_line(
+        r,
+        hart ? "Device IDs are the workstations the events were logged on. Double-click a user "
+               "to see their first event in the Events view."
+             : "A workstation is listed when an event names it (\"Load Results activated by ... "
+               "on WORKSTATION-11\", \"from machine ...\"). Double-click a user to see their "
+               "first event in the Events view.");
+    free(sums);
+    return 1;
+}
+
+/* ---- sorting (Windows' AudRep_Key, AudRep_SortCmp) ---- */
+
+/* a number ("1,234", "12.5%") or a report time ("11/05/2024 09:25:36PM") as a sort key */
+static int rep_key(const char *s, double *out)
+{
+    char digits[64];
+    size_t n = 0;
+    const char *p;
+    unsigned mo, d, y, h, mi, sec;
+    char ap[3] = "";
+    if (sscanf(s, "%2u/%2u/%4u %2u:%2u:%2u%2s", &mo, &d, &y, &h, &mi, &sec, ap) == 7)
+    {
+        h %= 12;
+        if (ap[0] == 'P')
+        {
+            h += 12;
+        }
+        *out = (double)EeAudit_MakeTime((int)y, (int)mo, (int)d, (int)h, (int)mi, (int)sec);
+        return 1;
+    }
+    for (p = s; *p != '\0' && n + 1 < sizeof(digits); p++)
+    {
+        if (*p == ',')
+        {
+            continue;
+        }
+        if (!((*p >= '0' && *p <= '9') || *p == '.' || (*p == '-' && n == 0) ||
+              (*p == '%' && p[1] == '\0')))
+        {
+            return 0;
+        }
+        if (*p != '%')
+        {
+            digits[n++] = *p;
+        }
+    }
+    digits[n] = '\0';
+    if (n == 0)
+    {
+        return 0;
+    }
+    *out = strtod(digits, NULL);
+    return 1;
+}
+
+typedef struct RepSortCx
+{
+    const EeUiAuditReport *r;
+    int col;
+    int asc;
+} RepSortCx;
+
+static int rep_sort_cmp(void *ctx, const void *pa, const void *pb)
+{
+    const RepSortCx *sc = (const RepSortCx *)ctx;
+    uint32_t a = *(const uint32_t *)pa, b = *(const uint32_t *)pb;
+    int ta = (sc->r->flags[a] & EE_UI_AUDREP_TOTAL) != 0,
+        tb = (sc->r->flags[b] & EE_UI_AUDREP_TOTAL) != 0;
+    const char *x = rep_cell(sc->r, a, sc->col), *y = rep_cell(sc->r, b, sc->col);
+    double kx, ky;
+    int r;
+    if (ta != tb)
+    {
+        return ta ? 1 : -1; /* totals stay last */
+    }
+    if (rep_key(x, &kx) && rep_key(y, &ky))
+    {
+        r = kx < ky ? -1 : (kx > ky ? 1 : 0);
+    }
+    else
+    {
+        r = _stricmp(x, y);
+    }
+    if (!sc->asc)
+    {
+        r = -r;
+    }
+    return r != 0 ? r : (a < b ? -1 : (a > b ? 1 : 0));
+}
+
+static void rep_sort(EeUiAuditReport *r)
+{
+    uint32_t i;
+    for (i = 0; i < r->nrows; i++)
+    {
+        r->order[i] = i;
+    }
+    if (r->sort_col >= 0 && r->sort_col < r->ncols && r->nrows > 1)
+    {
+        RepSortCx sc;
+        sc.r = r;
+        sc.col = r->sort_col;
+        sc.asc = r->sort_asc;
+        qsort_s(r->order, r->nrows, sizeof(uint32_t), rep_sort_cmp, &sc);
+    }
+}
+
+/* ---- the report's API ---- */
+
+const char *EeUiAudit_ReportMenuText(int kind)
+{
+    switch (kind)
+    {
+        case EE_UI_AUDREP_COPIES:
+            return "Copies Check\xE2\x80\xA6";
+        case EE_UI_AUDREP_ACCT:
+            return "Ballot Accounting\xE2\x80\xA6";
+        case EE_UI_AUDREP_TIMELINE:
+            return "L&A Testing Timeline\xE2\x80\xA6";
+        case EE_UI_AUDREP_NOTABLE:
+            return "Notable Events\xE2\x80\xA6";
+        case EE_UI_AUDREP_USERS:
+            return "Users and Workstations\xE2\x80\xA6";
+        default:
+            return "";
+    }
+}
+
+const char *EeUiAudit_SelectSessionText(const EeUiAudit *a)
+{
+    return a != NULL && is_hart(a) ? "Select Task\xE2\x80\xA6" : "Select Session\xE2\x80\xA6";
+}
+
+int EeUiAudit_Session(const EeUiAudit *a)
+{
+    return a != NULL ? a->session : -1;
+}
+
+/* (Windows' Aud_SetSession; the window shows the new rows when its view is Ballot Batches, and
+ * refreshes an open Ballot Accounting) */
+int EeUiAudit_SetSession(EeUiAudit *a, int si)
+{
+    if (a == NULL || !a->have_acct || si < 0 || (uint32_t)si >= a->acct.nsessions ||
+        si == a->session)
+    {
+        return 0;
+    }
+    a->session = si;
+    if (a->view == EE_UI_AUDIT_BATCHES)
+    {
+        rebuild(a);
+    }
+    return 1;
+}
+
+long EeUiAudit_GotoReportEvent(EeUiAudit *a, long key, int *hidden)
+{
+    int li;
+    if (hidden != NULL)
+    {
+        *hidden = 0;
+    }
+    if (a == NULL || key < 0)
+    {
+        return -1;
+    }
+    li = (int)(key % EE_AUDIT_NLOGS);
+    if ((uint32_t)(key / EE_AUDIT_NLOGS) >= log_of(a, li)->nevents)
+    {
+        return -1;
+    }
+    return goto_log_event(a, li, (uint32_t)(key / EE_AUDIT_NLOGS), hidden);
+}
+
+int EeUiAuditReport_Refresh(EeUiAuditReport *r)
+{
+    int ok;
+    if (r == NULL)
+    {
+        return 0;
+    }
+    rep_free_rows(r);
+    r->summary.len = 0;
+    if (r->summary.p != NULL)
+    {
+        r->summary.p[0] = '\0';
+    }
+    r->summary.failed = 0;
+    r->ncols = 0;
+    switch (r->kind)
+    {
+        case EE_UI_AUDREP_COPIES:
+            ok = rep_build_copies(r);
+            break;
+        case EE_UI_AUDREP_USERS:
+            ok = rep_build_users(r);
+            break;
+        default:
+            ok = rep_build_acct(r);
+            break;
+    }
+    r->order = (uint32_t *)malloc(((size_t)r->nrows + 1) * sizeof(uint32_t));
+    r->sort_col = -1; /* (as on Windows: built order again) */
+    r->sort_asc = 1;
+    if (!ok || r->order == NULL || r->summary.failed)
+    {
+        rep_free_rows(r);
+        r->summary.len = 0;
+        r->summary.failed = 0;
+        cb_cat(&r->summary, "Out of memory.", 14);
+        return 0;
+    }
+    rep_sort(r);
+    return 1;
+}
+
+EeUiAuditReport *EeUiAudit_Report(EeUiAudit *a, int kind, int tab)
+{
+    EeUiAuditReport *r;
+    const char *t;
+    size_t n;
+    if (a == NULL ||
+        (kind != EE_UI_AUDREP_COPIES && kind != EE_UI_AUDREP_ACCT && kind != EE_UI_AUDREP_USERS))
+    {
+        return NULL;
+    }
+    if ((r = (EeUiAuditReport *)calloc(1, sizeof(EeUiAuditReport))) == NULL)
+    {
+        return NULL;
+    }
+    r->a = a;
+    r->kind = kind;
+    r->tab =
+        kind == EE_UI_AUDREP_ACCT && tab >= 0 && (uint32_t)tab < EeUiAuditReport_Tabs(r) ? tab : 0;
+    /* "Copies Check - Sample County — November 3, 2026 General Election (11/03/2026)": the
+     * window's title without its " — Audit Logs" */
+    t = EeUiAudit_WindowTitle(a);
+    n = strlen(t);
+    if (n >= 15 && strcmp(t + n - 15, " \xE2\x80\x94 Audit Logs") == 0)
+    {
+        n -= 15;
+    }
+    snprintf(r->title, sizeof(r->title), "%s - %.*s", k_rep_titles[kind], (int)n, t);
+    EeUiAuditReport_Refresh(r);
+    return r;
+}
+
+void EeUiAuditReport_Free(EeUiAuditReport *r)
+{
+    if (r != NULL)
+    {
+        rep_free_rows(r);
+        free(r->summary.p);
+        free(r);
+    }
+}
+
+int EeUiAuditReport_Kind(const EeUiAuditReport *r)
+{
+    return r != NULL ? r->kind : -1;
+}
+
+const char *EeUiAuditReport_Title(const EeUiAuditReport *r)
+{
+    return r != NULL ? r->title : "";
+}
+
+int EeUiAuditReport_WindowWidth(const EeUiAuditReport *r)
+{
+    static const int k_widths[EE_UI_AUDREP_COUNT] = {1360, 1160, 1420, 1320, 1180};
+    return r != NULL && r->kind >= 0 && r->kind < EE_UI_AUDREP_COUNT ? k_widths[r->kind] : 1200;
+}
+
+uint32_t EeUiAuditReport_Tabs(const EeUiAuditReport *r)
+{
+    if (r == NULL || r->kind != EE_UI_AUDREP_ACCT)
+    {
+        return 0;
+    }
+    return is_hart(r->a) ? 4 : 5;
+}
+
+const char *EeUiAuditReport_TabText(const EeUiAuditReport *r, uint32_t i)
+{
+    static const char *const k_tabs[5] = {"Sessions",
+                                          "Poll Places",
+                                          "Vote Types",
+                                          "Media Clears",
+                                          "Deleted Batches"};
+    static const char *const k_hart_tabs[4] = {"Tasks",
+                                               "Polling Places",
+                                               "Vote Types",
+                                               "Central Transfers"};
+    if (i >= EeUiAuditReport_Tabs(r))
+    {
+        return "";
+    }
+    return is_hart(r->a) ? k_hart_tabs[i] : k_tabs[i];
+}
+
+int EeUiAuditReport_Tab(const EeUiAuditReport *r)
+{
+    return r != NULL ? r->tab : 0;
+}
+
+int EeUiAuditReport_SetTab(EeUiAuditReport *r, int tab)
+{
+    if (r == NULL || tab < 0 || (uint32_t)tab >= EeUiAuditReport_Tabs(r) || tab == r->tab)
+    {
+        return 0;
+    }
+    r->tab = tab;
+    EeUiAuditReport_Refresh(r);
+    return 1;
+}
+
+const char *EeUiAuditReport_Summary(const EeUiAuditReport *r)
+{
+    return r != NULL && r->summary.p != NULL ? r->summary.p : "";
+}
+
+uint32_t EeUiAuditReport_Columns(const EeUiAuditReport *r)
+{
+    return r != NULL ? (uint32_t)r->ncols : 0;
+}
+
+const char *EeUiAuditReport_ColumnTitle(const EeUiAuditReport *r, uint32_t col)
+{
+    return r != NULL && col < (uint32_t)r->ncols ? r->col_title[col] : "";
+}
+
+int EeUiAuditReport_ColumnWidth(const EeUiAuditReport *r, uint32_t col)
+{
+    return r != NULL && col < (uint32_t)r->ncols ? r->col_width[col] : 80;
+}
+
+int EeUiAuditReport_ColumnRight(const EeUiAuditReport *r, uint32_t col)
+{
+    return r != NULL && col < (uint32_t)r->ncols && col > 0 && r->col_right[col]; /* (as Windows) */
+}
+
+/* a column of times must fit one in the platform's font (Windows' widths fit its own) */
+const char *EeUiAuditReport_ColumnFit(const EeUiAuditReport *r, uint32_t col)
+{
+    uint32_t i;
+    if (r == NULL || col >= (uint32_t)r->ncols)
+    {
+        return NULL;
+    }
+    for (i = 0; i < r->nrows; i++)
+    {
+        const char *s = rep_cell(r, i, (int)col);
+        unsigned mo, d, y, h, mi, sec;
+        char ap[3];
+        if (s[0] == '\0')
+        {
+            continue;
+        }
+        return sscanf(s, "%2u/%2u/%4u %2u:%2u:%2u%2s", &mo, &d, &y, &h, &mi, &sec, ap) == 7
+                   ? "12/31/2026 12:59:59PM"
+                   : NULL;
+    }
+    return NULL;
+}
+
+uint32_t EeUiAuditReport_Rows(const EeUiAuditReport *r)
+{
+    return r != NULL ? r->nrows : 0;
+}
+
+const char *EeUiAuditReport_Cell(const EeUiAuditReport *r, uint32_t row, uint32_t col)
+{
+    if (r == NULL || row >= r->nrows || col >= (uint32_t)r->ncols)
+    {
+        return "";
+    }
+    return rep_cell(r, r->order[row], (int)col);
+}
+
+int EeUiAuditReport_RowStyle(const EeUiAuditReport *r, uint32_t row)
+{
+    return r != NULL && row < r->nrows ? r->flags[r->order[row]] : 0;
+}
+
+/* (Windows: the same heading again turns the order around; a new one A to Z, numbers largest
+ * first; totals stay last) */
+void EeUiAuditReport_ClickHeading(EeUiAuditReport *r, uint32_t col)
+{
+    if (r == NULL || col >= (uint32_t)r->ncols || r->order == NULL)
+    {
+        return;
+    }
+    if ((int)col == r->sort_col)
+    {
+        r->sort_asc = !r->sort_asc;
+    }
+    else
+    {
+        r->sort_col = (int)col;
+        r->sort_asc = !r->col_right[col];
+    }
+    rep_sort(r);
+}
+
+int EeUiAuditReport_SortColumn(const EeUiAuditReport *r, int *ascending)
+{
+    if (ascending != NULL)
+    {
+        *ascending = r != NULL ? r->sort_asc : 1;
+    }
+    return r != NULL ? r->sort_col : -1;
+}
+
+char *EeUiAuditReport_CopyText(const EeUiAuditReport *r, const uint32_t *rows, uint32_t n)
+{
+    CBuf b = {NULL, 0, 0, 0};
+    uint32_t i;
+    int c;
+    if (r == NULL || rows == NULL)
+    {
+        return NULL;
+    }
+    for (i = 0; i < n; i++)
+    {
+        if (rows[i] >= r->nrows)
+        {
+            continue;
+        }
+        for (c = 0; c < r->ncols; c++)
+        {
+            const char *cell = rep_cell(r, r->order[rows[i]], c);
+            cb_cat(&b, cell, strlen(cell));
+            cb_cat(&b, c + 1 < r->ncols ? "\t" : "\r\n", c + 1 < r->ncols ? 1 : 2);
+        }
+    }
+    if (b.failed || b.p == NULL)
+    {
+        free(b.p);
+        return NULL;
+    }
+    return b.p;
+}
+
+/* (Windows' AudRep_RowSession) */
+int EeUiAuditReport_RowSession(const EeUiAuditReport *r, uint32_t row)
+{
+    if (r == NULL || r->kind != EE_UI_AUDREP_ACCT || r->tab != EE_UI_AUDTAB_SESSIONS ||
+        row >= r->nrows)
+    {
+        return -1;
+    }
+    return r->keys[r->order[row]];
+}
+
+/* (Windows' AudRep_RowEvent: the Users report's and the Deleted Batches tab's rows) */
+long EeUiAuditReport_RowEvent(const EeUiAuditReport *r, uint32_t row)
+{
+    int events = r != NULL && (r->kind == EE_UI_AUDREP_USERS ||
+                               (r->kind == EE_UI_AUDREP_ACCT && r->tab == EE_UI_AUDTAB_DELETED));
+    if (!events || row >= r->nrows)
+    {
+        return -1;
+    }
+    return r->keys[r->order[row]];
+}
+
+const char *EeUiAuditReport_RowAction(const EeUiAuditReport *r, uint32_t row, int *enabled)
+{
+    int si = EeUiAuditReport_RowSession(r, row);
+    if (enabled != NULL)
+    {
+        *enabled = 1;
+    }
+    if (si >= 0)
+    {
+        if (enabled != NULL)
+        {
+            *enabled = si != r->a->session; /* (Windows grays the session shown) */
+        }
+        return r->a->acct.hart ? "Use This Task" : "Use This Session";
+    }
+    return EeUiAuditReport_RowEvent(r, row) >= 0 ? "Go to Event" : NULL;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Checking (--selftest-audit)                                                */
 /* -------------------------------------------------------------------------- */
 
@@ -3029,6 +4873,166 @@ static void st_filter(EeUiAudit *a)
            EeUiAudit_RuleCount(a));
 }
 
+/* a report as its window shows it: title, tabs, the summary, columns, rows with their looks
+ * and actions */
+static void st_report_show(const EeUiAuditReport *r, uint32_t rows)
+{
+    uint32_t c, i, n = EeUiAuditReport_Tabs(r);
+    const char *p = EeUiAuditReport_Summary(r);
+    printf("report: \"%s\", %d wide, %u rows\n",
+           EeUiAuditReport_Title(r),
+           EeUiAuditReport_WindowWidth(r),
+           EeUiAuditReport_Rows(r));
+    if (n > 0)
+    {
+        printf("tabs:");
+        for (i = 0; i < n; i++)
+        {
+            printf(" %s%s",
+                   EeUiAuditReport_TabText(r, i),
+                   (int)i == EeUiAuditReport_Tab(r) ? " (shown)" : "");
+        }
+        printf("\n");
+    }
+    while (*p != '\0')
+    {
+        size_t len = strcspn(p, "\n");
+        printf("summary: %.*s\n", (int)len, p);
+        p += len + (p[len] == '\n');
+    }
+    printf("columns:");
+    for (c = 0; c < EeUiAuditReport_Columns(r); c++)
+    {
+        const char *fit = EeUiAuditReport_ColumnFit(r, c);
+        printf(" %s (%d%s%s%s)",
+               EeUiAuditReport_ColumnTitle(r, c),
+               EeUiAuditReport_ColumnWidth(r, c),
+               EeUiAuditReport_ColumnRight(r, c) ? ", right" : "",
+               fit != NULL ? ", fit " : "",
+               fit != NULL ? fit : "");
+    }
+    printf("\n");
+    for (i = 0; i < EeUiAuditReport_Rows(r) && i < rows; i++)
+    {
+        int st = EeUiAuditReport_RowStyle(r, i), on = 0;
+        const char *act = EeUiAuditReport_RowAction(r, i, &on);
+        printf("  [%u]", i);
+        for (c = 0; c < EeUiAuditReport_Columns(r); c++)
+        {
+            printf(" %s |", EeUiAuditReport_Cell(r, i, c));
+        }
+        printf("%s%s%s%s",
+               st & EE_UI_AUDREP_BOLD ? " [bold]" : "",
+               st & EE_UI_AUDREP_GREY ? " [grey]" : "",
+               st & EE_UI_AUDREP_RED ? " [red]" : "",
+               st & EE_UI_AUDREP_TOTAL ? " [total]" : "");
+        if (act != NULL)
+        {
+            printf(" {%s%s}", act, on ? "" : ", grayed");
+        }
+        printf("\n");
+    }
+}
+
+static void st_report_sort(EeUiAuditReport *r, uint32_t col, uint32_t rows)
+{
+    int asc = 1;
+    uint32_t i;
+    EeUiAuditReport_ClickHeading(r, col);
+    EeUiAuditReport_SortColumn(r, &asc);
+    printf("report sort by %s (%s):",
+           EeUiAuditReport_ColumnTitle(r, col),
+           asc ? "ascending" : "descending");
+    for (i = 0; i < EeUiAuditReport_Rows(r) && i < rows; i++)
+    {
+        printf(" %s |", EeUiAuditReport_Cell(r, i, col));
+    }
+    printf("\n");
+}
+
+/* Reports: Copies Check, Ballot Accounting's tabs, Use This Session, Users and Workstations and
+ * its Go to Event */
+static void st_reports(EeUiAudit *a, uint32_t rows)
+{
+    EeUiAuditReport *r;
+    uint32_t t, i, sel[2] = {0, 1};
+    char *copy;
+    int hidden = 0;
+    long at;
+    double t0;
+    printf("-- reports --\n");
+    printf("reports menu: %s | %s | %s | %s (%s)\n",
+           EeUiAudit_ReportMenuText(EE_UI_AUDREP_COPIES),
+           EeUiAudit_ReportMenuText(EE_UI_AUDREP_ACCT),
+           EeUiAudit_ReportMenuText(EE_UI_AUDREP_USERS),
+           EeUiAudit_SelectSessionText(a),
+           EeUiAudit_HasBatches(a) ? "offered" : "grayed");
+    t0 = st_now();
+    r = EeUiAudit_Report(a, EE_UI_AUDREP_COPIES, 0);
+    fprintf(stderr, "report Copies Check: %.3f s\n", st_now() - t0);
+    if (r != NULL)
+    {
+        st_report_show(r, rows);
+        st_report_sort(r, 7, rows); /* (Events: most first) */
+        copy = EeUiAuditReport_CopyText(r, sel, 2);
+        printf("report copy: %s", copy != NULL ? copy : "(nothing)\n");
+        free(copy);
+        EeUiAuditReport_Free(r);
+    }
+    t0 = st_now();
+    r = EeUiAudit_Report(a, EE_UI_AUDREP_ACCT, EE_UI_AUDTAB_SESSIONS);
+    fprintf(stderr, "report Ballot Accounting: %.3f s\n", st_now() - t0);
+    if (r != NULL)
+    {
+        for (t = 0; t < EeUiAuditReport_Tabs(r); t++)
+        {
+            EeUiAuditReport_SetTab(r, (int)t);
+            st_report_show(r, rows);
+        }
+        EeUiAuditReport_SetTab(r, EE_UI_AUDTAB_PLACES);
+        st_report_sort(r, 3, rows); /* (Ballots: most first, the total last) */
+        EeUiAuditReport_SetTab(r, EE_UI_AUDTAB_SESSIONS);
+        for (i = 0; i < EeUiAuditReport_Rows(r); i++)
+        {
+            int si = EeUiAuditReport_RowSession(r, i);
+            if (si >= 0 && si != EeUiAudit_Session(a))
+            {
+                EeUiAudit_SetView(a, EE_UI_AUDIT_BATCHES);
+                printf("use this session (row %u): %d\n", i, EeUiAudit_SetSession(a, si));
+                EeUiAuditReport_Refresh(r);
+                st_report_show(r, rows);
+                printf("%s: %s\n", EeUiAudit_BatchesMenuText(a), EeUiAudit_StatusText(a));
+                printf("rows: %u\n", EeUiAudit_Rows(a));
+                break;
+            }
+        }
+        EeUiAudit_SetSession(a, a->acct.election_session >= 0 ? a->acct.election_session : 0);
+        EeUiAudit_SetView(a, EE_UI_AUDIT_EVENTS);
+        EeUiAuditReport_Free(r);
+    }
+    t0 = st_now();
+    r = EeUiAudit_Report(a, EE_UI_AUDREP_USERS, 0);
+    fprintf(stderr, "report Users and Workstations: %.3f s\n", st_now() - t0);
+    if (r != NULL)
+    {
+        st_report_show(r, rows);
+        st_report_sort(r, 1, rows); /* (Events: most first) */
+        if (EeUiAuditReport_Rows(r) > 0)
+        {
+            at = EeUiAudit_GotoReportEvent(a, EeUiAuditReport_RowEvent(r, 0), &hidden);
+            printf("report go to event: row %ld%s, view %s\n",
+                   at,
+                   hidden ? " (hidden by the filter)" : "",
+                   EeUiAudit_View(a) == EE_UI_AUDIT_EVENTS ? "Events" : "batches");
+            if (at >= 0)
+            {
+                printf("selection (row %ld): %s\n", at, EeUiAudit_SelectionText(a, at));
+            }
+        }
+        EeUiAuditReport_Free(r);
+    }
+}
+
 static void st_election(EeUiAudit *a, uint32_t rows)
 {
     uint32_t sel[2] = {0, 1};
@@ -3136,6 +5140,7 @@ static void st_election(EeUiAudit *a, uint32_t rows)
         printf("%s: not offered\n", EeUiAudit_BatchesMenuText(a));
     }
     st_filter(a);
+    st_reports(a, rows);
 }
 
 static int st_progress(void *user, unsigned pct)

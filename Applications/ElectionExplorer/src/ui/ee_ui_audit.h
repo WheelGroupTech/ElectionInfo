@@ -306,6 +306,126 @@ extern "C"
     int EeUiAudit_ParseRule(const char *text, EeUiRule *out);
 
     /* ---------------------------------------------------------------------- */
+    /* Reports (Windows' Reports menu: Copies Check..., Ballot Accounting...,  */
+    /* Users and Workstations..., Select Session... / Select Task...; a window */
+    /* each, Windows' AudReportWindow)                                        */
+    /* ---------------------------------------------------------------------- */
+
+    typedef struct EeUiAuditReport EeUiAuditReport;
+
+    /** The reports (Windows' AUD_REP_*): the L&A Testing Timeline and Notable Events come with
+     * their step. */
+    enum
+    {
+        EE_UI_AUDREP_COPIES = 0,
+        EE_UI_AUDREP_ACCT,
+        EE_UI_AUDREP_TIMELINE,
+        EE_UI_AUDREP_NOTABLE,
+        EE_UI_AUDREP_USERS,
+        EE_UI_AUDREP_COUNT
+    };
+
+    /** Ballot Accounting's tabs (Windows' AT_*): Sessions, Poll Places, Vote Types, Media Clears,
+     * Deleted Batches; Hart: Tasks, Polling Places, Vote Types, Central Transfers. */
+    enum
+    {
+        EE_UI_AUDTAB_SESSIONS = 0,
+        EE_UI_AUDTAB_PLACES,
+        EE_UI_AUDTAB_VOTETYPES,
+        EE_UI_AUDTAB_CLEARS,
+        EE_UI_AUDTAB_DELETED
+    };
+
+    /** A report row's look (EeUiAuditReport_RowStyle, bits): Windows' bold (the final copy, the
+     * election session), grey (a test session, a deletion of nothing loaded), red (a copy that
+     * lacks events inside its own time span), total (bold, kept last when sorted). Red rows
+     * are bold too. */
+    enum
+    {
+        EE_UI_AUDREP_BOLD = 1,
+        EE_UI_AUDREP_GREY = 2,
+        EE_UI_AUDREP_RED = 4,
+        EE_UI_AUDREP_TOTAL = 8
+    };
+
+    /** "Copies Check…", "Ballot Accounting…", "Users and Workstations…", ... */
+    const char *EeUiAudit_ReportMenuText(int kind);
+
+    /** "Select Session…", Hart "Select Task…" (Windows: Ballot Accounting on its first tab;
+     * grayed when the logs show no session: EeUiAudit_HasBatches). */
+    const char *EeUiAudit_SelectSessionText(const EeUiAudit *a);
+
+    /** The session the Ballot Batches view and the accounting tabs show (-1: none). */
+    int EeUiAudit_Session(const EeUiAudit *a);
+
+    /** Use This Session (Windows' Aud_SetSession): 1 when it changed. The window's rows are new
+     * when it shows Ballot Batches; an open Ballot Accounting is to be refreshed. */
+    int EeUiAudit_SetSession(EeUiAudit *a, int si);
+
+    /** A report's Go to Event (EeUiAuditReport_RowEvent's @p key): as EeUiAudit_GotoEvent. */
+    long EeUiAudit_GotoReportEvent(EeUiAudit *a, long key, int *hidden);
+
+    /** Report @p kind of @p a (COPIES, ACCT or USERS), Ballot Accounting on tab @p tab; NULL
+     * when out of memory. It reads @p a, so free it before @p a. */
+    EeUiAuditReport *EeUiAudit_Report(EeUiAudit *a, int kind, int tab);
+    void EeUiAuditReport_Free(EeUiAuditReport *r);
+
+    /** Made again from the audit window's state (another session): built order. 0 when out of
+     * memory (the summary says so). */
+    int EeUiAuditReport_Refresh(EeUiAuditReport *r);
+
+    int EeUiAuditReport_Kind(const EeUiAuditReport *r);
+
+    /** "Ballot Accounting - Sample County — November 3, 2026 General Election (11/03/2026)". */
+    const char *EeUiAuditReport_Title(const EeUiAuditReport *r);
+
+    /** Windows' window width (its height is 600). */
+    int EeUiAuditReport_WindowWidth(const EeUiAuditReport *r);
+
+    /** Ballot Accounting's tabs (0 for the others), their names, the one shown; SetTab returns
+     * 1 when the tab changed (the report is made again). */
+    uint32_t EeUiAuditReport_Tabs(const EeUiAuditReport *r);
+    const char *EeUiAuditReport_TabText(const EeUiAuditReport *r, uint32_t i);
+    int EeUiAuditReport_Tab(const EeUiAuditReport *r);
+    int EeUiAuditReport_SetTab(EeUiAuditReport *r, int tab);
+
+    /** The lines above the table ("\n" between). */
+    const char *EeUiAuditReport_Summary(const EeUiAuditReport *r);
+
+    uint32_t EeUiAuditReport_Columns(const EeUiAuditReport *r);
+    const char *EeUiAuditReport_ColumnTitle(const EeUiAuditReport *r, uint32_t col);
+    int EeUiAuditReport_ColumnWidth(const EeUiAuditReport *r, uint32_t col); /* Windows' */
+    int EeUiAuditReport_ColumnRight(const EeUiAuditReport *r, uint32_t col);
+
+    /** "12/31/2026 12:59:59PM" for a column of times, which the platform's font must fit; else
+     * NULL. */
+    const char *EeUiAuditReport_ColumnFit(const EeUiAuditReport *r, uint32_t col);
+
+    /** Rows in display order. */
+    uint32_t EeUiAuditReport_Rows(const EeUiAuditReport *r);
+    const char *EeUiAuditReport_Cell(const EeUiAuditReport *r, uint32_t row, uint32_t col);
+    int EeUiAuditReport_RowStyle(const EeUiAuditReport *r, uint32_t row);
+
+    /** A heading clicked, Windows': the same again turns the order around; a new one sorts text A
+     * to Z and numbers largest first; totals stay last; ties keep built order. */
+    void EeUiAuditReport_ClickHeading(EeUiAuditReport *r, uint32_t col);
+    int EeUiAuditReport_SortColumn(const EeUiAuditReport *r, int *ascending);
+
+    /** Copy: the rows given, tab-separated, CR LF after each (malloc'd, or NULL). */
+    char *EeUiAuditReport_CopyText(const EeUiAuditReport *r, const uint32_t *rows, uint32_t n);
+
+    /** A Sessions (Tasks) tab row's session, else -1: its double-click and Use This Session. */
+    int EeUiAuditReport_RowSession(const EeUiAuditReport *r, uint32_t row);
+
+    /** A Users row's first event, a Deleted Batches row's deletion, else -1: its double-click and
+     * Go to Event (EeUiAudit_GotoReportEvent). */
+    long EeUiAuditReport_RowEvent(const EeUiAuditReport *r, uint32_t row);
+
+    /** The right-click menu's item for row @p row ("Use This Session", "Use This Task", "Go to
+     * Event") and whether it is on (the session shown is grayed); NULL: none. */
+    const char *EeUiAuditReport_RowAction(const EeUiAuditReport *r, uint32_t row, int *enabled);
+
+    /* ---------------------------------------------------------------------- */
     /* Checking                                                            */
     /* ---------------------------------------------------------------------- */
 

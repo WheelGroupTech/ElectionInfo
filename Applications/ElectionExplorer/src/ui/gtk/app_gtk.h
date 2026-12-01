@@ -251,6 +251,10 @@ typedef struct EeGtkAuditSnapshot
     gboolean filter_window;    /* --filter-window: the PNG is of the Filter window */
     const char *load_filter;   /* --load-filter <file>: Load Filter... in the Filter window */
     const char *export_filter; /* --export-filter <file>: then Export Filter... */
+    int report;                /* --audit-report copies|accounting|users: EE_UI_AUDREP_*, the PNG
+                                * is of its window and --sort clicks its heading; -1 */
+    int report_tab;            /* --audit-tab <n>: Ballot Accounting's tab; -1 */
+    int report_row;            /* --report-row <row>: that report row double-clicked; -1 */
 } EeGtkAuditSnapshot;
 
 /* File > Open Audit Logs... (audit_window.c): the file dialog over @p parent, then the files

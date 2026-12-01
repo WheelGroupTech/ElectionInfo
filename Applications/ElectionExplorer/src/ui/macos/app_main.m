@@ -3924,7 +3924,7 @@ static void app_window_closed(EeVoterWindow *w);
     compareItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR;
     filterItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR |
                      EE_MENU_AUDIT; /* (not a Compare window, as on Windows) */
-    reportsItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR;
+    reportsItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR | EE_MENU_AUDIT;
     /* Filter: Filter... and Reset Filter for every window; the duplicates views and Reset View...
      * for the voter windows (the results' Reset View is in View) */
     [filter addItemWithTitle:@"Filter…" action:@selector(showFilter:) keyEquivalent:@"l"]; /* (Ctrl+L on Windows) */
@@ -3986,6 +3986,28 @@ static void app_window_closed(EeVoterWindow *w);
             item.representedObject = @(k);
         }
     }
+    /* (an Audit Log window's: Copies Check..., Ballot Accounting..., Users and Workstations..., a
+     * separator, Select Session... or Select Task...; the L&A Testing Timeline and Notable
+     * Events come with their step) */
+    [reports addItemWithTitle:ns_utf8(EeUiAudit_ReportMenuText(EE_UI_AUDREP_COPIES))
+                       action:@selector(showCopiesCheck:)
+                keyEquivalent:@""]
+        .tag = EE_MENU_AUDIT;
+    [reports addItemWithTitle:ns_utf8(EeUiAudit_ReportMenuText(EE_UI_AUDREP_ACCT))
+                       action:@selector(showBallotAccounting:)
+                keyEquivalent:@""]
+        .tag = EE_MENU_AUDIT;
+    [reports addItemWithTitle:ns_utf8(EeUiAudit_ReportMenuText(EE_UI_AUDREP_USERS))
+                       action:@selector(showUsersReport:)
+                keyEquivalent:@""]
+        .tag = EE_MENU_AUDIT;
+    {
+        NSMenuItem *sep = [NSMenuItem separatorItem];
+        sep.tag = EE_MENU_AUDIT;
+        [reports addItem:sep];
+    }
+    [reports addItemWithTitle:@"Select Session…" action:@selector(selectSession:) keyEquivalent:@""].tag =
+        EE_MENU_AUDIT;
     reportsItem.submenu = reports;
     compare.delegate = self; /* (menuNeedsUpdate: lists the other windows, as on Windows) */
     compare.autoenablesItems = NO;
@@ -4655,6 +4677,9 @@ int main(int argc, const char **argv)
         delegate.auditSnapshot.view = -1;
         delegate.auditSnapshot.select = -1;
         delegate.auditSnapshot.gotoEvent = -1;
+        delegate.auditSnapshot.report = -1;
+        delegate.auditSnapshot.reportTab = -1;
+        delegate.auditSnapshot.reportRow = -1;
         for (i = 1; i < argc; i++)
         {
             if (strcmp(argv[i], "--snapshot") == 0 && i + 1 < argc)
@@ -4697,6 +4722,22 @@ int main(int argc, const char **argv)
             else if (strcmp(argv[i], "--goto-event") == 0 && i + 1 < argc)
             {
                 delegate.auditSnapshot.gotoEvent = atoi(argv[++i]);
+            }
+            else if (strcmp(argv[i], "--audit-report") == 0 && i + 1 < argc)
+            {
+                i++;
+                delegate.auditSnapshot.report = strcmp(argv[i], "copies") == 0       ? EE_UI_AUDREP_COPIES
+                                                : strcmp(argv[i], "accounting") == 0 ? EE_UI_AUDREP_ACCT
+                                                : strcmp(argv[i], "users") == 0      ? EE_UI_AUDREP_USERS
+                                                                                     : -1;
+            }
+            else if (strcmp(argv[i], "--audit-tab") == 0 && i + 1 < argc)
+            {
+                delegate.auditSnapshot.reportTab = atoi(argv[++i]);
+            }
+            else if (strcmp(argv[i], "--report-row") == 0 && i + 1 < argc)
+            {
+                delegate.auditSnapshot.reportRow = atoi(argv[++i]);
             }
             else if (strcmp(argv[i], "--by-precinct") == 0)
             {

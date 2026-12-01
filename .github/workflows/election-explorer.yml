@@ -291,6 +291,24 @@ jobs:
           grep -qxF "loaded rule 1: Description does not contain \"batch\" then Exclude" aud.txt
           grep -qxF "Rule 2 (User Id begins with \"j\"): this window filters only with \"is\" and \"is not\"." aud.txt
           grep -qxF "reset filter: Election log: 3 copies  •  Admin log: 2 copies  •  42 of 42 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event (filtered 0, rules 0)" aud.txt
+          grep -qxF "reports menu: Copies Check… | Ballot Accounting… | Users and Workstations… | Select Session… (offered)" aud.txt
+          grep -qxF "report: \"Copies Check - Sample County — November 3, 2026 General Election (11/03/2026)\", 1360 wide, 5 rows" aud.txt
+          grep -qxF "summary: Election log: the final copy (G26 Election Audit Log 2026-11-10.pdf) lacks 1 events that earlier copies hold: 0 outside its own time span (a copy printed for a date range) and 1 inside it (missing)." aud.txt
+          grep -qxF "summary: Admin log: the final copy (G26 Admin Audit Log 2026-11-10.pdf) contains every event of the 1 earlier copy (8 events merged)." aud.txt
+          grep -qxF "  [2] Election | 3 of 3 | G26 Election Audit Log 2026-11-10.pdf | 11/10/2026 09:00:00AM | November 3, 2026 General Election | 10/20/2026 09:00:00AM | 11/09/2026 10:40:00AM | 33 | 5 | 0 | 1 | 0 | [bold] [red]" aud.txt
+          grep -qxF "report sort by Events (descending): 33 | 29 | 11 | 8 | 3 |" aud.txt
+          grep -qxF "tabs: Sessions (shown) Poll Places Vote Types Media Clears Deleted Batches" aud.txt
+          grep -qxF "summary: Election session: Session 2 of 2 (Election session), 10/20/2026 10:00:09AM to 11/09/2026 10:40:00AM. 11,380 ballots in 8 batches still loaded at its end (early voting 6,288, Election Day 2,639, mail 2,407, provisional and other 46)." aud.txt
+          grep -qxF "  [1] 2 | 10/20/2026 10:00:09AM | 11/09/2026 10:40:00AM | Full clear | 9 | 8 | 11,380 | 1 | Election session — shown | [bold] {Use This Session, grayed}" aud.txt
+          grep -qxF "  [4] Total (4 poll places) |  | 8 | 11,380 | 1 | 0 | 0 | [total]" aud.txt
+          grep -qxF "  [4] Total | 8 | 11,380 | 100.0% | [total]" aud.txt
+          grep -qxF "  [0] 11/03/2026 10:10:08PM | 2 | Central count | Vote By Mail | 1 | 987 | 1 | 12,367 | 11,380 |" aud.txt
+          grep -qxF "report sort by Ballots (descending): 6,288 | 2,639 | 2,407 | 46 | 11,380 |" aud.txt
+          grep -qxF "summary: Shown in Ballot Batches and these tabs: Session 1 of 2 (L&A test), 10/20/2026 09:00:00AM to 10/20/2026 10:00:09AM." aud.txt
+          grep -qxF "Ballot Batches: Session 1 of 2 (L&A test)  •  2 batches, 2 counted  •  EMS ballots: 22" aud.txt
+          grep -qxF "  [0] jsmith | 22 | 16 | 6 | 10/20/2026 08:55:00AM | 11/09/2026 11:30:00AM | Election Manager, Results Tally & Reporting, Administration | EMS-WS-01 | {Go to Event}" aud.txt
+          grep -qxF "report go to event: row 40, view Events" aud.txt
+          grep -qxF "selection (row 40): First in copy 1 of 2: G26 Admin Audit Log 2026-10-30.pdf, page 1" aud.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -557,3 +575,21 @@ jobs:
           grep -qxF "loaded rule 1: Description does not contain \"batch\" then Exclude" aud.txt
           grep -qxF "Rule 2 (User Id begins with \"j\"): this window filters only with \"is\" and \"is not\"." aud.txt
           grep -qxF "reset filter: Election log: 3 copies  •  Admin log: 2 copies  •  42 of 42 events  •  EMS ballots (election session): 11,380  •  final Election log copy lacks 1 event (filtered 0, rules 0)" aud.txt
+          grep -qxF "reports menu: Copies Check… | Ballot Accounting… | Users and Workstations… | Select Session… (offered)" aud.txt
+          grep -qxF "report: \"Copies Check - Sample County — November 3, 2026 General Election (11/03/2026)\", 1360 wide, 5 rows" aud.txt
+          grep -qxF "summary: Election log: the final copy (G26 Election Audit Log 2026-11-10.pdf) lacks 1 events that earlier copies hold: 0 outside its own time span (a copy printed for a date range) and 1 inside it (missing)." aud.txt
+          grep -qxF "summary: Admin log: the final copy (G26 Admin Audit Log 2026-11-10.pdf) contains every event of the 1 earlier copy (8 events merged)." aud.txt
+          grep -qxF "  [2] Election | 3 of 3 | G26 Election Audit Log 2026-11-10.pdf | 11/10/2026 09:00:00AM | November 3, 2026 General Election | 10/20/2026 09:00:00AM | 11/09/2026 10:40:00AM | 33 | 5 | 0 | 1 | 0 | [bold] [red]" aud.txt
+          grep -qxF "report sort by Events (descending): 33 | 29 | 11 | 8 | 3 |" aud.txt
+          grep -qxF "tabs: Sessions (shown) Poll Places Vote Types Media Clears Deleted Batches" aud.txt
+          grep -qxF "summary: Election session: Session 2 of 2 (Election session), 10/20/2026 10:00:09AM to 11/09/2026 10:40:00AM. 11,380 ballots in 8 batches still loaded at its end (early voting 6,288, Election Day 2,639, mail 2,407, provisional and other 46)." aud.txt
+          grep -qxF "  [1] 2 | 10/20/2026 10:00:09AM | 11/09/2026 10:40:00AM | Full clear | 9 | 8 | 11,380 | 1 | Election session — shown | [bold] {Use This Session, grayed}" aud.txt
+          grep -qxF "  [4] Total (4 poll places) |  | 8 | 11,380 | 1 | 0 | 0 | [total]" aud.txt
+          grep -qxF "  [4] Total | 8 | 11,380 | 100.0% | [total]" aud.txt
+          grep -qxF "  [0] 11/03/2026 10:10:08PM | 2 | Central count | Vote By Mail | 1 | 987 | 1 | 12,367 | 11,380 |" aud.txt
+          grep -qxF "report sort by Ballots (descending): 6,288 | 2,639 | 2,407 | 46 | 11,380 |" aud.txt
+          grep -qxF "summary: Shown in Ballot Batches and these tabs: Session 1 of 2 (L&A test), 10/20/2026 09:00:00AM to 10/20/2026 10:00:09AM." aud.txt
+          grep -qxF "Ballot Batches: Session 1 of 2 (L&A test)  •  2 batches, 2 counted  •  EMS ballots: 22" aud.txt
+          grep -qxF "  [0] jsmith | 22 | 16 | 6 | 10/20/2026 08:55:00AM | 11/09/2026 11:30:00AM | Election Manager, Results Tally & Reporting, Administration | EMS-WS-01 | {Go to Event}" aud.txt
+          grep -qxF "report go to event: row 40, view Events" aud.txt
+          grep -qxF "selection (row 40): First in copy 1 of 2: G26 Admin Audit Log 2026-10-30.pdf, page 1" aud.txt

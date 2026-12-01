@@ -83,6 +83,16 @@ a bullet each.
   - Counts behind the rule: grouped by their first 4 digits, the G24 CVR's ballots equal the results' ballots cast in all 844 precincts.
 - **Details:** [election-results-design.md, "Precinct + ballot style with no separator"](docs/election-results-design.md).
 
+### 2026-11-30 — macOS and Linux: the Audit Log window's reports (step 3)
+- **What:** Reports > Copies Check..., Ballot Accounting... and Users and Workstations..., and Select Session... (Hart: Select Task...), in the macOS and Linux Audit Log window, as on Windows. Each report is a window of its own, with Windows' summary above the table. Ballot Accounting has its tabs (Sessions, Poll Places, Vote Types, Media Clears, Deleted Batches; Hart: Tasks, ..., Central Transfers). Use This Session makes another session the one shown, and Go to Event shows a user's first event or a deletion. Heading sorts and Copy work as on Windows, with bold, red and grey rows.
+- **Where:**
+  - `src/ui/ee_ui_audit.{h,c}`: `EeUiAudit_Report` and `EeUiAuditReport_*` (Windows' `AudRep_BuildCopies`, `AudRep_BuildAcct` and its tabs and summaries, `AudRep_BuildUsers`, `AudRep_SortCmp`, `AudRep_Activate`), `EeUiAudit_SetSession`, `EeUiAudit_GotoReportEvent`; the self-test's report part.
+  - `src/ui/gtk/audit_window.c`: the report windows (a notebook's tabs) and the Reports section; `app_gtk.h` and `app_main.c`: `--audit-report`, `--audit-tab`, `--report-row`.
+  - `src/ui/macos/audit_window.m`: the report windows (`EeAuditReportWindow`, a segmented control for the tabs); `app_mac.h` and `app_main.m`: the menu bar's Reports for an audit window, and the same options.
+  - `.github/workflows/election-explorer.yml`: 18 more self-test checks on both runners.
+- **Checked:** Linux and Mac, Debug and Release, no warnings. The self-test is the same on both, and `ctest` and the CI step pass on both. Snapshots on both. Travis G26, Dallas G24, Hays G26 and Burnet P26 build each report in 7 ms at most, with Windows' summaries (Travis G26's 367 ballots of batches deleted at the scanner, Burnet's vDrive not read with the same ballots).
+- **Details:** [cross-platform-design.md, "Step 3: the reports"](docs/cross-platform-design.md#step-3-the-reports-copies-check-ballot-accounting-users-and-workstations-2026-11-30).
+
 ### 2026-11-29 — macOS and Linux: the Audit Log window's Filter (step 2)
 - **What:** Filter > Filter... (Ctrl+L / Cmd-L) and Reset Filter in the macOS and Linux Audit Log window, as on Windows. Log, Event, Module, User Id and Vote Type: is / is not a value of the logs. Description: contains / does not contain. Timestamp: on or after / before a typed date and time, with the days that have events as suggestions. A batch is matched by its commit event and its vote type. Export Filter... and Load Filter... use Windows' filter files.
 - **Where:**

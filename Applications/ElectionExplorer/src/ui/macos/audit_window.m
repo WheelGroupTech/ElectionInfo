@@ -29,9 +29,18 @@ static NSString *ns_utf8(const char *s)
 @implementation EeAuditSnapshot
 @end
 
+@class EeAuditReportWindow;
+
 @interface EeAuditWindow () <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate, NSMenuDelegate,
                              NSMenuItemValidation, EeFilterHost>
 @property(strong) EeFilterSheet *filterSheet; /* the Filter sheet while it is open */
+@property(strong) NSMutableDictionary<NSNumber *, EeAuditReportWindow *> *reports; /* by EE_UI_AUDREP_* */
+- (NSFont *)listFont;
+- (int)zoomPercent;
+- (EeUiAudit *)records;
+- (void)showEvent:(long)at hidden:(int)hidden;
+- (void)sessionChanged;
+- (void)reportClosed:(EeAuditReportWindow *)report;
 @property(strong) NSTableView *table;
 @property(strong) NSTextField *status;    /* Windows' status bar, part 1 */
 @property(strong) NSTextField *selection; /* part 2: where the focused row comes from */
@@ -41,6 +50,354 @@ static NSString *ns_utf8(const char *s)
 @end
 
 static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window */
+
+/* -------------------------------------------------------------------------- */
+/* Reports (Windows' Copies Check, Ballot Accounting, Users and Workstations: */
+/* a window each, closed with the audit window)                               */
+/* -------------------------------------------------------------------------- */
+
+@interface EeAuditReportWindow : NSObject <NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate,
+                                           NSMenuDelegate, NSMenuItemValidation>
+@property(strong) NSWindow *window;
+@property(weak) EeAuditWindow *owner;
+@property(assign) EeUiAuditReport *rep;
+@property(strong) NSTextField *summary;      /* the lines above the table */
+@property(strong) NSSegmentedControl *tabs;  /* Ballot Accounting's tabs, or nil */
+@property(strong) NSTableView *table;
+@property(assign) NSInteger menuRow;         /* the row the right-click menu is for */
+- (void)rebuild;
+- (void)close;
+- (void)activateRow:(NSInteger)row;
+@end
+
+@implementation EeAuditReportWindow
+
+/* a report's window, taking @p rep over: Windows' size, the summary above the table (Ballot
+ * Accounting's tabs between), below and right of the audit window's corner */
+- (instancetype)initWithOwner:(EeAuditWindow *)owner report:(EeUiAuditReport *)rep
+{
+    NSScrollView *scroll;
+    NSView *content;
+    NSRect frame;
+    uint32_t t, nt = EeUiAuditReport_Tabs(rep);
+    NSLayoutYAxisAnchor *below;
+    self = [super init];
+    if (self == nil)
+    {
+        EeUiAuditReport_Free(rep);
+        return nil;
+    }
+    self.owner = owner;
+    self.rep = rep;
+    self.table = [[NSTableView alloc] initWithFrame:NSZeroRect];
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    self.table.allowsColumnReordering = NO;
+    self.table.allowsColumnSelection = NO;
+    self.table.allowsMultipleSelection = YES;
+    self.table.usesAlternatingRowBackgroundColors = YES;
+    self.table.columnAutoresizingStyle = NSTableViewNoColumnAutoresizing; /* (Windows' widths) */
+    self.table.gridStyleMask = NSTableViewSolidVerticalGridLineMask | NSTableViewSolidHorizontalGridLineMask;
+    if (@available(macOS 11.0, *))
+    {
+        self.table.style = NSTableViewStylePlain;
+    }
+    self.table.target = self;
+    self.table.doubleAction = @selector(doubleClicked:);
+    self.table.menu = [[NSMenu alloc] initWithTitle:@""];
+    self.table.menu.delegate = self;
+    self.window = [[NSWindow alloc]
+        initWithContentRect:NSMakeRect(0, 0, EeUiAuditReport_WindowWidth(rep), 600) /* (Windows' size) */
+                  styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
+                            NSWindowStyleMaskResizable
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    self.window.delegate = self;
+    self.window.releasedWhenClosed = NO;
+    self.window.tabbingMode = NSWindowTabbingModeDisallowed;
+    frame = owner.window.frame;
+    [self.window setFrameTopLeftPoint:NSMakePoint(NSMinX(frame) + 40, NSMaxY(frame) - 40)];
+    content = self.window.contentView;
+    /* (Windows' read-only box above the table) */
+    self.summary = [NSTextField wrappingLabelWithString:@""];
+    self.summary.selectable = YES;
+    self.summary.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.summary setContentCompressionResistancePriority:NSLayoutPriorityRequired
+                                           forOrientation:NSLayoutConstraintOrientationVertical];
+    [content addSubview:self.summary];
+    below = self.summary.bottomAnchor;
+    if (nt > 0)
+    {
+        self.tabs = [[NSSegmentedControl alloc] initWithFrame:NSZeroRect];
+        self.tabs.segmentCount = (NSInteger)nt;
+        for (t = 0; t < nt; t++)
+        {
+            [self.tabs setLabel:ns_utf8(EeUiAuditReport_TabText(rep, t)) forSegment:(NSInteger)t];
+        }
+        self.tabs.trackingMode = NSSegmentSwitchTrackingSelectOne;
+        self.tabs.target = self;
+        self.tabs.action = @selector(tabChosen:);
+        self.tabs.translatesAutoresizingMaskIntoConstraints = NO;
+        [content addSubview:self.tabs];
+        [NSLayoutConstraint activateConstraints:@[
+            [self.tabs.topAnchor constraintEqualToAnchor:self.summary.bottomAnchor constant:8],
+            [self.tabs.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:8],
+        ]];
+        below = self.tabs.bottomAnchor;
+    }
+    scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+    scroll.documentView = self.table;
+    scroll.hasVerticalScroller = YES;
+    scroll.hasHorizontalScroller = YES;
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [content addSubview:scroll];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.summary.topAnchor constraintEqualToAnchor:content.topAnchor constant:8],
+        [self.summary.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:10],
+        [self.summary.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-10],
+        [scroll.topAnchor constraintEqualToAnchor:below constant:8],
+        [scroll.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+    ]];
+    [self rebuild];
+    [self.window makeKeyAndOrderFront:nil];
+    [self.window makeFirstResponder:self.table];
+    return self;
+}
+
+- (void)dealloc
+{
+    EeUiAuditReport_Free(_rep);
+}
+
+- (void)close
+{
+    [self.window close]; /* (windowWillClose: tells the owner) */
+}
+
+- (void)windowWillClose:(NSNotification *)note
+{
+    EeAuditWindow *owner = self.owner;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      /* (kept until its window has finished closing) */
+      [owner reportClosed:self];
+    });
+}
+
+/* the report's summary, tab, columns at Windows' widths for the zoom (wider when the heading or
+ * a time needs it), its rows and arrow */
+- (void)rebuild
+{
+    EeAuditWindow *owner = self.owner;
+    NSFont *font = [owner listFont];
+    int zoom = [owner zoomPercent];
+    uint32_t c, nc = EeUiAuditReport_Columns(self.rep);
+    self.summary.stringValue = ns_utf8(EeUiAuditReport_Summary(self.rep));
+    self.tabs.selectedSegment = EeUiAuditReport_Tab(self.rep);
+    while (self.table.tableColumns.count > 0)
+    {
+        [self.table removeTableColumn:self.table.tableColumns.lastObject];
+    }
+    for (c = 0; c < nc; c++)
+    {
+        NSTableColumn *col = [[NSTableColumn alloc] initWithIdentifier:[NSString stringWithFormat:@"%u", c]];
+        NSTextFieldCell *cell = [[NSTextFieldCell alloc] initTextCell:@""];
+        NSString *title = ns_utf8(EeUiAuditReport_ColumnTitle(self.rep, c));
+        CGFloat need = [title sizeWithAttributes:@{NSFontAttributeName : col.headerCell.font}].width + 24;
+        if (EeUiAuditReport_ColumnFit(self.rep, c) != NULL)
+        {
+            /* (a time in the table's font; a bold row's a tenth wider) */
+            NSString *fit = ns_utf8(EeUiAuditReport_ColumnFit(self.rep, c));
+            need = MAX(need, [fit sizeWithAttributes:@{NSFontAttributeName : font}].width * 1.1 + 12);
+        }
+        col.title = title;
+        cell.font = font;
+        cell.lineBreakMode = NSLineBreakByTruncatingTail;
+        cell.alignment = EeUiAuditReport_ColumnRight(self.rep, c) ? NSTextAlignmentRight : NSTextAlignmentLeft;
+        col.dataCell = cell;
+        col.minWidth = 30;
+        col.resizingMask = NSTableColumnUserResizingMask;
+        col.width = MAX(need, EeUiAuditReport_ColumnWidth(self.rep, c) * zoom / 100.0);
+        [self.table addTableColumn:col];
+    }
+    self.table.rowHeight = font.boundingRectForFont.size.height + 3;
+    self.window.title = ns_utf8(EeUiAuditReport_Title(self.rep));
+    [self.table deselectAll:nil];
+    [self showSortArrow];
+    [self.table reloadData];
+}
+
+- (void)showSortArrow
+{
+    int asc = 1, sorted = EeUiAuditReport_SortColumn(self.rep, &asc);
+    self.table.highlightedTableColumn = nil;
+    for (NSTableColumn *col in self.table.tableColumns)
+    {
+        BOOL is = col.identifier.integerValue == sorted;
+        [self.table
+            setIndicatorImage:(is ? [NSImage imageNamed:asc ? @"NSAscendingSortIndicator" : @"NSDescendingSortIndicator"]
+                                  : nil)
+                inTableColumn:col];
+        if (is)
+        {
+            self.table.highlightedTableColumn = col;
+        }
+    }
+}
+
+/* a Ballot Accounting tab chosen */
+- (void)tabChosen:(id)sender
+{
+    if (EeUiAuditReport_SetTab(self.rep, (int)self.tabs.selectedSegment))
+    {
+        [self rebuild];
+    }
+}
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView
+{
+    return EeUiAuditReport_Rows(self.rep);
+}
+
+- (id)tableView:(NSTableView *)tableView objectValueForTableColumn:(NSTableColumn *)column row:(NSInteger)row
+{
+    return ns_utf8(EeUiAuditReport_Cell(self.rep, (uint32_t)row, (uint32_t)column.identifier.integerValue));
+}
+
+- (BOOL)tableView:(NSTableView *)tableView shouldEditTableColumn:(NSTableColumn *)column row:(NSInteger)row
+{
+    return NO;
+}
+
+/* Windows' bold (the final copy, the election session, totals, red rows), red and grey */
+- (void)tableView:(NSTableView *)tableView
+    willDisplayCell:(id)cell
+     forTableColumn:(NSTableColumn *)column
+                row:(NSInteger)row
+{
+    NSTextFieldCell *c = cell;
+    int style = EeUiAuditReport_RowStyle(self.rep, (uint32_t)row);
+    BOOL selected = [tableView isRowSelected:row];
+    NSFont *font = [self.owner listFont];
+    c.font = (style & (EE_UI_AUDREP_BOLD | EE_UI_AUDREP_TOTAL | EE_UI_AUDREP_RED))
+                 ? [NSFont monospacedDigitSystemFontOfSize:font.pointSize weight:NSFontWeightBold]
+                 : font;
+    c.textColor = selected                          ? NSColor.controlTextColor
+                  : (style & EE_UI_AUDREP_RED)      ? [NSColor colorWithSRGBRed:192 / 255.0 green:0 blue:0 alpha:1]
+                  : (style & EE_UI_AUDREP_GREY)     ? [NSColor colorWithSRGBRed:0.5 green:0.5 blue:0.5 alpha:1]
+                                                    : NSColor.controlTextColor;
+}
+
+/* a heading clicked: Windows' order (again turns it around; text A to Z, numbers most first) */
+- (void)tableView:(NSTableView *)tableView didClickTableColumn:(NSTableColumn *)column
+{
+    EeUiAuditReport_ClickHeading(self.rep, (uint32_t)column.identifier.integerValue);
+    [self showSortArrow];
+    [self.table deselectAll:nil];
+    [self.table reloadData];
+}
+
+/* Copy (Cmd-C or the right-click menu): the selected rows, every column, tab-separated */
+- (IBAction)copy:(id)sender
+{
+    NSMutableData *rows = [NSMutableData data];
+    char *text;
+    [self.table.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+      uint32_t r = (uint32_t)i;
+      [rows appendBytes:&r length:sizeof(r)];
+    }];
+    if (rows.length == 0)
+    {
+        return;
+    }
+    text = EeUiAuditReport_CopyText(self.rep, (const uint32_t *)rows.bytes, (uint32_t)(rows.length / sizeof(uint32_t)));
+    if (text != NULL)
+    {
+        [NSPasteboard.generalPasteboard clearContents];
+        [NSPasteboard.generalPasteboard setString:ns_utf8(text) forType:NSPasteboardTypeString];
+        free(text);
+    }
+}
+
+/* a double-click, or the right-click menu's item (Windows' AudRep_Activate): Use This Session on a
+ * Sessions row, Go to Event on a user or a deleted batch */
+- (void)activateRow:(NSInteger)row
+{
+    EeAuditWindow *owner = self.owner;
+    int si;
+    long key;
+    if (owner == nil || row < 0 || (uint32_t)row >= EeUiAuditReport_Rows(self.rep))
+    {
+        return;
+    }
+    si = EeUiAuditReport_RowSession(self.rep, (uint32_t)row);
+    key = EeUiAuditReport_RowEvent(self.rep, (uint32_t)row);
+    if (si >= 0)
+    {
+        if (EeUiAudit_SetSession([owner records], si))
+        {
+            [owner sessionChanged];
+        }
+    }
+    else if (key >= 0)
+    {
+        int hidden = 0;
+        long at = EeUiAudit_GotoReportEvent([owner records], key, &hidden);
+        [owner showEvent:at hidden:hidden];
+    }
+}
+
+- (void)doubleClicked:(id)sender
+{
+    [self activateRow:self.table.clickedRow];
+}
+
+- (void)activateMenuRow:(id)sender
+{
+    [self activateRow:self.menuRow];
+}
+
+/* the right-click menu, as on Windows: Copy; Use This Session (grayed for the one shown) or Go to
+ * Event (the row clicked selected first; Windows' Export Selected... and Export All... come with
+ * the Export) */
+- (void)menuNeedsUpdate:(NSMenu *)menu
+{
+    NSInteger row = self.table.clickedRow;
+    const char *act;
+    int on = 1;
+    [menu removeAllItems];
+    if (row < 0)
+    {
+        return;
+    }
+    if (![self.table.selectedRowIndexes containsIndex:(NSUInteger)row])
+    {
+        [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+    }
+    self.menuRow = row;
+    [menu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@""].target = self;
+    act = EeUiAuditReport_RowAction(self.rep, (uint32_t)row, &on);
+    if (act != NULL)
+    {
+        NSMenuItem *item;
+        [menu addItem:[NSMenuItem separatorItem]];
+        item = [menu addItemWithTitle:ns_utf8(act) action:on ? @selector(activateMenuRow:) : NULL keyEquivalent:@""];
+        item.target = self;
+        item.enabled = on != 0;
+    }
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item
+{
+    if (item.action == @selector(copy:))
+    {
+        return self.table.numberOfSelectedRows > 0;
+    }
+    return YES;
+}
+
+@end
 
 @implementation EeAuditWindow
 
@@ -112,6 +469,7 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     }
     self.aud = aud;
     self.snap = snap;
+    self.reports = [NSMutableDictionary dictionary];
     EeUiOptions_Load(&opts);
     self.zoom = EeUiOptions_ClampZoom(opts.zoom_percent);
     self.table = [[NSTableView alloc] initWithFrame:NSZeroRect];
@@ -210,6 +568,11 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
 
 - (void)windowWillClose:(NSNotification *)note
 {
+    /* (its reports close with it, as on Windows) */
+    for (EeAuditReportWindow *r in self.reports.allValues)
+    {
+        [r close];
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
       /* (kept until its window has finished closing) */
       [g_audits removeObject:self];
@@ -348,6 +711,13 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
         return;
     }
     at = EeUiAudit_GotoEvent(self.aud, (uint32_t)row, &hidden);
+    [self showEvent:at hidden:hidden];
+}
+
+/* the Events view after a Go to Event: row @p at selected and shown, the window in front (or
+ * Windows' message when the filter hides it) */
+- (void)showEvent:(long)at hidden:(int)hidden
+{
     [self rebuildColumns];
     if (at >= 0)
     {
@@ -539,12 +909,109 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     {
         return self.window.attachedSheet == nil;
     }
+    if (item.action == @selector(selectSession:))
+    {
+        item.title = ns_utf8(EeUiAudit_SelectSessionText(self.aud)); /* (Hart: Select Task...) */
+        return EeUiAudit_Session(self.aud) >= 0;
+    }
     if (item.action == @selector(resetFilter:))
     {
         /* (grayed while there are no rules, as on Windows) */
         return self.window.attachedSheet == nil && EeUiAudit_RuleCount(self.aud) > 0;
     }
     return YES;
+}
+
+/* ---- Reports (Windows' Copies Check..., Ballot Accounting..., Users and Workstations...) ---- */
+
+- (int)zoomPercent
+{
+    return self.zoom;
+}
+
+- (EeUiAudit *)records
+{
+    return self.aud;
+}
+
+/* another session shown (Use This Session): Ballot Batches and an open Ballot Accounting follow
+ * (Windows' Aud_SetSession) */
+- (void)sessionChanged
+{
+    EeAuditReportWindow *acct = self.reports[@(EE_UI_AUDREP_ACCT)];
+    if (EeUiAudit_View(self.aud) == EE_UI_AUDIT_BATCHES)
+    {
+        [self rebuildColumns];
+    }
+    else
+    {
+        [self showStatus];
+    }
+    if (acct != nil)
+    {
+        EeUiAuditReport_Refresh(acct.rep);
+        [acct rebuild];
+    }
+}
+
+- (void)reportClosed:(EeAuditReportWindow *)report
+{
+    for (NSNumber *k in self.reports.allKeys)
+    {
+        if (self.reports[k] == report)
+        {
+            [self.reports removeObjectForKey:k];
+        }
+    }
+}
+
+/* Reports > <kind> (Windows' App_ShowAuditReport): its window, or the open one brought forward
+ * (Ballot Accounting on tab @p tab; -1 keeps the tab it shows) */
+- (void)showReport:(int)kind tab:(int)tab
+{
+    EeAuditReportWindow *r = self.reports[@(kind)];
+    EeUiAuditReport *rep;
+    if (r != nil)
+    {
+        if (tab >= 0 && EeUiAuditReport_SetTab(r.rep, tab))
+        {
+            [r rebuild];
+        }
+        [r.window makeKeyAndOrderFront:nil];
+        return;
+    }
+    rep = EeUiAudit_Report(self.aud, kind, tab >= 0 ? tab : EE_UI_AUDTAB_SESSIONS);
+    if (rep == NULL)
+    {
+        [self alert:@"Out of memory."];
+        return;
+    }
+    r = [[EeAuditReportWindow alloc] initWithOwner:self report:rep];
+    if (r != nil)
+    {
+        self.reports[@(kind)] = r;
+    }
+}
+
+- (IBAction)showCopiesCheck:(id)sender
+{
+    [self showReport:EE_UI_AUDREP_COPIES tab:-1];
+}
+
+- (IBAction)showBallotAccounting:(id)sender
+{
+    [self showReport:EE_UI_AUDREP_ACCT tab:-1];
+}
+
+- (IBAction)showUsersReport:(id)sender
+{
+    [self showReport:EE_UI_AUDREP_USERS tab:-1];
+}
+
+/* Reports > Select Session... (Hart: Select Task...): Ballot Accounting on its first tab */
+- (IBAction)selectSession:(id)sender
+{
+    [self showReport:EE_UI_AUDREP_ACCT tab:EE_UI_AUDTAB_SESSIONS];
 }
 
 /* ---- Filter (Windows' "Election Explorer Audit Log Filter", the shared Filter sheet) ---- */
@@ -704,7 +1171,7 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     {
         EeUiAudit_SetView(self.aud, s.view);
     }
-    if (s.sort >= 0 && (uint32_t)s.sort < EeUiAudit_Columns(self.aud))
+    if (s.report < 0 && s.sort >= 0 && (uint32_t)s.sort < EeUiAudit_Columns(self.aud))
     {
         int asc = 1, k;
         for (k = 0; k < 2; k++)
@@ -746,6 +1213,36 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
         [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)s.select] byExtendingSelection:NO];
         [self.table scrollRowToVisible:s.select];
     }
+    if (s.report >= 0 && s.report < EE_UI_AUDREP_COUNT)
+    {
+        /* --audit-report: Reports > that report (on --audit-tab), a heading click, a row
+         * double-clicked */
+        EeAuditReportWindow *r;
+        [self showReport:s.report tab:s.reportTab];
+        r = self.reports[@(s.report)];
+        if (r != nil && s.sort >= 0 && (uint32_t)s.sort < EeUiAuditReport_Columns(r.rep))
+        {
+            int asc = 1, k;
+            for (k = 0; k < 2; k++)
+            {
+                EeUiAuditReport_ClickHeading(r.rep, (uint32_t)s.sort);
+                if (EeUiAuditReport_SortColumn(r.rep, &asc) == s.sort && (asc != 0) == (s.ascending != 0))
+                {
+                    break;
+                }
+            }
+            [r rebuild];
+        }
+        if (r != nil && s.reportRow >= 0 && (uint32_t)s.reportRow < EeUiAuditReport_Rows(r.rep))
+        {
+            [r activateRow:s.reportRow];
+        }
+        if (r != nil)
+        {
+            fprintf(stderr, "report: %s | %u rows | tab %d\n", EeUiAuditReport_Title(r.rep),
+                    EeUiAuditReport_Rows(r.rep), EeUiAuditReport_Tab(r.rep));
+        }
+    }
     fprintf(stderr, "audit status: %s | %s\n", self.status.stringValue.UTF8String,
             self.selection.stringValue.UTF8String);
     if (s.filterWindow || s.loadFilter != nil || s.exportFilter != nil)
@@ -761,7 +1258,10 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
         }
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-      NSWindow *target = self.filterSheet != nil ? self.filterSheet.sheet : self.window;
+      EeAuditReportWindow *report = s.report >= 0 ? self.reports[@(s.report)] : nil;
+      NSWindow *target = self.filterSheet != nil ? self.filterSheet.sheet
+                         : report != nil         ? report.window
+                                                 : self.window;
       NSView *v = target.contentView.superview ?: target.contentView;
       NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
       [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];

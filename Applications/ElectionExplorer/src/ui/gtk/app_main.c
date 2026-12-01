@@ -108,7 +108,10 @@
  *   title, op `=` is, `!=` is not, `~` contains, `!~` does not contain, `>=` on or after, `<`
  *   before), `--sort <column>[:desc]`, then `--select <row>` (the status line's second part) or
  *   `--goto-event <row>` (Go to Event from that batch); `--filter-window`, `--load-filter` and
- *   `--export-filter` as for a voter list.
+ *   `--export-filter` as for a voter list. `--audit-report copies|accounting|users` makes it of
+ *   that report (Reports > Copies Check..., Ballot Accounting..., Users and Workstations...), on
+ *   tab `--audit-tab <n>`, `--sort` clicking its heading, and `--report-row <row>` double-clicks
+ *   that row (Use This Session, or Go to Event).
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -5779,6 +5782,9 @@ typedef struct AppArgs
     int audit_view;        /* --audit-view events|batches, with --audit: -1 for none */
     int select;            /* --select <row>, with --audit: -1 for none */
     int goto_event;        /* --goto-event <row>, with --audit: -1 for none */
+    int audit_report;      /* --audit-report copies|accounting|users, with --audit: -1 */
+    int audit_tab;         /* --audit-tab <n>, with --audit-report accounting: -1 */
+    int report_row;        /* --report-row <row>, with --audit-report: -1 */
 } AppArgs;
 
 static void on_activate(GtkApplication *app, gpointer user)
@@ -5854,6 +5860,9 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.filter_window = args->filter_window;
         snap.load_filter = args->load_filter;
         snap.export_filter = args->export_filter;
+        snap.report = args->audit_report;
+        snap.report_tab = args->audit_tab;
+        snap.report_row = args->report_row;
         gtk_window_present(first->window);
         ee_gtk_open_audit(app, first->window, args->files, &snap);
         return;
@@ -5973,6 +5982,9 @@ int main(int argc, char **argv)
     args.audit_view = -1;
     args.select = -1;
     args.goto_event = -1;
+    args.audit_report = -1;
+    args.audit_tab = -1;
+    args.report_row = -1;
     args.quick = g_ptr_array_new_with_free_func(g_free);
     args.files = g_ptr_array_new();
     args.voting_rosters = g_ptr_array_new();
@@ -6058,6 +6070,22 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--goto-event") == 0 && i + 1 < argc)
         {
             args.goto_event = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "--audit-report") == 0 && i + 1 < argc)
+        {
+            i++;
+            args.audit_report = strcmp(argv[i], "copies") == 0      ? EE_UI_AUDREP_COPIES
+                                : strcmp(argv[i], "accounting") == 0 ? EE_UI_AUDREP_ACCT
+                                : strcmp(argv[i], "users") == 0      ? EE_UI_AUDREP_USERS
+                                                                     : -1;
+        }
+        else if (strcmp(argv[i], "--audit-tab") == 0 && i + 1 < argc)
+        {
+            args.audit_tab = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "--report-row") == 0 && i + 1 < argc)
+        {
+            args.report_row = atoi(argv[++i]);
         }
         else if (strcmp(argv[i], "--turnout") == 0)
         {

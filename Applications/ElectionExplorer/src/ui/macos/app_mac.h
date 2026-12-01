@@ -224,6 +224,10 @@ enum
 @property(assign) BOOL filterWindow;          /* --filter-window: the PNG is of the Filter sheet */
 @property(copy) NSString *loadFilter;         /* --load-filter <file>: Load Filter... in the sheet */
 @property(copy) NSString *exportFilter;       /* --export-filter <file>: then Export Filter... */
+@property(assign) int report;    /* --audit-report copies|accounting|users: EE_UI_AUDREP_*, the PNG is of
+                                  * its window and --sort clicks its heading; -1 */
+@property(assign) int reportTab; /* --audit-tab <n>: Ballot Accounting's tab; -1 */
+@property(assign) int reportRow; /* --report-row <row>: that report row double-clicked; -1 */
 @end
 
 /* Windows' Audit Log window (audit_window.m) */
@@ -251,4 +255,10 @@ enum
 /* Filter (the menu bar's) */
 - (IBAction)showFilter:(id)sender;
 - (IBAction)resetFilter:(id)sender;
+
+/* Reports (the menu bar's) */
+- (IBAction)showCopiesCheck:(id)sender;
+- (IBAction)showBallotAccounting:(id)sender;
+- (IBAction)showUsersReport:(id)sender;
+- (IBAction)selectSession:(id)sender; /* (its title: Select Session... or Select Task...) */
 @end

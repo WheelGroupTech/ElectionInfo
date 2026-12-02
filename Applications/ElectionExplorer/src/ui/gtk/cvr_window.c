@@ -1134,6 +1134,17 @@ static void action_compare(GSimpleAction *action, GVariant *param, gpointer user
     }
 }
 
+/* Compare > Check Ballot Counts with <audit window> */
+static void action_check_audit(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    CvrWindow *cw = (CvrWindow *)user;
+    (void)action;
+    if (!cw->closed)
+    {
+        ee_gtk_check_ballot_counts(cw->app, g_variant_get_uint32(param), cw->window, cw->window);
+    }
+}
+
 static void refresh_tabulation(CvrWindow *cw, gboolean filtered)
 {
     EeUiCvrOptions o;
@@ -1638,6 +1649,7 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
         {"export", action_export, NULL, NULL, NULL, {0}},
         {"export-selected", action_export, NULL, NULL, NULL, {0}},
         {"compare", action_compare, "u", NULL, NULL, {0}},
+        {"check-audit", action_check_audit, "u", NULL, NULL, {0}},
         {"about", action_about, NULL, NULL, NULL, {0}},
         {"filter", action_filter, NULL, NULL, NULL, {0}},
         {"reset-filter", action_reset_filter, NULL, NULL, NULL, {0}},

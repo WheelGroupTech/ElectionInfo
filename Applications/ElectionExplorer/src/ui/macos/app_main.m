@@ -110,7 +110,12 @@
  *   set the Settings (unsaved) and `--options-window` makes the PNG of the Settings sheet;
  *   `--export <file>` does File > Export... in the displayed view (with --audit-report, the
  *   report's Export All...) and `--export-reloadable <file>` in the reloadable layout, without
- *   the sheet.
+ *   the sheet. `--check-counts results|cvr <file>` opens that file in a results or CVR window of
+ *   its own, then does Compare > Check Ballot Counts with it: the PNG is of the Ballot
+ *   Reconciliation, and `--export <file>` is its Export All....
+ * - `--selftest-check-counts <audit files...> [results <file>]... [cvr <file>]...` loads them
+ *   without a window and prints the Compare menus' items and the Ballot Reconciliation of each
+ *   Check Ballot Counts.
  *
  * The menu bar is shared by every window, as AppKit has it: an item's (or a menu's) tag says
  * which windows show it (EE_MENU_*), so a results window has Windows' results menus (View; Filter
@@ -3928,7 +3933,7 @@ static void app_window_closed(EeVoterWindow *w);
     view.delegate = self; /* (menuNeedsUpdate: shows the items of the window in front) */
     viewItem.submenu = view;
     viewItem.tag = EE_MENU_RESULTS | EE_MENU_RESCMP | EE_MENU_AUDIT;
-    compareItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR;
+    compareItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR | EE_MENU_AUDIT;
     filterItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR |
                      EE_MENU_AUDIT; /* (not a Compare window, as on Windows) */
     reportsItem.tag = EE_MENU_VOTERS | EE_MENU_RESULTS | EE_MENU_CVR | EE_MENU_AUDIT;
@@ -4149,6 +4154,11 @@ static void app_window_closed(EeVoterWindow *w);
     if ([self frontKind] == EE_MENU_CVR)
     {
         [EeResultsWindow fillCompareMenu:menu forCvr:[EeCvrWindow frontWindow]]; /* (the results windows) */
+        return;
+    }
+    if ([self frontKind] == EE_MENU_AUDIT)
+    {
+        [EeAuditWindow fillCompareMenu:menu]; /* (Check Ballot Counts with the results and CVR windows) */
         return;
     }
     [menu removeAllItems];
@@ -4672,6 +4682,10 @@ int main(int argc, const char **argv)
             {
                 return EeUiAudit_SelfTest((const char *const *)&argv[i + 1], (uint32_t)(argc - i - 1));
             }
+            if (strcmp(argv[i], "--selftest-check-counts") == 0 && i + 1 < argc)
+            {
+                return EeUiAudit_SelfTestCheck((const char *const *)&argv[i + 1], (uint32_t)(argc - i - 1));
+            }
         }
         [NSApplication sharedApplication];
         NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
@@ -4758,6 +4772,12 @@ int main(int argc, const char **argv)
             else if (strcmp(argv[i], "--export-reloadable") == 0 && i + 1 < argc)
             {
                 delegate.auditSnapshot.exportReload = ns_utf8(argv[++i]);
+            }
+            else if (strcmp(argv[i], "--check-counts") == 0 && i + 2 < argc)
+            {
+                delegate.auditSnapshot.checkCvr = strcmp(argv[i + 1], "cvr") == 0;
+                delegate.auditSnapshot.checkWith = ns_utf8(argv[i + 2]);
+                i += 2;
             }
             else if (strcmp(argv[i], "--audit-tab") == 0 && i + 1 < argc)
             {

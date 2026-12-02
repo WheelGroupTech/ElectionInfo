@@ -1799,6 +1799,11 @@ int EeUiResults_IsFiltered(const EeUiResults *r)
     return r != NULL && r->filt_active;
 }
 
+const EeResults *EeUiResults_Res(const EeUiResults *r)
+{
+    return r != NULL ? &r->res : NULL;
+}
+
 void EeUiResults_FilterFileName(const EeUiResults *r, char *out, size_t cap)
 {
     if (out == NULL || cap == 0)
@@ -2891,8 +2896,10 @@ void EeUiResults_CompareMenuLabel(const EeUiResults *other, char *out, size_t ca
     }
     if (other == NULL)
     {
-        /* (Windows' adds "or an audit log window", which comes later here) */
-        StringCchCopyA(out, cap, "(open another results window or a CVR window to compare)");
+        StringCchCopyA(out,
+                       cap,
+                       "(open another results window, a CVR window or an audit log window to "
+                       "compare)");
         return;
     }
     utf8_prefix(EeUiResults_WindowTitle(other), 200, title, sizeof(title));
@@ -2908,8 +2915,8 @@ void EeUiResults_CompareMenuLabelCvr(const EeUiCvr *other, char *out, size_t cap
     }
     if (other == NULL)
     {
-        /* (the CVR window's; Windows' adds "or an audit log window", which comes later here) */
-        StringCchCopyA(out, cap, "(open a results window to compare)");
+        /* (the CVR window's) */
+        StringCchCopyA(out, cap, "(open a results window or an audit log window to compare)");
         return;
     }
     utf8_prefix(EeUiCvr_WindowTitle(other), 200, title, sizeof(title));

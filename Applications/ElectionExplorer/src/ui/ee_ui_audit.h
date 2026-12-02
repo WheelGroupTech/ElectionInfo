@@ -322,6 +322,7 @@ extern "C"
         EE_UI_AUDREP_TIMELINE,
         EE_UI_AUDREP_NOTABLE,
         EE_UI_AUDREP_USERS,
+        EE_UI_AUDREP_RECON, /* Ballot Reconciliation: made by EeUiAudit_CheckBallotCounts only */
         EE_UI_AUDREP_COUNT
     };
 
@@ -375,7 +376,7 @@ extern "C"
     long EeUiAudit_GotoReportEvent(EeUiAudit *a, long key, int *hidden);
 
     /** Report @p kind of @p a, Ballot Accounting and Notable Events on tab @p tab; NULL when out
-     * of memory. It reads @p a, so free it before @p a. */
+     * of memory (and for Ballot Reconciliation). It reads @p a, so free it before @p a. */
     EeUiAuditReport *EeUiAudit_Report(EeUiAudit *a, int kind, int tab);
     void EeUiAuditReport_Free(EeUiAuditReport *r);
 
@@ -411,8 +412,8 @@ extern "C"
     int EeUiAuditReport_ColumnWidth(const EeUiAuditReport *r, uint32_t col); /* Windows' */
     int EeUiAuditReport_ColumnRight(const EeUiAuditReport *r, uint32_t col);
 
-    /** "12/31/2026 12:59:59PM" for a column of times, which the platform's font must fit; else
-     * NULL. */
+    /** "12/31/2026 12:59:59PM" for a column of times, Ballot Reconciliation's longest measure and
+     * "Lower bound not met", which the platform's font must fit; else NULL. */
     const char *EeUiAuditReport_ColumnFit(const EeUiAuditReport *r, uint32_t col);
 
     /** Rows in display order. */
@@ -555,6 +556,41 @@ extern "C"
     int EeUiAudit_Recount(EeUiAudit *a);
 
     /* ---------------------------------------------------------------------- */
+    /* Compare (Windows' Compare > Check Ballot Counts with <window> in the   */
+    /* audit, CVR and results windows: App_RunBallotRecon and its Ballot      */
+    /* Reconciliation report)                                                 */
+    /* ---------------------------------------------------------------------- */
+
+    typedef struct EeUiCvr EeUiCvr;         /* (ee_ui_cvr.h: a CVR window's records) */
+    typedef struct EeUiResults EeUiResults; /* (ee_ui_results.h: a results window's) */
+
+    /** A Compare menu's item for the window titled @p window_title (a CVR or results window in an
+     * audit window's menu, an audit window in theirs): "Check Ballot Counts with <title>", the
+     * title cut to 200 characters; NULL: the audit window's grayed "(open a CVR or results window
+     * to check ballot counts)". */
+    void EeUiAudit_CheckMenuLabel(const char *window_title, char *out, size_t cap);
+
+    /**
+     * Check Ballot Counts (Windows' App_RunBallotRecon): the EMS ballots of the session shown
+     * (EeUiAudit_Session) against CVR window @p cvr's ballots (its first cards), or against results
+     * window @p res's ballots cast and its vote types (each an exact row, or a lower bound from
+     * its Vote-For-1 contests); one of the two, titled @p other_title. Each window's filter is
+     * left out, as on Windows, and the summary says so. @p *report is the audit window's Ballot
+     * Reconciliation: made when NULL, else given the new figures and title (Windows keeps one
+     * per audit window). The report keeps its figures until the next check: another session
+     * or EeUiAuditReport_Refresh does not change them. Returns 1; or 0 with Windows' message in
+     * @p err ("The audit log window has no ballots to compare (no ballot batches or vDrive
+     * reads).", "Out of memory.") and @p *report as it was.
+     */
+    int EeUiAudit_CheckBallotCounts(EeUiAudit *a,
+                                    const EeUiCvr *cvr,
+                                    const EeUiResults *res,
+                                    const char *other_title,
+                                    EeUiAuditReport **report,
+                                    char *err,
+                                    size_t errcap);
+
+    /* ---------------------------------------------------------------------- */
     /* Checking                                                            */
     /* ---------------------------------------------------------------------- */
 
@@ -562,6 +598,17 @@ extern "C"
      * titles, menus, status lines, columns, first rows, sorts, views, Go to Event, Copy). Returns
      * the process exit code. */
     int EeUiAudit_SelfTest(const char *const *paths_utf8, uint32_t n);
+
+    /**
+     * `--selftest-check-counts <audit files...> [results <file>]... [cvr <file>]...` (@p args,
+     * the words after the option): load the audit logs (their first election), each results file
+     * in a window of its own and the CVR files as one CVR window, then print the Compare menus'
+     * items and each Check Ballot Counts' Ballot Reconciliation (its title, summary, columns, rows
+     * and styles, sorts, Copy, the export), that it keeps its figures when another session is
+     * chosen, the check against that session, and the other windows filtered. Returns the process
+     * exit code.
+     */
+    int EeUiAudit_SelfTestCheck(const char *const *args, uint32_t n);
 
 #ifdef __cplusplus
 }

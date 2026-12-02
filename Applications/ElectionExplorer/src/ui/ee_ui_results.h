@@ -388,13 +388,13 @@ extern "C"
     /**
      * The Compare menu's item for the window of @p other: "Compare with <its title>"
      * (Windows' Res_FillCompareMenu); with @p other NULL, the grayed item a results window
-     * shows when no other results window and no CVR window is open.
+     * shows when no other results window, no CVR window and no audit log window is open.
      */
     void EeUiResults_CompareMenuLabel(const EeUiResults *other, char *out, size_t cap);
 
     /** The Compare menu's item for the CVR window of @p other, "Compare with <its title>"; with
-     * @p other NULL, the grayed item a CVR window shows when no results window is open
-     * ("(open a results window to compare)"). */
+     * @p other NULL, the grayed item a CVR window shows when no results window and no audit log
+     * window is open ("(open a results window or an audit log window to compare)"). */
     void EeUiResults_CompareMenuLabelCvr(const EeUiCvr *other, char *out, size_t cap);
 
     /** Windows' question when the CVR window is filtered: "The Cast Vote Records window is

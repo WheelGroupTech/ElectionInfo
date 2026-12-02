@@ -10,8 +10,10 @@
  *        Filter sheet with Windows' audit rules: is / is not, contains / does not contain, on or
  *        after / before) and Reset Filter, Windows' reports (a window each), File > Export...
  *        (the displayed view or reloadable) and Export Selected..., Settings... (Windows' Edit >
- *        Options...: the zoom, Hart's test words), and Windows' status line in two parts. The menu
- *        bar's View menu is filled for it (app_main.m). The rows come from the engine through
+ *        Options...: the zoom, Hart's test words), Compare > Check Ballot Counts with a results or
+ *        CVR window (the Ballot Reconciliation; their Compare menus list the audit windows too),
+ *        and Windows' status line in two parts. The menu bar's View and Compare menus are filled
+ *        for it (app_main.m). The rows come from the engine through
  *        ee_ui_audit.h (plain C). Compiled with ARC.
  */
 
@@ -22,6 +24,8 @@
 #include <string.h>
 
 #include "ee_ui_audit.h"
+#include "ee_ui_cvr.h"
+#include "ee_ui_results.h"
 
 static NSString *ns_utf8(const char *s)
 {
@@ -52,6 +56,7 @@ static char export_delim_of(NSString *path)
 - (void)sessionChanged;
 - (void)reportClosed:(EeAuditReportWindow *)report;
 - (void)setZoom:(int)zoom words:(NSString *)words save:(BOOL)save;
+- (EeAuditReportWindow *)checkBallotCountsWith:(id)other from:(NSWindow *)from;
 @property(strong) NSTableView *table;
 @property(strong) NSTextField *status;    /* Windows' status bar, part 1 */
 @property(strong) NSTextField *selection; /* part 2: where the focused row comes from */
@@ -1114,6 +1119,10 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
         /* (Windows: any time) */
         return self.optionsSheet == nil && self.window.attachedSheet == nil;
     }
+    if (item.action == @selector(checkFromMenu:) || item.action == @selector(checkFromOtherMenu:))
+    {
+        return item.representedObject != nil; /* (a Compare menu's window) */
+    }
     if (item.action == @selector(showAuditEvents:))
     {
         item.state = EeUiAudit_View(self.aud) == EE_UI_AUDIT_EVENTS ? NSControlStateValueOn : NSControlStateValueOff;
@@ -1596,6 +1605,135 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     }
 }
 
+/* ---- Compare (Windows' Compare > Check Ballot Counts with <window>: the Ballot Reconciliation, one per
+ * audit window, made again by each check) ---- */
+
+/* the message of a check over @p from (a sheet, unless one is open) */
+static void check_alert(NSWindow *from, const char *message)
+{
+    NSAlert *a = [[NSAlert alloc] init];
+    a.messageText = ns_utf8(message);
+    if (from != nil && from.attachedSheet == nil)
+    {
+        [a beginSheetModalForWindow:from completionHandler:nil];
+    }
+}
+
+/* Check Ballot Counts (Windows' App_RunBallotRecon): this window's EMS ballots against @p other (an
+ * EeCvrWindow or EeResultsWindow) in its Ballot Reconciliation; a message over @p from, the window whose
+ * menu ran it; the report's window, or nil */
+- (EeAuditReportWindow *)checkBallotCountsWith:(id)other from:(NSWindow *)from
+{
+    EeAuditReportWindow *r = self.reports[@(EE_UI_AUDREP_RECON)];
+    EeUiAuditReport *rep = r != nil ? r.rep : NULL;
+    const EeUiCvr *cvr = NULL;
+    const EeUiResults *res = NULL;
+    NSWindow *ow;
+    char err[300];
+    if ([other isKindOfClass:[EeCvrWindow class]])
+    {
+        cvr = [(EeCvrWindow *)other records];
+        ow = ((EeCvrWindow *)other).window;
+    }
+    else if ([other isKindOfClass:[EeResultsWindow class]])
+    {
+        res = [(EeResultsWindow *)other results];
+        ow = ((EeResultsWindow *)other).window;
+    }
+    else
+    {
+        return nil;
+    }
+    if (!EeUiAudit_CheckBallotCounts(self.aud, cvr, res, ow.title.UTF8String, &rep, err, sizeof(err)))
+    {
+        if (err[0] != '\0')
+        {
+            check_alert(from ?: self.window, err);
+        }
+        return nil;
+    }
+    if (r != nil)
+    {
+        [r rebuild]; /* (its new figures and title) */
+        [r.window makeKeyAndOrderFront:nil];
+    }
+    else
+    {
+        r = [[EeAuditReportWindow alloc] initWithOwner:self report:rep];
+        if (r != nil)
+        {
+            self.reports[@(EE_UI_AUDREP_RECON)] = r;
+        }
+    }
+    fprintf(stderr, "checked ballot counts: %s | %u rows\n", EeUiAuditReport_Title(rep), EeUiAuditReport_Rows(rep));
+    return r;
+}
+
+/* this window's Compare menu: Check Ballot Counts with <results or CVR window> */
+- (void)checkFromMenu:(NSMenuItem *)item
+{
+    [self checkBallotCountsWith:item.representedObject from:self.window];
+}
+
+/* a results or CVR window's Compare menu: Check Ballot Counts with <this window> */
+- (void)checkFromOtherMenu:(NSMenuItem *)item
+{
+    id other = item.representedObject;
+    [self checkBallotCountsWith:other from:[other window]];
+}
+
++ (void)fillCompareMenu:(NSMenu *)menu
+{
+    EeAuditWindow *w = [EeAuditWindow frontWindow];
+    char label[600];
+    [menu removeAllItems];
+    for (EeResultsWindow *o in [EeResultsWindow openWindows])
+    {
+        NSMenuItem *item;
+        if (!(o.window.visible || o.window.miniaturized))
+        {
+            continue;
+        }
+        EeUiAudit_CheckMenuLabel(EeUiResults_WindowTitle([o results]), label, sizeof(label));
+        item = [menu addItemWithTitle:ns_utf8(label) action:@selector(checkFromMenu:) keyEquivalent:@""];
+        item.target = w;
+        item.representedObject = w != nil ? o : nil;
+        item.enabled = w != nil;
+    }
+    for (EeCvrWindow *o in [EeCvrWindow openWindows])
+    {
+        NSMenuItem *item;
+        EeUiAudit_CheckMenuLabel(EeUiCvr_WindowTitle([o records]), label, sizeof(label));
+        item = [menu addItemWithTitle:ns_utf8(label) action:@selector(checkFromMenu:) keyEquivalent:@""];
+        item.target = w;
+        item.representedObject = w != nil ? o : nil;
+        item.enabled = w != nil;
+    }
+    if (menu.numberOfItems == 0)
+    {
+        EeUiAudit_CheckMenuLabel(NULL, label, sizeof(label));
+        [menu addItemWithTitle:ns_utf8(label) action:NULL keyEquivalent:@""].enabled = NO;
+    }
+}
+
++ (void)addCheckItemsTo:(NSMenu *)menu from:(id)from
+{
+    char label[600];
+    for (EeAuditWindow *a in g_audits)
+    {
+        NSMenuItem *item;
+        if (!(a.window.visible || a.window.miniaturized))
+        {
+            continue;
+        }
+        EeUiAudit_CheckMenuLabel(EeUiAudit_WindowTitle(a.aud), label, sizeof(label));
+        item = [menu addItemWithTitle:ns_utf8(label) action:@selector(checkFromOtherMenu:) keyEquivalent:@""];
+        item.target = a;
+        item.representedObject = from;
+        item.enabled = from != nil;
+    }
+}
+
 /* ---- --snapshot ---- */
 
 - (void)snapshotActions
@@ -1700,6 +1838,18 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     }
     fprintf(stderr, "audit status: %s | %s\n", self.status.stringValue.UTF8String,
             self.selection.stringValue.UTF8String);
+    if (s.checkWith != nil)
+    {
+        /* --check-counts results|cvr <file>: that file in a window of its own (as Open Election Results... or
+         * Open Cast Vote Records... opens it), then Check Ballot Counts with it; the PNG and --export are of
+         * the Ballot Reconciliation */
+        id other = s.checkCvr ? (id)[EeCvrWindow openNow:s.checkWith] : (id)[EeResultsWindow openNow:s.checkWith];
+        if (other != nil && [self checkBallotCountsWith:other from:self.window] != nil)
+        {
+            s.report = EE_UI_AUDREP_RECON;
+            [self.reports[@(EE_UI_AUDREP_RECON)].window makeKeyAndOrderFront:nil];
+        }
+    }
     if (s.exportTo != nil || s.exportReload != nil)
     {
         /* --export: File > Export... in the displayed view (with --audit-report, the report's Export All...);

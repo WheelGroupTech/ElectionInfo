@@ -1620,8 +1620,42 @@ static NSMutableArray<EeResCompareWindow *> *g_rescmps; /* every open Compare wi
     [self compareWith:item.representedObject];
 }
 
++ (NSArray<EeResultsWindow *> *)openWindows
+{
+    return g_results != nil ? [g_results copy] : @[];
+}
+
+- (struct EeUiResults *)results
+{
+    return self.res;
+}
+
++ (EeResultsWindow *)openNow:(NSString *)path
+{
+    const char *paths[1];
+    EeUiResults **out = NULL;
+    uint32_t nout = 0, k;
+    char err[600];
+    EeResultsWindow *w;
+    paths[0] = path.fileSystemRepresentation;
+    if (EeUiResults_Load(paths, 1, NULL, NULL, NULL, &out, &nout, err, sizeof(err)) != EE_UI_RESULTS_OK || nout == 0)
+    {
+        fprintf(stderr, "results: %s\n", err);
+        free(out);
+        return nil;
+    }
+    for (k = 1; k < nout; k++)
+    {
+        EeUiResults_Free(out[k]);
+    }
+    w = [[EeResultsWindow alloc] initWithResults:out[0] snapshot:nil];
+    free(out);
+    return w;
+}
+
 /* the Compare menu while a results window (or its Turnout Report) is in front: Compare with
- * each other results window (Windows' Res_FillCompareMenu), or the grayed note */
+ * each other results window and each CVR window, then Check Ballot Counts with each audit window
+ * (Windows' Res_FillCompareMenu), or the grayed note */
 + (void)fillCompareMenu:(NSMenu *)menu
 {
     id d = NSApp.mainWindow.delegate;
@@ -1652,6 +1686,7 @@ static NSMutableArray<EeResCompareWindow *> *g_rescmps; /* every open Compare wi
         item.representedObject = o;
         item.enabled = w != nil;
     }
+    [EeAuditWindow addCheckItemsTo:menu from:w]; /* (Check Ballot Counts with each audit window) */
     if (menu.numberOfItems == 0)
     {
         EeUiResults_CompareMenuLabel(NULL, label, sizeof(label));
@@ -1676,6 +1711,7 @@ static NSMutableArray<EeResCompareWindow *> *g_rescmps; /* every open Compare wi
         item.representedObject = cvrWindow;
         item.enabled = cvrWindow != nil;
     }
+    [EeAuditWindow addCheckItemsTo:menu from:cvrWindow];
     if (menu.numberOfItems == 0)
     {
         EeUiResults_CompareMenuLabelCvr(NULL, label, sizeof(label));

@@ -1,13 +1,16 @@
 /**
  * @file ee_ui_bridge.h
- * @brief Between the bridge files only (ee_ui_results.c and ee_ui_cvr.c), in the engine's types.
- *        The windows' code never includes it: they see ee_ui_results.h and ee_ui_cvr.h.
+ * @brief Between the bridge files only (ee_ui_results.c, ee_ui_cvr.c and ee_ui_audit.c), in the
+ *        engine's types. The windows' code never includes it: they see ee_ui_results.h,
+ *        ee_ui_cvr.h and ee_ui_audit.h.
  */
 #ifndef EE_UI_BRIDGE_H
 #define EE_UI_BRIDGE_H
 
+#include "ee_cvr.h"
 #include "ee_results.h"
 #include "ee_ui_cvr.h"
+#include "ee_ui_results.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -31,6 +34,14 @@ extern "C"
 
     /** 1 when the records are ballot cards (Windows' cw->multi_card). */
     int EeUiCvr_MultiCard(const EeUiCvr *c);
+
+    /** The ballots and ballot sheets of every record (Windows' cw->cards: EeCvr_CardCounts), for
+     * an audit window's Check Ballot Counts. */
+    const EeCvrCardCounts *EeUiCvr_Cards(const EeUiCvr *c);
+
+    /** The results as the engine read them (Windows' rw->res), for an audit window's Check Ballot
+     * Counts. */
+    const EeResults *EeUiResults_Res(const EeUiResults *r);
 
 #ifdef __cplusplus
 }

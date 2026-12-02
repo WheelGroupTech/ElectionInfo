@@ -20,6 +20,7 @@
  */
 
 #include "app_gtk.h"
+#include "ee_ui_audit.h" /* (Check Ballot Counts with an audit window) */
 #include "ee_ui_cvr.h"
 #include "ee_ui_results.h"
 
@@ -1977,9 +1978,41 @@ static void menu_append_target(GMenu *menu, const char *label, const char *actio
     g_object_unref(item);
 }
 
+gboolean ee_gtk_results_window_info(GtkWindow *w, EeGtkResultsInfo *out)
+{
+    ResultsWindow *rw =
+        w != NULL ? (ResultsWindow *)g_object_get_data(G_OBJECT(w), "ee-results-window") : NULL;
+    if (rw == NULL || rw->closed)
+    {
+        return FALSE;
+    }
+    out->res = rw->res;
+    out->serial = rw->serial;
+    return TRUE;
+}
+
+/* Check Ballot Counts with each audit window (Windows' Res_FillCompareMenu lists them too) */
+static void append_audit_targets(GtkApplication *app, GMenu *menu, guint *items)
+{
+    GList *m;
+    char label[600];
+    for (m = gtk_application_get_windows(app); m != NULL; m = m->next)
+    {
+        EeGtkAuditInfo ai;
+        if (!ee_gtk_audit_window_info(GTK_WINDOW(m->data), &ai))
+        {
+            continue;
+        }
+        EeUiAudit_CheckMenuLabel(EeUiAudit_WindowTitle(ai.aud), label, sizeof(label));
+        menu_append_target(menu, label, "win.check-audit", ai.serial);
+        (*items)++;
+    }
+}
+
 /* every results window's Compare section: Compare with each other results window and each CVR
- * window; every CVR window's: Compare with each results window (Windows' Res_FillCompareMenu);
- * or the grayed note when there is none */
+ * window, then Check Ballot Counts with each audit window; every CVR window's: Compare with each
+ * results window, then the audit windows (Windows' Res_FillCompareMenu); every audit window's:
+ * Check Ballot Counts with each results and CVR window; or the grayed note when there is none */
 void ee_gtk_refresh_compare_menus(GtkApplication *app)
 {
     GList *l, *m;
@@ -1989,6 +2022,7 @@ void ee_gtk_refresh_compare_menus(GtkApplication *app)
         ResultsWindow *rw =
             (ResultsWindow *)g_object_get_data(G_OBJECT(l->data), "ee-results-window");
         EeGtkCvrInfo ci;
+        EeGtkAuditInfo ai;
         guint items = 0;
         if (rw != NULL && !rw->closed && rw->compare_menu != NULL)
         {
@@ -2016,6 +2050,7 @@ void ee_gtk_refresh_compare_menus(GtkApplication *app)
                 menu_append_target(rw->compare_menu, label, "win.compare-cvr", oc.serial);
                 items++;
             }
+            append_audit_targets(app, rw->compare_menu, &items);
             if (items == 0)
             {
                 EeUiResults_CompareMenuLabel(NULL, label, sizeof(label));
@@ -2039,12 +2074,56 @@ void ee_gtk_refresh_compare_menus(GtkApplication *app)
                 menu_append_target(ci.compare_menu, label, "win.compare", o->serial);
                 items++;
             }
+            append_audit_targets(app, ci.compare_menu, &items);
             if (items == 0)
             {
                 EeUiResults_CompareMenuLabelCvr(NULL, label, sizeof(label));
                 g_menu_append(ci.compare_menu, label, "win.compare-none"); /* (grayed) */
             }
         }
+        else if (ee_gtk_audit_window_info(GTK_WINDOW(l->data), &ai) && ai.compare_menu != NULL)
+        {
+            g_menu_remove_all(ai.compare_menu);
+            for (m = gtk_application_get_windows(app); m != NULL; m = m->next)
+            {
+                ResultsWindow *o =
+                    (ResultsWindow *)g_object_get_data(G_OBJECT(m->data), "ee-results-window");
+                if (o == NULL || o->closed)
+                {
+                    continue;
+                }
+                EeUiAudit_CheckMenuLabel(EeUiResults_WindowTitle(o->res), label, sizeof(label));
+                menu_append_target(ai.compare_menu, label, "win.check-results", o->serial);
+                items++;
+            }
+            for (m = gtk_application_get_windows(app); m != NULL; m = m->next)
+            {
+                EeGtkCvrInfo oc;
+                if (!ee_gtk_cvr_window_info(GTK_WINDOW(m->data), &oc))
+                {
+                    continue;
+                }
+                EeUiAudit_CheckMenuLabel(EeUiCvr_WindowTitle(oc.cvr), label, sizeof(label));
+                menu_append_target(ai.compare_menu, label, "win.check-cvr", oc.serial);
+                items++;
+            }
+            if (items == 0)
+            {
+                EeUiAudit_CheckMenuLabel(NULL, label, sizeof(label));
+                g_menu_append(ai.compare_menu, label, "win.compare-none"); /* (grayed) */
+            }
+        }
+    }
+}
+
+/* Compare > Check Ballot Counts with <audit window> */
+static void action_check_audit(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    ResultsWindow *rw = (ResultsWindow *)user;
+    (void)action;
+    if (!rw->closed)
+    {
+        ee_gtk_check_ballot_counts(rw->app, g_variant_get_uint32(param), rw->window, rw->window);
     }
 }
 
@@ -2252,6 +2331,31 @@ GtkWindow *ee_gtk_compare_cvr_snapshot(GtkApplication *app,
         rescmp_export_to(cw, export_to);
     }
     return cw->win;
+}
+
+GtkWindow *ee_gtk_open_results_now(GtkApplication *app, const char *path)
+{
+    const char *paths[1];
+    EeUiResults **out = NULL;
+    uint32_t nout = 0, k;
+    char err[600];
+    ResultsWindow *rw;
+    paths[0] = path;
+    if (EeUiResults_Load(paths, 1, NULL, NULL, NULL, &out, &nout, err, sizeof(err)) !=
+            EE_UI_RESULTS_OK ||
+        nout == 0)
+    {
+        fprintf(stderr, "results: %s\n", err);
+        free(out);
+        return NULL;
+    }
+    for (k = 1; k < nout; k++)
+    {
+        EeUiResults_Free(out[k]);
+    }
+    rw = results_window_new(app, out[0], NULL);
+    free(out);
+    return rw->window;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2536,6 +2640,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
         {"report-summary", action_summary, NULL, NULL, NULL, {0}},
         {"compare", action_compare, "u", NULL, NULL, {0}},
         {"compare-cvr", action_compare_cvr, "u", NULL, NULL, {0}},
+        {"check-audit", action_check_audit, "u", NULL, NULL, {0}},
         {"about", action_about, NULL, NULL, NULL, {0}},
     };
     const char *open_accels[] = {"<Control>o", NULL}, *close_accels[] = {"<Control>w", NULL},

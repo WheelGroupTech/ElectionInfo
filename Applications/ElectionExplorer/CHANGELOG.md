@@ -83,6 +83,21 @@ a bullet each.
   - Counts behind the rule: grouped by their first 4 digits, the G24 CVR's ballots equal the results' ballots cast in all 844 precincts.
 - **Details:** [election-results-design.md, "Precinct + ballot style with no separator"](docs/election-results-design.md).
 
+### 2026-12-01 — macOS and Linux: the Audit Log window's Check Ballot Counts (step 6)
+- **What:** Compare > Check Ballot Counts with <window> in the macOS and Linux Audit Log window, and the same item for each audit window in the results and CVR windows' Compare menus, as on Windows. It opens the Ballot Reconciliation report. The report sets the EMS ballots of the session shown against a CVR's ballots, or against the results' ballots cast and each vote type (exact, or a lower bound from the Vote-For-1 contests). The results and CVR windows' grayed Compare items now have Windows' texts. This completes the port of Windows' Audit Log window.
+- **Where:**
+  - `src/ui/ee_ui_audit.{h,c}`: Windows' `App_RunBallotRecon`, `Aud_BuildReconSnapshot` and `AudRep_BuildRecon` (`EE_UI_AUDREP_RECON`, `EeUiAudit_CheckMenuLabel`, `EeUiAudit_CheckBallotCounts`); `EeUiAuditReport_ColumnFit` fits its measures and statuses; `EeUiAudit_SelfTestCheck` (`--selftest-check-counts`).
+  - `src/ui/ee_ui_bridge.h`, `ee_ui_cvr.c`, `ee_ui_results.{h,c}`: `EeUiCvr_Cards`, `EeUiResults_Res`, and Windows' grayed Compare texts.
+  - `src/ui/gtk/audit_window.c`, `results_window.c`, `cvr_window.c`, `app_gtk.h`, `app_main.c`: the Compare sections (`ee_gtk_refresh_compare_menus` covers audit windows; `ee_gtk_check_ballot_counts`), the report window, a bold report row's room (15%), `--check-counts`.
+  - `src/ui/macos/audit_window.m`, `results_window.m`, `app_mac.h`, `app_main.m`: the same (the menu bar's Compare for an audit window).
+  - `test/sample_audit_results.xml` (new, made up), `test/README.md`; `.github/workflows/election-explorer.yml`: a Check Ballot Counts step on both runners (27 checks), and the CVR step's grayed texts.
+- **Checked:**
+  - Linux and Mac, Debug and Release, no warnings.
+  - The self-tests are the same on both, and `ctest` and the CI steps pass on both.
+  - The `--export` files are the same byte for byte on both, and snapshots on both look right.
+  - Real files agree with Windows: Travis G24 587,090 = results = CVR; Dallas G24 858,562 = results = the CVR's first cards (14,893 continuation sheets); Travis G26 554,229 = official results; Hays G26 (Hart) 120,880. Every vote type's lower bound is met.
+- **Details:** [cross-platform-design.md, "Step 6: Compare, Check Ballot Counts"](docs/cross-platform-design.md#step-6-compare-check-ballot-counts-2026-12-01).
+
 ### 2026-12-01 — macOS and Linux: the Audit Log window's Options and Export (step 5)
 - **What:** the macOS and Linux Audit Log window's Edit > Options... (Settings... on the Mac): the zoom and the words that make a Hart task a test task, kept between runs; changed words count the window's Hart logs again. File > Export... (in the Events view the displayed view or the reloadable file, which loads back; the Ballot Batches view with its session), the right-click Export Selected..., and the reports' Export Selected... and Export All..., as on Windows. Each load now counts with the saved test words, as Windows does.
 - **Where:**

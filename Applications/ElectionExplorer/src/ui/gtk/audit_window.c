@@ -36,6 +36,8 @@ typedef struct AuditWindow
     GMenu *copy_menu;        /* View > Copy: the copies */
     FilterDialog *filter;    /* the Filter window while it is open */
     AudOptionsWin *options;  /* the Options window while it is open */
+    GMenu *compare_menu;     /* the menu's Compare section: the CVR and results windows */
+    guint serial;            /* the Compare menus' name for the window */
     GtkWindow *layout_win;   /* File > Export...'s layout window while it is open */
     int zoom;                /* the list's text size (the saved zoom; Options change it) */
     long focus;              /* the row the second part names, or -1 */
@@ -48,6 +50,7 @@ typedef struct AuditWindow
     char *snap_export; /* --export */
     char *snap_reload; /* --export-reloadable */
     char *snap_words;  /* --test-words */
+    char *snap_check;  /* --check-counts */
     int snap_tries;
     /* the report windows open (EE_UI_AUDREP_*) */
     struct AuditReportWin *reps[EE_UI_AUDREP_COUNT];
@@ -60,11 +63,13 @@ static void audit_unref(AuditWindow *aw)
         EeUiAudit_Free(aw->aud);
         g_clear_object(&aw->rows);
         g_clear_object(&aw->copy_menu);
+        g_clear_object(&aw->compare_menu);
         g_free(aw->snap_png);
         g_free(aw->snap_log);
         g_free(aw->snap_export);
         g_free(aw->snap_reload);
         g_free(aw->snap_words);
+        g_free(aw->snap_check);
         g_free(aw);
     }
 }
@@ -824,8 +829,8 @@ static void action_reset_filter(GSimpleAction *action, GVariant *param, gpointer
 
 /* -------------------------------------------------------------------------- */
 /* Reports (Windows' Copies Check, Ballot Accounting, L&A Testing Timeline,   */
-/* Notable Events, Users and Workstations: a window each, closed with the     */
-/* audit window)                                                              */
+/* Notable Events, Users and Workstations, and Compare's Ballot               */
+/* Reconciliation: a window each, closed with the audit window)               */
 /* -------------------------------------------------------------------------- */
 
 typedef struct AuditReportWin
@@ -1165,8 +1170,8 @@ static void report_build(AuditReportWin *rw)
         int need = text_width(GTK_WIDGET(rw->win), title) * 11 / 10 * zoom / 100 + 40;
         if (fit != NULL)
         {
-            /* (GTK's font is wider; a bold row's a tenth wider again) */
-            int fit_w = (text_width(GTK_WIDGET(rw->win), fit) * 11 / 10 + 16) * zoom / 100;
+            /* (GTK's font is wider; a bold row's about 15% wider again) */
+            int fit_w = (text_width(GTK_WIDGET(rw->win), fit) * 23 / 20 + 16) * zoom / 100;
             need = fit_w > need ? fit_w : need;
         }
         g_object_set_data(G_OBJECT(f), "column", GUINT_TO_POINTER(c));
@@ -1886,6 +1891,119 @@ static void action_options(GSimpleAction *action, GVariant *param, gpointer user
 }
 
 /* -------------------------------------------------------------------------- */
+/* Compare (Windows' Compare > Check Ballot Counts with <window>: the Ballot  */
+/* Reconciliation report, one per audit window, made again by each check)     */
+/* -------------------------------------------------------------------------- */
+
+gboolean ee_gtk_audit_window_info(GtkWindow *w, EeGtkAuditInfo *out)
+{
+    AuditWindow *aw =
+        w != NULL ? (AuditWindow *)g_object_get_data(G_OBJECT(w), "ee-audit-window") : NULL;
+    if (aw == NULL || aw->closed)
+    {
+        return FALSE;
+    }
+    out->aud = aw->aud;
+    out->serial = aw->serial;
+    out->compare_menu = aw->compare_menu;
+    return TRUE;
+}
+
+void ee_gtk_check_ballot_counts(GtkApplication *app,
+                                guint audit_serial,
+                                GtkWindow *other,
+                                GtkWindow *from)
+{
+    AuditWindow *aw = NULL;
+    AuditReportWin *rw;
+    EeUiAuditReport *rep;
+    EeGtkCvrInfo ci;
+    EeGtkResultsInfo ri;
+    EeGtkAuditInfo ai;
+    const EeUiCvr *cvr = NULL;
+    const EeUiResults *res = NULL;
+    char err[300];
+    GList *l;
+    for (l = gtk_application_get_windows(app); l != NULL; l = l->next)
+    {
+        if (ee_gtk_audit_window_info(GTK_WINDOW(l->data), &ai) && ai.serial == audit_serial)
+        {
+            aw = (AuditWindow *)g_object_get_data(G_OBJECT(l->data), "ee-audit-window");
+        }
+    }
+    if (aw == NULL || other == NULL)
+    {
+        return; /* (closed since its menu was made) */
+    }
+    if (ee_gtk_cvr_window_info(other, &ci))
+    {
+        cvr = ci.cvr;
+    }
+    else if (ee_gtk_results_window_info(other, &ri))
+    {
+        res = ri.res;
+    }
+    else
+    {
+        return;
+    }
+    rw = aw->reps[EE_UI_AUDREP_RECON];
+    rep = rw != NULL ? rw->rep : NULL;
+    if (!EeUiAudit_CheckBallotCounts(aw->aud,
+                                     cvr,
+                                     res,
+                                     gtk_window_get_title(other),
+                                     &rep,
+                                     err,
+                                     sizeof(err)))
+    {
+        if (err[0] != '\0')
+        {
+            alert(from != NULL ? from : aw->window, err, NULL);
+        }
+        return;
+    }
+    if (rw != NULL)
+    {
+        report_build(rw); /* (its new figures and title) */
+        gtk_window_present(rw->win);
+    }
+    else
+    {
+        aw->reps[EE_UI_AUDREP_RECON] = report_window_new(aw, rep);
+    }
+    fprintf(stderr,
+            "checked ballot counts: %s | %u rows\n",
+            EeUiAuditReport_Title(rep),
+            EeUiAuditReport_Rows(rep));
+}
+
+/* Compare > Check Ballot Counts with <CVR or results window> */
+static void action_check(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *aw = (AuditWindow *)user;
+    gboolean cvr = strcmp(g_action_get_name(G_ACTION(action)), "check-cvr") == 0;
+    guint serial = g_variant_get_uint32(param);
+    GList *l;
+    if (aw->closed)
+    {
+        return;
+    }
+    for (l = gtk_application_get_windows(aw->app); l != NULL; l = l->next)
+    {
+        GtkWindow *w = GTK_WINDOW(l->data);
+        EeGtkCvrInfo ci;
+        EeGtkResultsInfo ri;
+        if (cvr ? ee_gtk_cvr_window_info(w, &ci) && ci.serial == serial
+                : ee_gtk_results_window_info(w, &ri) && ri.serial == serial)
+        {
+            ee_gtk_check_ballot_counts(aw->app, aw->serial, w, aw->window);
+            return;
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
 /* The window                                                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -1908,6 +2026,7 @@ static void on_destroy(GtkWidget *widget, gpointer user)
             gtk_window_destroy(aw->reps[k]->win);
         }
     }
+    ee_gtk_refresh_compare_menus(aw->app); /* (the CVR and results windows' menus lose it) */
     audit_unref(aw);
 }
 
@@ -2053,6 +2172,22 @@ static gboolean snapshot_actions(gpointer user)
             ee_gtk_filter_export(aw->filter, s->export_filter);
         }
     }
+    if (aw->snap_check != NULL)
+    {
+        /* --check-counts results|cvr <file>: that file in a window of its own (as Open Election
+         * Results... or Open Cast Vote Records... opens it), then Check Ballot Counts with it */
+        GtkWindow *other = s->check_cvr ? ee_gtk_open_cvr_now(aw->app, aw->snap_check)
+                                        : ee_gtk_open_results_now(aw->app, aw->snap_check);
+        if (other != NULL)
+        {
+            ee_gtk_refresh_compare_menus(aw->app);
+            ee_gtk_check_ballot_counts(aw->app, aw->serial, other, aw->window);
+            aw->snap.report = EE_UI_AUDREP_RECON; /* (the PNG, and --export) */
+            gtk_window_present(aw->reps[EE_UI_AUDREP_RECON] != NULL
+                                   ? aw->reps[EE_UI_AUDREP_RECON]->win
+                                   : aw->window);
+        }
+    }
     if (aw->snap_export != NULL || aw->snap_reload != NULL)
     {
         /* --export: File > Export... in the displayed view (with --audit-report, the report's
@@ -2181,6 +2316,8 @@ static AuditWindow *audit_window_new(GtkApplication *app,
         {"export", action_export, NULL, NULL, NULL, {0}},
         {"export-selected", action_export_selected, NULL, NULL, NULL, {0}},
         {"options", action_options, NULL, NULL, NULL, {0}},
+        {"check-results", action_check, "u", NULL, NULL, {0}},
+        {"check-cvr", action_check, "u", NULL, NULL, {0}},
     };
     const char *open_accels[] = {"<Control>o", NULL}, *close_accels[] = {"<Control>w", NULL},
                *quit_accels[] = {"<Control>q", NULL}, *copy_accels[] = {"<Control>c", NULL},
@@ -2189,7 +2326,8 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     GMenu *menu = g_menu_new(), *file = g_menu_new(), *edit = g_menu_new(), *views = g_menu_new(),
           *exports = g_menu_new(), *quit = g_menu_new(), *options = g_menu_new(),
           *subs = g_menu_new(), *logs = g_menu_new(), *reset = g_menu_new(), *filt = g_menu_new(),
-          *reports = g_menu_new(), *select = g_menu_new(), *help = g_menu_new();
+          *reports = g_menu_new(), *select = g_menu_new(), *compare = g_menu_new(),
+          *help = g_menu_new();
     GtkWidget *header = gtk_header_bar_new(), *menu_button = gtk_menu_button_new();
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), *scroll = gtk_scrolled_window_new();
     GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
@@ -2201,6 +2339,10 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     aw->aud = aud;
     aw->refs = 1;
     aw->focus = -1;
+    {
+        static guint serials;
+        aw->serial = ++serials;
+    }
     EeUiAuditOptions_Load(&opts);
     aw->zoom = opts.zoom_percent;
     if (snap != NULL && snap->png != NULL)
@@ -2213,6 +2355,8 @@ static AuditWindow *audit_window_new(GtkApplication *app,
         aw->snap.export_to = NULL; /* (the caller's strings: their own copies) */
         aw->snap.export_reload = NULL;
         aw->snap.test_words = NULL;
+        aw->snap.check_with = NULL;
+        aw->snap_check = g_strdup(snap->check_with);
         aw->snap_export = g_strdup(snap->export_to);
         aw->snap_reload = g_strdup(snap->export_reload);
         aw->snap_words = g_strdup(snap->test_words);
@@ -2241,7 +2385,7 @@ static AuditWindow *audit_window_new(GtkApplication *app,
                                           "win.filter",
                                           filter_accels); /* (Ctrl+L, as on Windows) */
 
-    /* the menu: Windows' File, Edit, View, Filter and Reports (its Compare comes with its step) */
+    /* the menu: Windows' File, Edit, View, Filter, Reports, Compare and Help */
     g_menu_append(file, "Open Voter List\xE2\x80\xA6", "win.open");
     g_menu_append(file, "Open Cast Vote Records\xE2\x80\xA6", "win.open-cvr");
     g_menu_append(file, "Open Voter Roster\xE2\x80\xA6", "win.open-roster");
@@ -2285,7 +2429,8 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     g_menu_append_section(menu, NULL, G_MENU_MODEL(reset));
     g_menu_append_section(menu, "Filter", G_MENU_MODEL(filt));
     g_menu_append_section(menu, "Reports", G_MENU_MODEL(reports));
-    g_menu_append_section(menu, NULL, G_MENU_MODEL(select)); /* (Windows' separator) */
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(select));       /* (Windows' separator) */
+    g_menu_append_section(menu, "Compare", G_MENU_MODEL(compare)); /* (refresh_compare_menus) */
     g_menu_append_section(menu, NULL, G_MENU_MODEL(help));
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
@@ -2304,6 +2449,7 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     g_object_unref(filt);
     g_object_unref(reports);
     g_object_unref(select);
+    aw->compare_menu = compare; /* (the menu keeps it too) */
     g_object_unref(help);
 
     /* the table: Windows' list with grid lines */
@@ -2347,6 +2493,7 @@ static AuditWindow *audit_window_new(GtkApplication *app,
 
     build_columns(aw);
     gtk_window_present(aw->window);
+    ee_gtk_refresh_compare_menus(app); /* (every Compare menu lists the new one) */
     if (aw->snap_png != NULL)
     {
         aw->refs += 2; /* (snapshot_actions, then snapshot_png) */

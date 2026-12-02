@@ -206,9 +206,41 @@ typedef struct EeGtkCvrInfo
 } EeGtkCvrInfo;
 gboolean ee_gtk_cvr_window_info(GtkWindow *w, EeGtkCvrInfo *out);
 
-/* every results and CVR window's Compare menu made again: a window opened or closed
+/* a results window's results and name in the Compare menus (results_window.c); FALSE when @p w
+ * is not an open results window */
+typedef struct EeGtkResultsInfo
+{
+    struct EeUiResults *res;
+    guint serial;
+} EeGtkResultsInfo;
+gboolean ee_gtk_results_window_info(GtkWindow *w, EeGtkResultsInfo *out);
+
+/* an audit window's logs, name in the Compare menus and Compare section (audit_window.c); FALSE
+ * when @p w is not an open audit window */
+typedef struct EeGtkAuditInfo
+{
+    struct EeUiAudit *aud;
+    guint serial;
+    GMenu *compare_menu;
+} EeGtkAuditInfo;
+gboolean ee_gtk_audit_window_info(GtkWindow *w, EeGtkAuditInfo *out);
+
+/* every results, CVR and audit window's Compare menu made again: a window opened or closed
  * (results_window.c) */
 void ee_gtk_refresh_compare_menus(GtkApplication *app);
+
+/* Compare > Check Ballot Counts with <window> (Windows' App_RunBallotRecon), from either side:
+ * the EMS ballots of the audit window numbered @p audit_serial against @p other (a CVR or results
+ * window) in the audit window's Ballot Reconciliation; a message over @p from, the window whose
+ * menu ran it (audit_window.c) */
+void ee_gtk_check_ballot_counts(GtkApplication *app,
+                                guint audit_serial,
+                                GtkWindow *other,
+                                GtkWindow *from);
+
+/* --check-counts results <file> with --audit: the file loaded as election results (blocking) in
+ * a results window of its own; the window, or NULL (results_window.c) */
+GtkWindow *ee_gtk_open_results_now(GtkApplication *app, const char *path);
 
 /* a CVR window's Compare > Compare with <results window>: Windows' question first while the CVR
  * is filtered, then the Compare window (results_window.c) */
@@ -263,6 +295,10 @@ typedef struct EeGtkAuditSnapshot
     const char *export_to;     /* --export <file>: File > Export... in the displayed view (with
                                 * --audit-report, the report's Export All...); NULL */
     const char *export_reload; /* --export-reloadable <file>: File > Export..., Reloadable */
+    const char *check_with;    /* --check-counts results|cvr <file>: that file in a window of its
+                                * own, then Compare > Check Ballot Counts with it; the PNG is of
+                                * the Ballot Reconciliation and --export is its Export All... */
+    gboolean check_cvr;        /* (the file is Cast Vote Records) */
 } EeGtkAuditSnapshot;
 
 /* File > Open Audit Logs... (audit_window.c): the file dialog over @p parent, then the files

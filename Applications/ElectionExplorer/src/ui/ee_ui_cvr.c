@@ -2197,6 +2197,11 @@ int EeUiCvr_MultiCard(const EeUiCvr *c)
     return c != NULL && c->multi_card;
 }
 
+const EeCvrCardCounts *EeUiCvr_Cards(const EeUiCvr *c)
+{
+    return c != NULL ? &c->cards : NULL;
+}
+
 /* ballots among the rows (all when @p rows is NULL): the rows, or for a multi-card CVR the
  * first cards (EeCvr_CardCounts) */
 static int64_t cvr_ballots(const EeUiCvr *c, const uint32_t *rows, uint32_t nrows)

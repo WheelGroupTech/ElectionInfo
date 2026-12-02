@@ -116,7 +116,12 @@
  *   (unsaved), `--options-window` makes the PNG of the Options window and `--export-window` of
  *   File > Export...'s layout window; `--export <file>` does File > Export... in the displayed
  *   view (with --audit-report, the report's Export All...) and `--export-reloadable <file>` in
- *   the reloadable layout, without the dialogs.
+ *   the reloadable layout, without the dialogs. `--check-counts results|cvr <file>` opens that
+ *   file in a results or CVR window of its own, then does Compare > Check Ballot Counts with it:
+ *   the PNG is of the Ballot Reconciliation, and `--export <file>` is its Export All....
+ * - `--selftest-check-counts <audit files...> [results <file>]... [cvr <file>]...` loads them
+ *   without a window and prints the Compare menus' items and the Ballot Reconciliation of each
+ *   Check Ballot Counts.
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -5792,6 +5797,8 @@ typedef struct AppArgs
     int report_row;        /* --report-row <row>, with --audit-report: -1 */
     const char *test_words;    /* --test-words <words>, with --audit */
     const char *export_reload; /* --export-reloadable <file>, with --audit */
+    const char *check_with;    /* --check-counts results|cvr <file>, with --audit */
+    gboolean check_cvr;
 } AppArgs;
 
 static void on_activate(GtkApplication *app, gpointer user)
@@ -5876,6 +5883,8 @@ static void on_activate(GtkApplication *app, gpointer user)
         snap.export_window = args->export_window;
         snap.export_to = args->export_to;
         snap.export_reload = args->export_reload;
+        snap.check_with = args->check_with;
+        snap.check_cvr = args->check_cvr;
         gtk_window_present(first->window);
         ee_gtk_open_audit(app, first->window, args->files, &snap);
         return;
@@ -6047,6 +6056,11 @@ int main(int argc, char **argv)
         {
             return EeUiAudit_SelfTest((const char *const *)&argv[i + 1], (uint32_t)(argc - i - 1));
         }
+        else if (strcmp(argv[i], "--selftest-check-counts") == 0 && i + 1 < argc)
+        {
+            return EeUiAudit_SelfTestCheck((const char *const *)&argv[i + 1],
+                                           (uint32_t)(argc - i - 1));
+        }
         else if (strcmp(argv[i], "--roster") == 0)
         {
             args.roster = TRUE;
@@ -6117,6 +6131,12 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--test-words") == 0 && i + 1 < argc)
         {
             args.test_words = argv[++i];
+        }
+        else if (strcmp(argv[i], "--check-counts") == 0 && i + 2 < argc)
+        {
+            args.check_cvr = strcmp(argv[i + 1], "cvr") == 0;
+            args.check_with = argv[i + 2];
+            i += 2;
         }
         else if (strcmp(argv[i], "--export-window") == 0)
         {

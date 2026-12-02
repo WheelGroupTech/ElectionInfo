@@ -9,6 +9,7 @@
  */
 #include "ee_ui_audit.h"
 #include "ee_audit.h"
+#include "ee_ui_bridge.h" /* (Check Ballot Counts: a CVR's or results' figures) */
 #include "filter.h"
 #include "settings.h"
 
@@ -2760,7 +2761,8 @@ static const char *const k_rep_titles[EE_UI_AUDREP_COUNT] = {"Copies Check",
                                                              "Ballot Accounting",
                                                              "L&A Testing Timeline",
                                                              "Notable Events",
-                                                             "Users and Workstations"};
+                                                             "Users and Workstations",
+                                                             "Ballot Reconciliation"};
 
 struct EeUiAuditReport
 {
@@ -2783,8 +2785,24 @@ struct EeUiAuditReport
     int sort_col;    /* -1: built order */
     int sort_asc;
     CBuf summary;    /* lines, "\n" between */
-    char title[700];
+    char title[1500];
+    /* Ballot Reconciliation: the figures of its check (Windows' AudReconRow snapshot) */
+    struct ReconRow *recon;
+    uint32_t nrecon;
+    char *recon_summary;  /* its lines, "\n" between */
+    char other_title[16]; /* the other side's column: "CVR" or "Results" */
 };
+
+/* a reconciliation row's status (Windows' AUD_RS_*) */
+#define RS_MATCH         0
+#define RS_DIFFERS       1
+#define RS_BOUND_MET     2
+#define RS_BOUND_NOT_MET 3
+#define RS_NOT_REPORTED  4
+#define RS_INFO          5 /* shown, not compared */
+
+static int rep_build_recon(EeUiAuditReport *r);
+static const char *recon_status_text(int st);
 
 #define REP_KEY(log, ev) ((int)(log) + EE_AUDIT_NLOGS * (int)(ev))
 
@@ -5056,6 +5074,9 @@ int EeUiAuditReport_Refresh(EeUiAuditReport *r)
         case EE_UI_AUDREP_USERS:
             ok = rep_build_users(r);
             break;
+        case EE_UI_AUDREP_RECON:
+            ok = rep_build_recon(r);
+            break;
         default:
             ok = rep_build_acct(r);
             break;
@@ -5075,15 +5096,23 @@ int EeUiAuditReport_Refresh(EeUiAuditReport *r)
     return 1;
 }
 
-EeUiAuditReport *EeUiAudit_Report(EeUiAudit *a, int kind, int tab)
+/* Windows' Aud_ElectionLabel: "Sample County — November 3, 2026 General Election (11/03/2026)",
+ * the window's title without its " — Audit Logs" */
+static void election_label(const EeUiAudit *a, char *out, size_t cap)
+{
+    const char *t = EeUiAudit_WindowTitle(a);
+    size_t n = strlen(t);
+    if (n >= 15 && strcmp(t + n - 15, " \xE2\x80\x94 Audit Logs") == 0)
+    {
+        n -= 15;
+    }
+    snprintf(out, cap, "%.*s", (int)n, t);
+}
+
+static EeUiAuditReport *rep_new(EeUiAudit *a, int kind, int tab)
 {
     EeUiAuditReport *r;
-    const char *t;
-    size_t n;
-    if (a == NULL || kind < 0 || kind >= EE_UI_AUDREP_COUNT)
-    {
-        return NULL;
-    }
+    char label[700];
     if ((r = (EeUiAuditReport *)calloc(1, sizeof(EeUiAuditReport))) == NULL)
     {
         return NULL;
@@ -5092,17 +5121,20 @@ EeUiAuditReport *EeUiAudit_Report(EeUiAudit *a, int kind, int tab)
     r->kind = kind;
     r->tab = tab >= 0 && (uint32_t)tab < EeUiAuditReport_Tabs(r) ? tab : 0;
     r->cat_filter = -1;
-    /* "Copies Check - Sample County — November 3, 2026 General Election (11/03/2026)": the
-     * window's title without its " — Audit Logs" */
-    t = EeUiAudit_WindowTitle(a);
-    n = strlen(t);
-    if (n >= 15 && strcmp(t + n - 15, " \xE2\x80\x94 Audit Logs") == 0)
-    {
-        n -= 15;
-    }
-    snprintf(r->title, sizeof(r->title), "%s - %.*s", k_rep_titles[kind], (int)n, t);
+    /* "Copies Check - Sample County — November 3, 2026 General Election (11/03/2026)" */
+    election_label(a, label, sizeof(label));
+    snprintf(r->title, sizeof(r->title), "%s - %s", k_rep_titles[kind], label);
     EeUiAuditReport_Refresh(r);
     return r;
+}
+
+EeUiAuditReport *EeUiAudit_Report(EeUiAudit *a, int kind, int tab)
+{
+    if (a == NULL || kind < 0 || kind >= EE_UI_AUDREP_COUNT || kind == EE_UI_AUDREP_RECON)
+    {
+        return NULL; /* (Ballot Reconciliation: EeUiAudit_CheckBallotCounts) */
+    }
+    return rep_new(a, kind, tab);
 }
 
 void EeUiAuditReport_Free(EeUiAuditReport *r)
@@ -5111,6 +5143,8 @@ void EeUiAuditReport_Free(EeUiAuditReport *r)
     {
         rep_free_rows(r);
         free(r->summary.p);
+        free(r->recon);
+        free(r->recon_summary);
         free(r);
     }
 }
@@ -5127,7 +5161,7 @@ const char *EeUiAuditReport_Title(const EeUiAuditReport *r)
 
 int EeUiAuditReport_WindowWidth(const EeUiAuditReport *r)
 {
-    static const int k_widths[EE_UI_AUDREP_COUNT] = {1360, 1160, 1420, 1320, 1180};
+    static const int k_widths[EE_UI_AUDREP_COUNT] = {1360, 1160, 1420, 1320, 1180, 1400};
     return r != NULL && r->kind >= 0 && r->kind < EE_UI_AUDREP_COUNT ? k_widths[r->kind] : 1200;
 }
 
@@ -5230,6 +5264,21 @@ const char *EeUiAuditReport_ColumnFit(const EeUiAuditReport *r, uint32_t col)
     if (r == NULL || col >= (uint32_t)r->ncols)
     {
         return NULL;
+    }
+    if (r->kind == EE_UI_AUDREP_RECON && (col == 0 || col == 4))
+    {
+        /* (Ballot Reconciliation: its longest measure, "Ballots: Election Day (lower bound)",
+         * and status, "Lower bound not met", which Windows' 300 and 140 hold in its font) */
+        const char *longest = NULL;
+        for (i = 0; i < r->nrows; i++)
+        {
+            const char *c = rep_cell(r, i, (int)col);
+            if (longest == NULL || strlen(c) > strlen(longest))
+            {
+                longest = c;
+            }
+        }
+        return col == 4 ? recon_status_text(RS_BOUND_NOT_MET) : longest;
     }
     for (i = 0; i < r->nrows; i++)
     {
@@ -5840,6 +5889,598 @@ int EeUiAudit_Recount(EeUiAudit *a)
     a->have_notes = EeAudit_Notable(a->el, &a->notes) ? 1 : 0;
     a->have_tl = a->have_acct && EeAudit_Timeline(a->el, &a->acct, &a->tl) ? 1 : 0;
     rebuild(a);
+    return 1;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Compare: Check Ballot Counts and the Ballot Reconciliation report          */
+/* (Windows' App_RunBallotRecon, Aud_BuildReconSnapshot, AudRep_BuildRecon)   */
+/* -------------------------------------------------------------------------- */
+
+#define ARROW    "\xE2\x86\x92" /* → */
+#define ELLIPSIS "\xE2\x80\xA6" /* … */
+
+/* a row of a reconciliation (Windows' AudReconRow: the figures of the check) */
+struct ReconRow
+{
+    char measure[200];
+    int64_t ems;   /* EE_RES_UNKNOWN when the audit log has no such figure */
+    int64_t other; /* EE_RES_UNKNOWN when the other window does not report it */
+    int status;    /* RS_* */
+    char note[440];
+};
+
+static const char *recon_status_text(int st)
+{
+    switch (st)
+    {
+        case RS_MATCH:
+            return "Match";
+        case RS_DIFFERS:
+            return "Differs";
+        case RS_BOUND_MET:
+            return "Lower bound met";
+        case RS_BOUND_NOT_MET:
+            return "Lower bound not met";
+        case RS_NOT_REPORTED:
+            return "Not reported";
+        default:
+            return "";
+    }
+}
+
+/* (Windows' AudRep_BuildRecon: the report from its figures) */
+static int rep_build_recon(EeUiAuditReport *r)
+{
+    static const char *const k_titles[6] =
+        {"Measure", "Audit Log (EMS)", "Other Window", "Difference", "Status", "Note"};
+    static const int k_widths[6] = {300, 130, 130, 100, 140, 520};
+    static const int k_right[6] = {0, 1, 1, 1, 0, 0};
+    const char *titles[6];
+    char cells[REP_MAX_COLS][REP_CELL];
+    uint32_t i;
+    memcpy(titles, k_titles, sizeof(titles));
+    titles[2] = r->other_title;
+    rep_columns(r, 6, titles, k_widths, k_right);
+    for (i = 0; i < r->nrecon; i++)
+    {
+        const struct ReconRow *x = &r->recon[i];
+        uint8_t fl = 0;
+        memset(cells, 0, sizeof(cells));
+        snprintf(cells[0], REP_CELL, "%s", x->measure);
+        if (x->ems != EE_RES_UNKNOWN)
+        {
+            count_text(x->ems, cells[1], REP_CELL);
+        }
+        if (x->other != EE_RES_UNKNOWN)
+        {
+            count_text(x->other, cells[2], REP_CELL);
+        }
+        else if (x->status == RS_NOT_REPORTED)
+        {
+            snprintf(cells[2], REP_CELL, "not reported");
+        }
+        if (x->ems != EE_RES_UNKNOWN && x->other != EE_RES_UNKNOWN)
+        {
+            int64_t d = x->ems - x->other;
+            char n[32];
+            count_text(d < 0 ? -d : d, n, sizeof(n));
+            /* (Windows' "+" or its minus sign, U+2212) */
+            snprintf(cells[3], REP_CELL, "%s%s", d > 0 ? "+" : d < 0 ? "\xE2\x88\x92" : "", n);
+        }
+        snprintf(cells[4], REP_CELL, "%s", recon_status_text(x->status));
+        snprintf(cells[5], REP_CELL, "%s", x->note);
+        if (x->status == RS_DIFFERS || x->status == RS_BOUND_NOT_MET)
+        {
+            fl = EE_UI_AUDREP_RED;
+        }
+        else if (x->status == RS_INFO || x->status == RS_NOT_REPORTED)
+        {
+            fl = EE_UI_AUDREP_GREY;
+        }
+        else if (i == 0)
+        {
+            fl = EE_UI_AUDREP_BOLD;
+        }
+        rep_fit_cells(r, cells);
+        if (!rep_add_row(r, fl, -1, cells))
+        {
+            return 0;
+        }
+    }
+    if (r->recon_summary != NULL)
+    {
+        cb_cat(&r->summary, r->recon_summary, strlen(r->recon_summary));
+    }
+    return 1;
+}
+
+/* a row of the figures; 0 when out of memory */
+static int recon_add(struct ReconRow **rows,
+                     uint32_t *n,
+                     const char *measure,
+                     int64_t ems,
+                     int64_t other,
+                     int status,
+                     const char *note)
+{
+    struct ReconRow *p =
+        (struct ReconRow *)realloc(*rows, ((size_t)*n + 1) * sizeof(struct ReconRow));
+    if (p == NULL)
+    {
+        return 0;
+    }
+    *rows = p;
+    p = &p[(*n)++];
+    snprintf(p->measure, sizeof(p->measure), "%s", measure);
+    p->ems = ems;
+    p->other = other;
+    p->status = status;
+    snprintf(p->note, sizeof(p->note), "%s", note != NULL ? note : "");
+    return 1;
+}
+
+/* the audit vote type (EE_AUDIT_VT_*) a results vote type's name points to (Windows'
+ * Aud_ResultsVoteType) */
+static int results_vote_type(const wchar_t *name)
+{
+    char u8[160];
+    if (name == NULL)
+    {
+        return EE_AUDIT_VT_OTHER;
+    }
+    utf8_into(name, u8, sizeof(u8));
+    return u8[0] != '\0' ? EeAudit_VoteTypeOf(u8) : EE_AUDIT_VT_OTHER;
+}
+
+/* For audit vote type @p a: the most votes any Vote-For-1 contest got in the results' vote types
+ * that map to it (every ballot of that type that held the contest cast at most one), and that
+ * contest's title; -1 when no contest has vote-type detail (Windows' Aud_ResultsVtBound) */
+static int64_t results_vt_bound(const EeResults *res,
+                                const int *vt_map,
+                                int a,
+                                const wchar_t **title)
+{
+    int64_t best = -1;
+    uint32_t ci;
+    uint32_t nvt = EE_RESULTS_NVT(res);
+    *title = NULL;
+    if (res->nvt == 0)
+    {
+        return -1;
+    }
+    for (ci = 0; ci < res->ncontests; ci++)
+    {
+        const EeResultsContest *ct = &res->contests[ci];
+        int64_t sum = 0;
+        uint32_t k, p, v;
+        if (ct->vote_for != 1 || ct->counts == NULL || ct->npre == 0)
+        {
+            continue;
+        }
+        for (k = 0; k < ct->nchoices; k++)
+        {
+            for (p = 0; p < ct->npre; p++)
+            {
+                for (v = 0; v < res->nvt; v++)
+                {
+                    if (vt_map[v] == a)
+                    {
+                        sum += ct->counts[((size_t)k * ct->npre + p) * nvt + v];
+                    }
+                }
+            }
+        }
+        if (sum > best)
+        {
+            best = sum;
+            *title = ct->title;
+        }
+    }
+    return best;
+}
+
+static void recon_line(CBuf *b, const char *line)
+{
+    if (b->len > 0)
+    {
+        cb_cat(b, "\n", 1);
+    }
+    cb_cat(b, line, strlen(line));
+}
+
+/* "The EMS has 12 more ballots than the CVR." */
+static void recon_verdict(CBuf *b, int64_t d, const char *than)
+{
+    char n[32], line[200];
+    count_text(d < 0 ? -d : d, n, sizeof(n));
+    snprintf(line,
+             sizeof(line),
+             "The EMS has %s %s ballot%s than %s.",
+             n,
+             d > 0 ? "more" : "fewer",
+             (d == 1 || d == -1) ? "" : "s",
+             than);
+    recon_line(b, line);
+}
+
+/* the CVR side (Windows' Aud_BuildReconSnapshot with a CVR window) */
+static int recon_cvr(const EeAuditSession *s,
+                     const EeCvrCardCounts *cc,
+                     int filtered,
+                     struct ReconRow **rows,
+                     uint32_t *n,
+                     CBuf *sum)
+{
+    char line[900], n1[32], n2[32], note[400];
+    const char *how =
+        cc->method == EE_CVR_CARDS_SHEET_COLUMN
+            ? "the rows its Sheet Number / Card column numbers 1"
+        : cc->method == EE_CVR_CARDS_PAGE_ONE
+            ? "its first cards: rows with a top-of-ballot contest (President, U.S. Senator, "
+              "Governor), or with most of their ballot style's common contests"
+            : "one row per ballot";
+    count_text((int64_t)cc->rows, n1, sizeof(n1));
+    count_text((int64_t)cc->ballots, n2, sizeof(n2));
+    snprintf(line,
+             sizeof(line),
+             "Cast vote records: %s rows; %s ballots, counted as %s.%s",
+             n1,
+             n2,
+             how,
+             filtered ? " The CVR window's filter is not applied: every row is counted." : "");
+    recon_line(sum, line);
+    if (!recon_add(rows,
+                   n,
+                   "Ballots",
+                   s->ballots,
+                   (int64_t)cc->ballots,
+                   s->ballots == (int64_t)cc->ballots ? RS_MATCH : RS_DIFFERS,
+                   cc->continuation > 0 ? "the CVR's first cards (ballots), not its rows"
+                                        : "one CVR row per ballot"))
+    {
+        return 0;
+    }
+    count_text((int64_t)cc->continuation, n1, sizeof(n1));
+    if (cc->continuation > 0)
+    {
+        snprintf(note,
+                 sizeof(note),
+                 "rows = ballots + %s continuation sheets (second and later cards)",
+                 n1);
+    }
+    else
+    {
+        snprintf(note, sizeof(note), "each row is a ballot");
+    }
+    if (!recon_add(rows,
+                   n,
+                   "CVR rows (ballot sheets)",
+                   EE_RES_UNKNOWN,
+                   (int64_t)cc->rows,
+                   RS_INFO,
+                   note) ||
+        !recon_add(rows,
+                   n,
+                   "Continuation sheets",
+                   EE_RES_UNKNOWN,
+                   (int64_t)cc->continuation,
+                   RS_INFO,
+                   "second and later cards of multi-card ballots"))
+    {
+        return 0;
+    }
+    if (s->ballots == (int64_t)cc->ballots)
+    {
+        recon_line(sum, "The EMS ballots and the CVR ballots match.");
+    }
+    else
+    {
+        recon_verdict(sum, s->ballots - (int64_t)cc->ballots, "the CVR");
+    }
+    return 1;
+}
+
+/* the results side (Windows' Aud_BuildReconSnapshot with a results window) */
+static int recon_results(const EeUiAudit *a,
+                         const EeAuditSession *s,
+                         const EeResults *res,
+                         int filtered,
+                         struct ReconRow **rows,
+                         uint32_t *n,
+                         CBuf *sum)
+{
+    int vt_map[64];
+    uint32_t v;
+    int k, bounds = 0, exact_vt = res->ballots_vt != NULL && res->nvt > 0;
+    char line[900], n1[32], note[440], measure[200], name[160], title[600];
+    for (v = 0; v < res->nvt && v < 64; v++)
+    {
+        vt_map[v] = results_vote_type(res->vote_types[v]);
+    }
+    if (res->ballots_total != EE_RES_UNKNOWN)
+    {
+        count_text(res->ballots_total, n1, sizeof(n1));
+        snprintf(line, sizeof(line), "Election results: ballots cast %s.", n1);
+    }
+    else
+    {
+        snprintf(line, sizeof(line), "Election results: the files do not report ballots cast.");
+    }
+    if (filtered)
+    {
+        cat(line,
+            sizeof(line),
+            " The results window's filter is not applied: the county totals are used.");
+    }
+    recon_line(sum, line);
+    if (!recon_add(rows,
+                   n,
+                   "Ballots cast",
+                   s->ballots,
+                   res->ballots_total,
+                   res->ballots_total == EE_RES_UNKNOWN ? RS_NOT_REPORTED
+                   : res->ballots_total == s->ballots   ? RS_MATCH
+                                                        : RS_DIFFERS,
+                   "the results' ballots cast"))
+    {
+        return 0;
+    }
+    if (a->acct.hart)
+    {
+        /* a central count vDrive names no polling place and holds mail, provisional and other
+         * ballots */
+        recon_line(sum,
+                   "Hart vDrive reads give no reliable vote type (a central count vDrive names no "
+                   "polling place), so only the totals are compared.");
+    }
+    for (k = 1; !a->acct.hart && k <= EE_AUDIT_VT_COUNT && res->nvt > 0 && res->nvt <= 64; k++)
+    {
+        int vt = k % EE_AUDIT_VT_COUNT; /* early, Election Day, mail, provisional, then other */
+        int64_t ems = s->ballots_vt[vt];
+        int mapped = 0;
+        for (v = 0; v < res->nvt; v++)
+        {
+            mapped = mapped || vt_map[v] == vt;
+        }
+        if (!mapped && ems == 0)
+        {
+            continue;
+        }
+        utf8_into(EeAudit_VoteTypeName(vt), name, sizeof(name));
+        if (exact_vt)
+        {
+            int64_t total = 0;
+            int unknown = !mapped;
+            for (v = 0; v < res->nvt; v++)
+            {
+                if (vt_map[v] == vt)
+                {
+                    unknown = unknown || res->ballots_vt[v] == EE_RES_UNKNOWN;
+                    total += res->ballots_vt[v] == EE_RES_UNKNOWN ? 0 : res->ballots_vt[v];
+                }
+            }
+            snprintf(measure, sizeof(measure), "Ballots cast: %s", name);
+            if (!recon_add(rows,
+                           n,
+                           measure,
+                           ems,
+                           unknown ? EE_RES_UNKNOWN : total,
+                           unknown        ? RS_NOT_REPORTED
+                           : total == ems ? RS_MATCH
+                                          : RS_DIFFERS,
+                           "EMS vote type from the batches' poll place names"))
+            {
+                return 0;
+            }
+        }
+        else
+        {
+            const wchar_t *wt = NULL;
+            int64_t bound = mapped ? results_vt_bound(res, vt_map, vt, &wt) : -1;
+            snprintf(measure, sizeof(measure), "Ballots: %s (lower bound)", name);
+            if (bound < 0)
+            {
+                if (!recon_add(rows,
+                               n,
+                               measure,
+                               ems,
+                               EE_RES_UNKNOWN,
+                               RS_NOT_REPORTED,
+                               "no results vote type points to it"))
+                {
+                    return 0;
+                }
+                continue;
+            }
+            utf8_into(wt, title, sizeof(title));
+            utf8_cut(title, 120); /* (Windows' "%.120s") */
+            snprintf(note,
+                     sizeof(note),
+                     "votes in \"%.360s\" (Vote For 1) of this vote type",
+                     title);
+            bounds = 1;
+            if (!recon_add(rows,
+                           n,
+                           measure,
+                           ems,
+                           bound,
+                           ems >= bound ? RS_BOUND_MET : RS_BOUND_NOT_MET,
+                           note))
+            {
+                return 0;
+            }
+        }
+    }
+    if (bounds)
+    {
+        recon_line(sum,
+                   "The results give votes by vote type but not ballots, so each vote type is a "
+                   "lower bound: the EMS ballots of that type must be at least the votes of the "
+                   "Vote-For-1 contest with the most votes of that type. EMS vote types come from "
+                   "the batches' poll place names, results vote types from their names.");
+    }
+    if (res->ballots_total != EE_RES_UNKNOWN)
+    {
+        if (res->ballots_total == s->ballots)
+        {
+            recon_line(sum, "The EMS ballots and the results' ballots cast match.");
+        }
+        else
+        {
+            recon_verdict(sum, s->ballots - res->ballots_total, "the results report");
+        }
+    }
+    return 1;
+}
+
+/* the figures of a check (Windows' Aud_BuildReconSnapshot): the audit log's lines, then the
+ * CVR's or the results' */
+static int recon_snapshot(const EeUiAudit *a,
+                          const EeUiCvr *cvr,
+                          const EeUiResults *res,
+                          struct ReconRow **rows,
+                          uint32_t *n,
+                          CBuf *sum)
+{
+    const EeAuditSession *s = &a->acct.sessions[a->session];
+    const EeAuditLog *alog = log_of(a, a->acct.log);
+    const EeResults *er = res != NULL ? EeUiResults_Res(res) : NULL;
+    char line[1200], n1[32], n2[32];
+    count_text(s->ballots, n1, sizeof(n1));
+    count_text((int64_t)s->counted, n2, sizeof(n2));
+    if (a->acct.hart)
+    {
+        snprintf(line,
+                 sizeof(line),
+                 "Audit log: task %d of %u, %s (%s): %s ballots on %s vDrives read into "
+                 "VerityCount (each read's Ballot count). Reports " ARROW " Select Task" ELLIPSIS
+                 " picks another task.",
+                 a->session + 1,
+                 a->acct.nsessions,
+                 s->name != NULL ? s->name : "",
+                 session_kind(a, (uint32_t)a->session),
+                 n1,
+                 n2);
+    }
+    else
+    {
+        snprintf(
+            line,
+            sizeof(line),
+            "Audit log: Session %d of %u (%s): %s ballots in %s batches still loaded into the "
+            "EMS at its end (each commit's Number of Ballots: ballots, not sheets). Reports " ARROW
+            " Select Session" ELLIPSIS " picks another session.",
+            a->session + 1,
+            a->acct.nsessions,
+            session_kind(a, (uint32_t)a->session),
+            n1,
+            n2);
+    }
+    recon_line(sum, line);
+    if (alog->ncopies > 0 && alog->nevents > 0)
+    {
+        /* a log printed before the last ballots were loaded (a final canvass) lacks them */
+        const EeAuditCopy *last = &alog->copies[alog->ncopies - 1];
+        const EeAuditCopy *c = NULL;
+        char printed[48] = "(print time unknown)", newest[48];
+        if (last->printed != 0)
+        {
+            time_text(last->printed, printed, sizeof(printed));
+        }
+        time_text(EeAudit_MergedEvent(alog, 0, &c)->ts, newest, sizeof(newest));
+        snprintf(line,
+                 sizeof(line),
+                 "The %s log's last copy was printed %s; its newest event is at %s. A log printed "
+                 "before the last ballots were loaded (a final canvass) does not show them.",
+                 log_name(alog->kind),
+                 printed,
+                 newest);
+        if (er != NULL && er->timestamp != NULL && er->timestamp[0] != L'\0')
+        {
+            char ts[400];
+            utf8_into(er->timestamp, ts, sizeof(ts));
+            utf8_cut(ts, 80); /* (Windows' "%.80s") */
+            cat(line, sizeof(line), " The results file's timestamp: ");
+            cat(line, sizeof(line), ts);
+            cat(line, sizeof(line), ".");
+        }
+        recon_line(sum, line);
+    }
+    if (cvr != NULL)
+    {
+        return recon_cvr(s, EeUiCvr_Cards(cvr), EeUiCvr_IsFiltered(cvr), rows, n, sum);
+    }
+    return recon_results(a, s, er, EeUiResults_IsFiltered(res), rows, n, sum);
+}
+
+void EeUiAudit_CheckMenuLabel(const char *window_title, char *out, size_t cap)
+{
+    char title[1024];
+    if (out == NULL || cap == 0)
+    {
+        return;
+    }
+    if (window_title == NULL)
+    {
+        snprintf(out, cap, "(open a CVR or results window to check ballot counts)");
+        return;
+    }
+    snprintf(title, sizeof(title), "%s", window_title);
+    utf8_cut(title, 200); /* (Windows' "%.200s") */
+    snprintf(out, cap, "Check Ballot Counts with %s", title);
+}
+
+int EeUiAudit_CheckBallotCounts(EeUiAudit *a,
+                                const EeUiCvr *cvr,
+                                const EeUiResults *res,
+                                const char *other_title,
+                                EeUiAuditReport **report,
+                                char *err,
+                                size_t errcap)
+{
+    struct ReconRow *rows = NULL;
+    uint32_t n = 0;
+    CBuf sum = {NULL, 0, 0, 0};
+    EeUiAuditReport *r;
+    char label[700], other[1024];
+    set_msg(err, errcap, "");
+    if (a == NULL || report == NULL || (cvr == NULL) == (res == NULL))
+    {
+        return 0;
+    }
+    if (!a->have_acct || a->session < 0 || (uint32_t)a->session >= a->acct.nsessions)
+    {
+        set_msg(err,
+                errcap,
+                "The audit log window has no ballots to compare (no ballot batches or vDrive "
+                "reads).");
+        return 0;
+    }
+    if (!recon_snapshot(a, cvr, res, &rows, &n, &sum) || sum.failed || sum.p == NULL ||
+        (r = *report != NULL ? *report : rep_new(a, EE_UI_AUDREP_RECON, 0)) == NULL)
+    {
+        free(rows);
+        free(sum.p);
+        set_msg(err, errcap, "Out of memory.");
+        return 0;
+    }
+    free(r->recon);
+    free(r->recon_summary);
+    r->recon = rows;
+    r->nrecon = n;
+    r->recon_summary = sum.p;
+    snprintf(r->other_title, sizeof(r->other_title), "%s", cvr != NULL ? "CVR" : "Results");
+    snprintf(other, sizeof(other), "%s", other_title != NULL ? other_title : "");
+    utf8_cut(other, 240); /* (Windows' "%.240s") */
+    election_label(a, label, sizeof(label));
+    snprintf(r->title,
+             sizeof(r->title),
+             "Ballot Reconciliation - %.699s with %.720s",
+             label,
+             other);
+    EeUiAuditReport_Refresh(r);
+    *report = r;
     return 1;
 }
 
@@ -6747,4 +7388,308 @@ int EeUiAudit_SelfTest(const char *const *paths_utf8, uint32_t n)
     }
     free(els);
     return 0;
+}
+
+/* ---- --selftest-check-counts ---- */
+
+/* one Check Ballot Counts into @p *r, and the report */
+static int st_check(EeUiAudit *a,
+                    EeUiAuditReport **r,
+                    const EeUiCvr *cvr,
+                    const EeUiResults *res,
+                    const char *title,
+                    uint32_t rows)
+{
+    char err[300];
+    const EeUiAuditReport *was = *r;
+    int ok = EeUiAudit_CheckBallotCounts(a, cvr, res, title, r, err, sizeof(err));
+    printf("check ballot counts with \"%s\": %s%s%s\n",
+           title,
+           ok ? "ok" : "failed: ",
+           ok ? "" : err,
+           ok && was != NULL ? (was == *r ? ", the same report" : ", a new report") : "");
+    if (ok)
+    {
+        st_report_show(*r, rows);
+    }
+    return ok;
+}
+
+/* the summary's lines that hold @p text */
+static void st_summary_lines(const EeUiAuditReport *r, const char *what, const char *text)
+{
+    const char *p = EeUiAuditReport_Summary(r);
+    while (*p != '\0')
+    {
+        size_t len = strcspn(p, "\n");
+        char line[2000];
+        snprintf(line, sizeof(line), "%.*s", (int)len, p);
+        if (strstr(line, text) != NULL)
+        {
+            printf("%s: %s\n", what, line);
+        }
+        p += len + (p[len] == '\n');
+    }
+}
+
+/* (the self-test's words: the audit files, then "results <file>" and "cvr <file>" pairs) */
+static int st_check_counts(const char *const *audit_utf8,
+                           uint32_t naudit,
+                           const char *const *results_utf8,
+                           uint32_t nresults,
+                           const char *const *cvr_utf8,
+                           uint32_t ncvr)
+{
+    EeUiAudit **els = NULL, *a;
+    EeUiResults **res = NULL;
+    EeUiCvr *cvr = NULL;
+    EeUiAuditReport *r = NULL;
+    EeUiRule rule;
+    uint32_t nels = 0, i, k;
+    char err[600], label[1200], path[256], name[700], value[512];
+    const char *paths[1];
+    long wrote;
+    if (EeUiAudit_Load(audit_utf8,
+                       naudit,
+                       st_progress,
+                       NULL,
+                       NULL,
+                       &els,
+                       &nels,
+                       err,
+                       sizeof(err)) != EE_UI_AUDIT_OK ||
+        nels == 0)
+    {
+        printf("audit: load failed: %s\n", err);
+        free(els);
+        return 1;
+    }
+    a = els[0];
+    for (i = 1; i < nels; i++)
+    {
+        EeUiAudit_Free(els[i]);
+    }
+    free(els);
+    res = (EeUiResults **)calloc(nresults + 1, sizeof(EeUiResults *));
+    for (i = 0; res != NULL && i < nresults; i++)
+    {
+        EeUiResults **out = NULL;
+        uint32_t nout = 0;
+        paths[0] = results_utf8[i];
+        if (EeUiResults_Load(paths, 1, NULL, NULL, NULL, &out, &nout, err, sizeof(err)) !=
+                EE_UI_RESULTS_OK ||
+            nout == 0)
+        {
+            printf("results: load failed: %s\n", err);
+            free(out);
+            continue;
+        }
+        res[i] = out[0];
+        for (k = 1; k < nout; k++)
+        {
+            EeUiResults_Free(out[k]);
+        }
+        free(out);
+    }
+    if (ncvr > 0 &&
+        EeUiCvr_Load(cvr_utf8, ncvr, NULL, NULL, NULL, &cvr, err, sizeof(err)) != EE_UI_CVR_OK)
+    {
+        printf("cvr: load failed: %s\n", err);
+        cvr = NULL;
+    }
+    printf("audit: \"%s\"\n", EeUiAudit_WindowTitle(a));
+    printf("status: %s\n", EeUiAudit_StatusText(a));
+    /* the Compare menus: the audit window's, and its item in the CVR and results windows' */
+    printf("audit window's compare menu:");
+    for (i = 0; res != NULL && i < nresults; i++)
+    {
+        if (res[i] != NULL)
+        {
+            EeUiAudit_CheckMenuLabel(EeUiResults_WindowTitle(res[i]), label, sizeof(label));
+            printf(" %s |", label);
+        }
+    }
+    if (cvr != NULL)
+    {
+        EeUiAudit_CheckMenuLabel(EeUiCvr_WindowTitle(cvr), label, sizeof(label));
+        printf(" %s |", label);
+    }
+    EeUiAudit_CheckMenuLabel(NULL, label, sizeof(label));
+    printf(" none: %s\n", label);
+    EeUiAudit_CheckMenuLabel(EeUiAudit_WindowTitle(a), label, sizeof(label));
+    printf("cvr and results windows' compare menus: %s\n", label);
+    EeUiResults_CompareMenuLabel(NULL, label, sizeof(label));
+    printf("results window, none: %s\n", label);
+    EeUiResults_CompareMenuLabelCvr(NULL, label, sizeof(label));
+    printf("cvr window, none: %s\n", label);
+    /* each window checked, into one report (Windows keeps one per audit window) */
+    for (i = 0; res != NULL && i < nresults; i++)
+    {
+        if (res[i] != NULL)
+        {
+            st_check(a, &r, NULL, res[i], EeUiResults_WindowTitle(res[i]), 20);
+        }
+    }
+    if (cvr != NULL)
+    {
+        st_check(a, &r, cvr, NULL, EeUiCvr_WindowTitle(cvr), 20);
+    }
+    if (r == NULL)
+    {
+        printf("no report\n");
+    }
+    else
+    {
+        uint32_t row = 0;
+        char *copy;
+        int was = EeUiAudit_Session(a);
+        st_report_sort(r, 4, 20); /* (Status) */
+        st_report_sort(r, 3, 20); /* (Difference: Windows' minus sign is text, sorted as such) */
+        st_report_sort(r, 3, 20);
+        EeUiAuditReport_ExportName(r, 0, name, sizeof(name));
+        printf("report export name: %s\n", name);
+        EeUiAuditReport_ExportName(r, 1, name, sizeof(name));
+        printf("report export selected name: %s\n", name);
+        snprintf(path, sizeof(path), "/tmp/ee_aud_check_selftest_%ld.csv", (long)getpid());
+        wrote = EeUiAuditReport_Export(r, path, NULL, 0, ',', err, sizeof(err));
+        printf("report export all: %ld rows%s%s\n", wrote, err[0] != '\0' ? ": " : "", err);
+        st_file("file", path, 8);
+        remove(path);
+        copy = EeUiAuditReport_CopyText(r, &row, 1);
+        printf("copy row 0: %s", copy != NULL ? copy : "(none)\n");
+        free(copy);
+        printf("row 0 action: %s\n",
+               EeUiAuditReport_RowAction(r, 0, NULL) != NULL ? EeUiAuditReport_RowAction(r, 0, NULL)
+                                                             : "(none)");
+        /* another session: the report keeps its figures until checked again */
+        if (EeUiAudit_SetSession(a, 0))
+        {
+            EeUiAuditReport_Refresh(r);
+            printf("session 1 chosen, refreshed: %s | %s | %s |\n",
+                   EeUiAuditReport_Cell(r, 0, 0),
+                   EeUiAuditReport_Cell(r, 0, 1),
+                   EeUiAuditReport_Cell(r, 0, 4));
+            if (cvr != NULL)
+            {
+                st_check(a, &r, cvr, NULL, EeUiCvr_WindowTitle(cvr), 3);
+            }
+            else if (res != NULL && nresults > 0 && res[0] != NULL)
+            {
+                st_check(a, &r, NULL, res[0], EeUiResults_WindowTitle(res[0]), 3);
+            }
+            EeUiAudit_SetSession(a, was);
+        }
+    }
+    /* the other windows filtered: their filters are left out, and the summary says so */
+    if (cvr != NULL && EeUiCvr_Columns(cvr) > 1 && EeUiCvr_Rows(cvr) > 0)
+    {
+        memset(&rule, 0, sizeof(rule));
+        rule.column = 1;
+        rule.relation = EE_UI_REL_IS;
+        rule.enabled = 1;
+        snprintf(rule.value,
+                 sizeof(rule.value),
+                 "%s",
+                 EeUiCvr_Cell(cvr, 0, 1, value, sizeof(value)));
+        EeUiCvr_SetRules(cvr, &rule, 1);
+        if (EeUiAudit_CheckBallotCounts(a, cvr, NULL, "filtered CVR", &r, err, sizeof(err)))
+        {
+            printf("filtered cvr: %s | %s |\n",
+                   EeUiAuditReport_Cell(r, 0, 2),
+                   EeUiAuditReport_Cell(r, 0, 4));
+            st_summary_lines(r, "filtered cvr summary", "filter");
+        }
+        EeUiCvr_SetRules(cvr, NULL, 0);
+    }
+    for (i = 0; res != NULL && i < nresults; i++)
+    {
+        uint32_t nv = 0;
+        char **values;
+        if (res[i] == NULL || EeUiResults_FilterTitle(res[i], EE_UI_RF_PRECINCT) == NULL)
+        {
+            continue;
+        }
+        values = EeUiResults_FilterValues(res[i], EE_UI_RF_PRECINCT, &nv);
+        if (values != NULL && nv > 0)
+        {
+            memset(&rule, 0, sizeof(rule));
+            rule.column = EE_UI_RF_PRECINCT;
+            rule.relation = EE_UI_REL_IS;
+            rule.enabled = 1;
+            snprintf(rule.value, sizeof(rule.value), "%s", values[0]);
+            EeUiResults_SetRules(res[i], &rule, 1);
+            if (EeUiAudit_CheckBallotCounts(a,
+                                            NULL,
+                                            res[i],
+                                            "filtered results",
+                                            &r,
+                                            err,
+                                            sizeof(err)))
+            {
+                printf("filtered results: %s | %s |\n",
+                       EeUiAuditReport_Cell(r, 0, 2),
+                       EeUiAuditReport_Cell(r, 0, 4));
+                st_summary_lines(r, "filtered results summary", "filter");
+            }
+            EeUiResults_SetRules(res[i], NULL, 0);
+        }
+        EeUiResults_FreeValues(values, nv);
+        break;
+    }
+    /* neither or both windows: nothing */
+    printf("check with neither window: %d\n",
+           EeUiAudit_CheckBallotCounts(a, NULL, NULL, "none", &r, err, sizeof(err)));
+    EeUiAuditReport_Free(r);
+    for (i = 0; res != NULL && i < nresults; i++)
+    {
+        EeUiResults_Free(res[i]);
+    }
+    free(res);
+    EeUiCvr_Free(cvr);
+    EeUiAudit_Free(a);
+    return 0;
+}
+
+int EeUiAudit_SelfTestCheck(const char *const *args, uint32_t n)
+{
+    const char **results = (const char **)calloc(n + 1, sizeof(char *));
+    const char **cvr = (const char **)calloc(n + 1, sizeof(char *));
+    uint32_t i, naudit = 0, nresults = 0, ncvr = 0;
+    int rc = 1;
+    while (naudit < n && strcmp(args[naudit], "results") != 0 && strcmp(args[naudit], "cvr") != 0)
+    {
+        naudit++;
+    }
+    if (results != NULL && cvr != NULL && naudit > 0)
+    {
+        rc = 0;
+        for (i = naudit; i < n && rc == 0; i += 2)
+        {
+            if (i + 1 >= n)
+            {
+                printf("expected a file after \"%s\"\n", args[i]);
+                rc = 1;
+            }
+            else if (strcmp(args[i], "results") == 0)
+            {
+                results[nresults++] = args[i + 1];
+            }
+            else if (strcmp(args[i], "cvr") == 0)
+            {
+                cvr[ncvr++] = args[i + 1];
+            }
+            else
+            {
+                printf("expected results <file> or cvr <file>, not \"%s\"\n", args[i]);
+                rc = 1;
+            }
+        }
+        if (rc == 0)
+        {
+            rc = st_check_counts(args, naudit, results, nresults, cvr, ncvr);
+        }
+    }
+    free((void *)results);
+    free((void *)cvr);
+    return rc;
 }

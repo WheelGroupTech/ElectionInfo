@@ -238,8 +238,8 @@ jobs:
           grep -qF "report export line: Mayor,Ada Diaz,Winner (majority in round 3),4,5,7 (CRLF)" rcv.txt
           ../Build/linux-x64-release/ElectionExplorer/election-explorer --selftest-compare-cvr test/sample_cvr_results.xml test/sample_cvr.csv > cmp.txt
           cat cmp.txt
-          grep -qF "cvr window's compare menu: Compare with City of Sample Joint Election — Election Results | none: (open a results window to compare)" cmp.txt
-          grep -qF "results window's compare menu: Compare with sample_cvr.csv — Cast Vote Records | none: (open another results window or a CVR window to compare)" cmp.txt
+          grep -qF "cvr window's compare menu: Compare with City of Sample Joint Election — Election Results | none: (open a results window or an audit log window to compare)" cmp.txt
+          grep -qF "results window's compare menu: Compare with sample_cvr.csv — Cast Vote Records | none: (open another results window, a CVR window or an audit log window to compare)" cmp.txt
           grep -qF "compare from the cvr window: \"Compare: sample_cvr.csv (CVR) ↔ City of Sample Joint Election (results)\"" cmp.txt
           grep -qF "compare from the cvr window status: 19 match  •  2 differ  •  0 only in this window  •  0 only in the other  •  1 precinct / vote type rows differ" cmp.txt
           grep -qF "  [1] County Judge | Hal Ito | 102 |  | 2 | 3 | +1 | Differs |" cmp.txt
@@ -352,6 +352,37 @@ jobs:
           grep -qxF "the built-in list typed: \"\"" aud.txt
           grep -qxF "300 letters typed: 127 kept" aud.txt
           grep -qxF "count again (ES&S): 0" aud.txt
+      - name: Check Ballot Counts self-test (the made-up audit log with made-up results and a CVR)
+        run: |
+          ../Build/linux-x64-release/ElectionExplorer/election-explorer --selftest-check-counts test/sample_audit.csv results test/sample_audit_results.xml results test/sample_results_summary.csv cvr test/sample_cvr.csv > chk.txt
+          cat chk.txt
+          grep -qxF "audit window's compare menu: Check Ballot Counts with November 3, 2026 General Election — Election Results | Check Ballot Counts with sample_results_summary.csv — Election Results | Check Ballot Counts with sample_cvr.csv — Cast Vote Records | none: (open a CVR or results window to check ballot counts)" chk.txt
+          grep -qxF "cvr and results windows' compare menus: Check Ballot Counts with Sample County — November 3, 2026 General Election (11/03/2026) — Audit Logs" chk.txt
+          grep -qxF "results window, none: (open another results window, a CVR window or an audit log window to compare)" chk.txt
+          grep -qxF "cvr window, none: (open a results window or an audit log window to compare)" chk.txt
+          grep -qxF "check ballot counts with \"November 3, 2026 General Election — Election Results\": ok" chk.txt
+          grep -qxF "report: \"Ballot Reconciliation - Sample County — November 3, 2026 General Election (11/03/2026) with November 3, 2026 General Election — Election Results\", 1400 wide, 5 rows" chk.txt
+          grep -qxF "summary: Election results: ballots cast 11,380." chk.txt
+          grep -qxF "summary: The EMS ballots and the results' ballots cast match." chk.txt
+          grep -qxF "  [0] Ballots cast | 11,380 | 11,380 | 0 | Match | the results' ballots cast | [bold]" chk.txt
+          grep -qxF "  [1] Ballots: Early voting (lower bound) | 6,288 | 6,200 | +88 | Lower bound met | votes in \"Governor\" (Vote For 1) of this vote type |" chk.txt
+          grep -qxF "  [2] Ballots: Election Day (lower bound) | 2,639 | 2,700 | −61 | Lower bound not met | votes in \"Governor\" (Vote For 1) of this vote type | [red]" chk.txt
+          grep -qxF "  [3] Ballots: Mail (lower bound) | 2,407 | 2,300 | +107 | Lower bound met | votes in \"Governor\" (Vote For 1) of this vote type |" chk.txt
+          grep -qxF "  [4] Ballots: Provisional (lower bound) | 46 | 40 | +6 | Lower bound met | votes in \"Governor\" (Vote For 1) of this vote type |" chk.txt
+          grep -qxF "check ballot counts with \"sample_results_summary.csv — Election Results\": ok, the same report" chk.txt
+          grep -qxF "  [0] Ballots cast | 11,380 | not reported |  | Not reported | the results' ballots cast | [grey]" chk.txt
+          grep -qxF "check ballot counts with \"sample_cvr.csv — Cast Vote Records\": ok, the same report" chk.txt
+          grep -qxF "summary: Cast vote records: 12 rows; 12 ballots, counted as one row per ballot." chk.txt
+          grep -qxF "summary: The EMS has 11,368 more ballots than the CVR." chk.txt
+          grep -qxF "  [0] Ballots | 11,380 | 12 | +11,368 | Differs | one CVR row per ballot | [red]" chk.txt
+          grep -qxF "  [1] CVR rows (ballot sheets) |  | 12 |  |  | each row is a ballot | [grey]" chk.txt
+          grep -qxF "report export name: G26 Election Audit Log 2026-10-30-Ballot_Reconciliation.csv" chk.txt
+          grep -qxF "report export all: 3 rows" chk.txt
+          grep -qxF "session 1 chosen, refreshed: Ballots | 11,380 | Differs |" chk.txt
+          grep -qxF "  [0] Ballots | 22 | 12 | +10 | Differs | one CVR row per ballot | [red]" chk.txt
+          grep -qxF "filtered cvr summary: Cast vote records: 12 rows; 12 ballots, counted as one row per ballot. The CVR window's filter is not applied: every row is counted." chk.txt
+          grep -qxF "filtered results: 11,380 | Match |" chk.txt
+          grep -qxF "check with neither window: 0" chk.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -565,8 +596,8 @@ jobs:
           grep -qF "report export line: Mayor,Ada Diaz,Winner (majority in round 3),4,5,7 (CRLF)" rcv.txt
           "../Build/mac-universal-release/ElectionExplorer/Election Explorer.app/Contents/MacOS/Election Explorer" --selftest-compare-cvr test/sample_cvr_results.xml test/sample_cvr.csv > cmp.txt
           cat cmp.txt
-          grep -qF "cvr window's compare menu: Compare with City of Sample Joint Election — Election Results | none: (open a results window to compare)" cmp.txt
-          grep -qF "results window's compare menu: Compare with sample_cvr.csv — Cast Vote Records | none: (open another results window or a CVR window to compare)" cmp.txt
+          grep -qF "cvr window's compare menu: Compare with City of Sample Joint Election — Election Results | none: (open a results window or an audit log window to compare)" cmp.txt
+          grep -qF "results window's compare menu: Compare with sample_cvr.csv — Cast Vote Records | none: (open another results window, a CVR window or an audit log window to compare)" cmp.txt
           grep -qF "compare from the cvr window: \"Compare: sample_cvr.csv (CVR) ↔ City of Sample Joint Election (results)\"" cmp.txt
           grep -qF "compare from the cvr window status: 19 match  •  2 differ  •  0 only in this window  •  0 only in the other  •  1 precinct / vote type rows differ" cmp.txt
           grep -qF "  [1] County Judge | Hal Ito | 102 |  | 2 | 3 | +1 | Differs |" cmp.txt
@@ -679,3 +710,34 @@ jobs:
           grep -qxF "the built-in list typed: \"\"" aud.txt
           grep -qxF "300 letters typed: 127 kept" aud.txt
           grep -qxF "count again (ES&S): 0" aud.txt
+      - name: Check Ballot Counts self-test (the made-up audit log with made-up results and a CVR)
+        run: |
+          "../Build/mac-universal-release/ElectionExplorer/Election Explorer.app/Contents/MacOS/Election Explorer" --selftest-check-counts test/sample_audit.csv results test/sample_audit_results.xml results test/sample_results_summary.csv cvr test/sample_cvr.csv > chk.txt
+          cat chk.txt
+          grep -qxF "audit window's compare menu: Check Ballot Counts with November 3, 2026 General Election — Election Results | Check Ballot Counts with sample_results_summary.csv — Election Results | Check Ballot Counts with sample_cvr.csv — Cast Vote Records | none: (open a CVR or results window to check ballot counts)" chk.txt
+          grep -qxF "cvr and results windows' compare menus: Check Ballot Counts with Sample County — November 3, 2026 General Election (11/03/2026) — Audit Logs" chk.txt
+          grep -qxF "results window, none: (open another results window, a CVR window or an audit log window to compare)" chk.txt
+          grep -qxF "cvr window, none: (open a results window or an audit log window to compare)" chk.txt
+          grep -qxF "check ballot counts with \"November 3, 2026 General Election — Election Results\": ok" chk.txt
+          grep -qxF "report: \"Ballot Reconciliation - Sample County — November 3, 2026 General Election (11/03/2026) with November 3, 2026 General Election — Election Results\", 1400 wide, 5 rows" chk.txt
+          grep -qxF "summary: Election results: ballots cast 11,380." chk.txt
+          grep -qxF "summary: The EMS ballots and the results' ballots cast match." chk.txt
+          grep -qxF "  [0] Ballots cast | 11,380 | 11,380 | 0 | Match | the results' ballots cast | [bold]" chk.txt
+          grep -qxF "  [1] Ballots: Early voting (lower bound) | 6,288 | 6,200 | +88 | Lower bound met | votes in \"Governor\" (Vote For 1) of this vote type |" chk.txt
+          grep -qxF "  [2] Ballots: Election Day (lower bound) | 2,639 | 2,700 | −61 | Lower bound not met | votes in \"Governor\" (Vote For 1) of this vote type | [red]" chk.txt
+          grep -qxF "  [3] Ballots: Mail (lower bound) | 2,407 | 2,300 | +107 | Lower bound met | votes in \"Governor\" (Vote For 1) of this vote type |" chk.txt
+          grep -qxF "  [4] Ballots: Provisional (lower bound) | 46 | 40 | +6 | Lower bound met | votes in \"Governor\" (Vote For 1) of this vote type |" chk.txt
+          grep -qxF "check ballot counts with \"sample_results_summary.csv — Election Results\": ok, the same report" chk.txt
+          grep -qxF "  [0] Ballots cast | 11,380 | not reported |  | Not reported | the results' ballots cast | [grey]" chk.txt
+          grep -qxF "check ballot counts with \"sample_cvr.csv — Cast Vote Records\": ok, the same report" chk.txt
+          grep -qxF "summary: Cast vote records: 12 rows; 12 ballots, counted as one row per ballot." chk.txt
+          grep -qxF "summary: The EMS has 11,368 more ballots than the CVR." chk.txt
+          grep -qxF "  [0] Ballots | 11,380 | 12 | +11,368 | Differs | one CVR row per ballot | [red]" chk.txt
+          grep -qxF "  [1] CVR rows (ballot sheets) |  | 12 |  |  | each row is a ballot | [grey]" chk.txt
+          grep -qxF "report export name: G26 Election Audit Log 2026-10-30-Ballot_Reconciliation.csv" chk.txt
+          grep -qxF "report export all: 3 rows" chk.txt
+          grep -qxF "session 1 chosen, refreshed: Ballots | 11,380 | Differs |" chk.txt
+          grep -qxF "  [0] Ballots | 22 | 12 | +10 | Differs | one CVR row per ballot | [red]" chk.txt
+          grep -qxF "filtered cvr summary: Cast vote records: 12 rows; 12 ballots, counted as one row per ballot. The CVR window's filter is not applied: every row is counted." chk.txt
+          grep -qxF "filtered results: 11,380 | Match |" chk.txt
+          grep -qxF "check with neither window: 0" chk.txt

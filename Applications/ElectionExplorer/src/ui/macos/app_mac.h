@@ -136,6 +136,14 @@ enum
  * results window (Windows' question first while the CVR is filtered) */
 + (void)fillCompareMenu:(NSMenu *)menu forCvr:(EeCvrWindow *)cvrWindow;
 
+/* the open results windows, and a window's results (for an audit window's Check Ballot Counts) */
++ (NSArray<EeResultsWindow *> *)openWindows;
+- (struct EeUiResults *)results;
+
+/* --check-counts results <file> with --audit: the file loaded as election results (blocking) in a
+ * results window of its own; the window, or nil */
++ (EeResultsWindow *)openNow:(NSString *)path;
+
 /* --compare results <file> with --cvr: that file in a results window of its own, then the CVR
  * window's Compare with it (the filter's ballots while a rule is on), Show Differences Only with
  * @p diff, Export Compare... to @p exportTo (or nil); the Compare window, or nil */
@@ -234,6 +242,10 @@ enum
 @property(copy) NSString *exportTo;   /* --export <file>: File > Export..., the displayed view (with
                                        * --audit-report, the report's Export All...) */
 @property(copy) NSString *exportReload; /* --export-reloadable <file>: File > Export..., Reloadable */
+@property(copy) NSString *checkWith;    /* --check-counts results|cvr <file>: that file in a window of its own,
+                                         * then Compare > Check Ballot Counts with it; the PNG is of the
+                                         * Ballot Reconciliation and --export is its Export All... */
+@property(assign) BOOL checkCvr;        /* (the file is Cast Vote Records) */
 @end
 
 /* Windows' Audit Log window (audit_window.m) */
@@ -250,6 +262,14 @@ enum
 /* the menu bar's View menu while an Audit Log window is in front: the batches item's name, the
  * Log and Copy submenus (the items with identifiers "audit-log" and "audit-copy") */
 + (void)fillViewMenu:(NSMenu *)view;
+
+/* the Compare menu while an Audit Log window is in front: Check Ballot Counts with each results
+ * and CVR window (Windows' order: as they opened), or the grayed note */
++ (void)fillCompareMenu:(NSMenu *)menu;
+
+/* Check Ballot Counts with each Audit Log window, added to the Compare menu of @p from (a results
+ * or CVR window; nil grays them), as Windows' Res_FillCompareMenu lists them */
++ (void)addCheckItemsTo:(NSMenu *)menu from:(id)from;
 
 /* View (the menu bar's items) */
 - (IBAction)showAuditEvents:(id)sender;

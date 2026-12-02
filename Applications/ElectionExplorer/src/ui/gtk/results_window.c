@@ -914,6 +914,14 @@ static void action_about(GSimpleAction *action, GVariant *param, gpointer user)
     ee_gtk_show_about(((ResultsWindow *)user)->window);
 }
 
+/* Help > <topic> (Windows' App_ShowHelpTopicOn) */
+static void action_help(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    ResultsWindow *w = (ResultsWindow *)user;
+    (void)action;
+    ee_gtk_show_help(w->window, EE_UI_HELP_RESULTS, g_variant_get_uint32(param));
+}
+
 /* -------------------------------------------------------------------------- */
 /* Filter (Windows' results Filter window, the shared one of app_main.c)      */
 /* -------------------------------------------------------------------------- */
@@ -2642,6 +2650,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
         {"compare-cvr", action_compare_cvr, "u", NULL, NULL, {0}},
         {"check-audit", action_check_audit, "u", NULL, NULL, {0}},
         {"about", action_about, NULL, NULL, NULL, {0}},
+        {"help", action_help, "u", NULL, NULL, {0}},
     };
     const char *open_accels[] = {"<Control>o", NULL}, *close_accels[] = {"<Control>w", NULL},
                *quit_accels[] = {"<Control>q", NULL}, *copy_accels[] = {"<Control>c", NULL},
@@ -2714,6 +2723,11 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     g_menu_append_section(menu, "Reports", G_MENU_MODEL(reports));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(summary));      /* (Windows' separator) */
     g_menu_append_section(menu, "Compare", G_MENU_MODEL(compare)); /* (refresh_compare_menus) */
+    {
+        GMenu *topics = ee_gtk_help_menu(EE_UI_HELP_RESULTS);
+        g_menu_append_section(menu, "Help", G_MENU_MODEL(topics));
+        g_object_unref(topics);
+    }
     g_menu_append_section(menu, NULL, G_MENU_MODEL(help));
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");

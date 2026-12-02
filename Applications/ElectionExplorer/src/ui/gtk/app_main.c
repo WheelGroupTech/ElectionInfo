@@ -119,6 +119,9 @@
  *   the reloadable layout, without the dialogs. `--check-counts results|cvr <file>` opens that
  *   file in a results or CVR window of its own, then does Compare > Check Ballot Counts with it:
  *   the PNG is of the Ballot Reconciliation, and `--export <file>` is its Export All....
+ * - `--selftest-help` prints every window's Help menu and each topic's text (help_window.c,
+ *   ee_ui_help.h); `--help-window voters|roster|cvr|results|audit <topic>` with --snapshot makes
+ *   the PNG of that topic's window (the topic from 0, in the menu's order).
  * - `--selftest-check-counts <audit files...> [results <file>]... [cvr <file>]...` loads them
  *   without a window and prints the Compare menus' items and the Ballot Reconciliation of each
  *   Check Ballot Counts.
@@ -5498,6 +5501,14 @@ static void action_about(GSimpleAction *action, GVariant *param, gpointer user)
     ee_gtk_show_about(w->window);
 }
 
+/* Help > <topic> (Windows' App_ShowHelpTopicOn) */
+static void action_help(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    VoterWindow *w = (VoterWindow *)user;
+    (void)action;
+    ee_gtk_show_help(w->window, w->roster ? EE_UI_HELP_ROSTER : EE_UI_HELP_VOTERS, g_variant_get_uint32(param));
+}
+
 void ee_gtk_show_about(GtkWindow *parent)
 {
     gtk_show_about_dialog(parent,
@@ -5602,6 +5613,7 @@ static VoterWindow *voter_window_new(GtkApplication *app, gboolean roster)
         {"show-in-maps", action_show_in_maps, NULL, NULL, NULL, {0}},
         {"open-link", action_open_link, NULL, NULL, NULL, {0}},
         {"about", action_about, NULL, NULL, NULL, {0}},
+        {"help", action_help, "u", NULL, NULL, {0}},
         {"open-results", action_open_results, NULL, NULL, NULL, {0}},
         {"open-audit", action_open_audit, NULL, NULL, NULL, {0}},
         {"open-cvr", action_open_cvr, NULL, NULL, NULL, {0}},
@@ -5680,6 +5692,11 @@ static VoterWindow *voter_window_new(GtkApplication *app, gboolean roster)
     g_menu_append_section(menu, NULL, G_MENU_MODEL(dups));
     g_menu_append_section(menu, "Reports", G_MENU_MODEL(reports));
     g_menu_append_section(menu, "Compare", G_MENU_MODEL(compare)); /* (refresh_compare_menus) */
+    {
+        GMenu *topics = ee_gtk_help_menu(roster ? EE_UI_HELP_ROSTER : EE_UI_HELP_VOTERS);
+        g_menu_append_section(menu, "Help", G_MENU_MODEL(topics));
+        g_object_unref(topics);
+    }
     g_menu_append_section(menu, NULL, G_MENU_MODEL(help));
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
@@ -5799,12 +5816,21 @@ typedef struct AppArgs
     const char *export_reload; /* --export-reloadable <file>, with --audit */
     const char *check_with;    /* --check-counts results|cvr <file>, with --audit */
     gboolean check_cvr;
+    int help_kind;  /* --help-window voters|roster|cvr|results|audit <topic>: EE_UI_HELP_*, or -1 */
+    guint help_topic;
 } AppArgs;
 
 static void on_activate(GtkApplication *app, gpointer user)
 {
     AppArgs *args = (AppArgs *)user;
     VoterWindow *w = voter_window_new(app, FALSE), *first = w;
+    if (args->help_kind >= 0 && args->snapshot != NULL)
+    {
+        /* --help-window: Help > that topic over the window, as its menu opens it */
+        gtk_window_present(first->window);
+        ee_gtk_help_snapshot(app, first->window, args->help_kind, args->help_topic, args->snapshot);
+        return;
+    }
     if (args->results && args->files->len > 0)
     {
         /* (each election in a window of its own, as Open Election Results... opens them; the
@@ -6007,6 +6033,7 @@ int main(int argc, char **argv)
     args.audit_report = -1;
     args.audit_tab = -1;
     args.report_row = -1;
+    args.help_kind = -1;
     args.quick = g_ptr_array_new_with_free_func(g_free);
     args.files = g_ptr_array_new();
     args.voting_rosters = g_ptr_array_new();
@@ -6055,6 +6082,10 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--selftest-audit") == 0 && i + 1 < argc)
         {
             return EeUiAudit_SelfTest((const char *const *)&argv[i + 1], (uint32_t)(argc - i - 1));
+        }
+        else if (strcmp(argv[i], "--selftest-help") == 0)
+        {
+            return EeUiHelp_SelfTest();
         }
         else if (strcmp(argv[i], "--selftest-check-counts") == 0 && i + 1 < argc)
         {
@@ -6131,6 +6162,21 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--test-words") == 0 && i + 1 < argc)
         {
             args.test_words = argv[++i];
+        }
+        else if (strcmp(argv[i], "--help-window") == 0 && i + 2 < argc)
+        {
+            static const char *const kinds[EE_UI_HELP_KINDS] = {
+                "voters", "roster", "cvr", "results", "audit"};
+            int k;
+            for (k = 0; k < EE_UI_HELP_KINDS; k++)
+            {
+                if (strcmp(argv[i + 1], kinds[k]) == 0)
+                {
+                    args.help_kind = k;
+                }
+            }
+            args.help_topic = (guint)atoi(argv[i + 2]);
+            i += 2;
         }
         else if (strcmp(argv[i], "--check-counts") == 0 && i + 2 < argc)
         {

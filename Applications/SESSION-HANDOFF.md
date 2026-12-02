@@ -4,7 +4,7 @@
 > Update this at the end of each session; read it at the start of the next.
 > Keep it short and current — git history is the permanent record.
 
-**Last updated:** 2026-12-01. **The Audit Log window's Check Ballot Counts (step 6) is in the macOS/Linux port (uncommitted until the user commits it); with it every step of Windows' Audit Log window is ported.**
+**Last updated:** 2026-12-02. **Windows' Help topics are in every macOS/Linux window (uncommitted until the user commits them); next: the Window menu and Windows… dialog.**
 - **UI decision (user, 2026-11-22):** AppKit (Objective-C) on macOS and GTK 4 (C) on Linux, not
   wxWidgets. Recorded as X7 in `ElectionExplorer/docs/cross-platform-design.md`.
 - **Voter list window prototype** (`src/ui/`, CMake target `ee_app`):
@@ -167,15 +167,24 @@
   until the next check). `EeUiAudit_CheckBallotCounts`, `EeUiAudit_CheckMenuLabel`,
   `EE_UI_AUDREP_RECON`; `--selftest-check-counts`, `--check-counts results|cvr <file>`; made-up
   `test/sample_audit_results.xml`. Real files agree with Windows (Travis G24, Dallas G24, Travis
-  G26, Hays G26). **Not yet tried by hand.**
+  G26, Hays G26). Checked by the user.
+- **Help topics (2026-12-02):** every window's Help menu as Windows' (Loading, Options, Filters,
+  Reports, Compare, Export; Managing Windows waits for the Window menu), each topic in a window as
+  Windows' Help dialog. The text is main.c's: `test/help_sync.py` writes the generated
+  `src/ui/ee_ui_help_text.h` (run it after changing a topic in main.c; CI runs `--check`), and
+  `src/ui/ee_ui_help.c` puts in the port's words (Open, Tesseract / Apple Vision, the Mac's
+  Settings... and Cmd). GTK `help_window.c`, Mac `help_window.m` and a menu bar Help menu;
+  `--selftest-help`, `--help-window`. **Not yet tried by hand.**
 - **CI:** builds and runs `ctest` plus the window's `--selftest` on Ubuntu 24.04 and `macos-14`;
   it now also checks the duplicates, report, options, saved-filter and link lines on
   `sample_duplicates.csv`, and the link count on `sample_links.csv`.
 - **Next steps:**
+  - the Window menu and Windows… dialog (1.7, `docs/window-management-design.md`), with Help >
+    Managing Windows;
   - tuning for poor scans (Cameron ERM).
 - **The Mac:** `ssh macmini 'zsh -l -c "..."'`. The clone is `~/dev/WheelGroupTech/ElectionInfo`,
   and `~/ee_check` holds my scripts and a source copy.
-- **Recent commits:** the Audit Log window's Options and Export (step 5), L&A Testing Timeline and Notable Events (step 4), first reports (step 3), Filter (step 2) and window (step 1); Tarrant Hart CVR / results matching fixes; the CVR window's Compare (step 6), Export (step 5), ranked-choice rounds (step 4), Reports (step 3), Filter (step 2) and window (step 1), the Election Results Compare (step 5), Export (step 4), Turnout Report (step 3), Filter (step 2) and window (step 1), Show Differences, Compare (menu and window), Show Duplicate Voters Voting, roster Voting Totals and the Voter Roster window (all tried on Linux and the Mac); Open link (tried on Linux and the Mac); Export Filter / Load Filter (tried in the VM and on the Mac); digits of one width (tried on the Mac); Options (tried in the VM and on the Mac); the Precinct and Address reports (tried in the VM and on the Mac); Remove in the Filter window (fixed, tried in the VM); Copy, Export and duplicates; filters and background sorting (d9d1cb7); GTK window checked on Linux;
+- **Recent commits:** the Audit Log window's Check Ballot Counts (step 6), Options and Export (step 5), L&A Testing Timeline and Notable Events (step 4), first reports (step 3), Filter (step 2) and window (step 1); Tarrant Hart CVR / results matching fixes; the CVR window's Compare (step 6), Export (step 5), ranked-choice rounds (step 4), Reports (step 3), Filter (step 2) and window (step 1), the Election Results Compare (step 5), Export (step 4), Turnout Report (step 3), Filter (step 2) and window (step 1), Show Differences, Compare (menu and window), Show Duplicate Voters Voting, roster Voting Totals and the Voter Roster window (all tried on Linux and the Mac); Open link (tried on Linux and the Mac); Export Filter / Load Filter (tried in the VM and on the Mac); digits of one width (tried on the Mac); Options (tried in the VM and on the Mac); the Precinct and Address reports (tried in the VM and on the Mac); Remove in the Filter window (fixed, tried in the VM); Copy, Export and duplicates; filters and background sorting (d9d1cb7); GTK window checked on Linux;
   voter list window + CI.
 - **Open item:** Henderson's `S21_0928_Canvass Report (PDF)_1.pdf` is still refused. It is a
   court order followed by scanned ES&S reports with an OCR text layer.

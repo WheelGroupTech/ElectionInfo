@@ -480,6 +480,11 @@ from the second time on.
 
 The platform layer and its rules are in [`docs/cross-platform-design.md`](../docs/cross-platform-design.md).
 
+`help_sync.py` keeps the macOS and Linux Help topics the same as Windows': it copies the topics of
+`src/main.c` into the generated `src/ui/ee_ui_help_text.h`. Run `python3 -I test/help_sync.py`
+after changing a Help topic in `main.c`; CI runs it with `--check`, which fails when the header is
+not what `main.c` gives.
+
 ## Data backup check (on demand)
 
 `backup_data.py` backs up the election records Election Explorer reads (voter rosters, CVRs,

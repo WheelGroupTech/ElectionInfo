@@ -804,6 +804,11 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
     });
 }
 
++ (BOOL)isAuditDelegate:(id)d
+{
+    return [d isKindOfClass:[EeAuditWindow class]] || [d isKindOfClass:[EeAuditReportWindow class]];
+}
+
 + (EeAuditWindow *)frontWindow
 {
     id d = NSApp.mainWindow.delegate;

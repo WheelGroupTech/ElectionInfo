@@ -584,6 +584,14 @@ static void action_about(GSimpleAction *action, GVariant *param, gpointer user)
     ee_gtk_show_about(((AuditWindow *)user)->window);
 }
 
+/* Help > <topic> (Windows' App_ShowHelpTopicOn) */
+static void action_help(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    AuditWindow *w = (AuditWindow *)user;
+    (void)action;
+    ee_gtk_show_help(w->window, EE_UI_HELP_AUDIT, g_variant_get_uint32(param));
+}
+
 /* View > Events, Ballot Batches (Hart: vDrive Reads) */
 static void action_view(GSimpleAction *action, GVariant *param, gpointer user)
 {
@@ -2293,6 +2301,7 @@ static AuditWindow *audit_window_new(GtkApplication *app,
         {"quit", action_quit, NULL, NULL, NULL, {0}},
         {"copy", action_copy, NULL, NULL, NULL, {0}},
         {"about", action_about, NULL, NULL, NULL, {0}},
+        {"help", action_help, "u", NULL, NULL, {0}},
         {"view-events", action_view, NULL, "false", NULL, {0}},
         {"view-batches", action_view, NULL, "false", NULL, {0}},
         {"log-0", action_log, NULL, "false", NULL, {0}},
@@ -2431,6 +2440,11 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     g_menu_append_section(menu, "Reports", G_MENU_MODEL(reports));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(select));       /* (Windows' separator) */
     g_menu_append_section(menu, "Compare", G_MENU_MODEL(compare)); /* (refresh_compare_menus) */
+    {
+        GMenu *topics = ee_gtk_help_menu(EE_UI_HELP_AUDIT);
+        g_menu_append_section(menu, "Help", G_MENU_MODEL(topics));
+        g_object_unref(topics);
+    }
     g_menu_append_section(menu, NULL, G_MENU_MODEL(help));
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");

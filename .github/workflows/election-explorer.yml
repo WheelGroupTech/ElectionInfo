@@ -383,6 +383,22 @@ jobs:
           grep -qxF "filtered cvr summary: Cast vote records: 12 rows; 12 ballots, counted as one row per ballot. The CVR window's filter is not applied: every row is counted." chk.txt
           grep -qxF "filtered results: 11,380 | Match |" chk.txt
           grep -qxF "check with neither window: 0" chk.txt
+      - name: Help topics (Windows' text, each window's Help menu)
+        run: |
+          python3 -I test/help_sync.py --check
+          ../Build/linux-x64-release/ElectionExplorer/election-explorer --selftest-help > help.txt
+          grep -qxF "help menu (voter list): Loading Voter Lists | Options | Filters | Reports | Export | Compare | About Election Explorer" help.txt
+          grep -qxF "help menu (voter roster): Loading Voter Rosters | Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
+          grep -qxF "help menu (Cast Vote Records): Loading Cast Vote Records | Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
+          grep -qxF "help menu (Election Results): Loading Election Results | Views and Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
+          grep -qxF "help menu (Audit Log): Loading Audit Logs | Views and Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
+          grep -qxF "== voter list: Help — Loading Voter Lists (1931 characters)" help.txt
+          grep -qxF "  | Open Voter List (File menu, or Ctrl+O) opens a county voter-registration export: comma- or tab-delimited text (.csv, .txt) or an Excel workbook (.xlsx or .xls — if it has several sheets you pick one). Large lists load in the background with a progress bar and can be canceled." help.txt
+          grep -qxF "  mac | Open Voter List (File menu, or Cmd-O) opens a county voter-registration export: comma- or tab-delimited text (.csv, .txt) or an Excel workbook (.xlsx or .xls — if it has several sheets you pick one). Large lists load in the background with a progress bar and can be canceled." help.txt
+          grep -qxF "  | •  Scanned Hart PDFs (page images with no text) are read with Tesseract OCR, which needs its English language data installed (Ubuntu: the tesseract-ocr-eng package). OCR takes roughly 0.15 seconds per page, and the progress shows the page being read. An OCR Status column grades each record: OK; Corrected (a misread value was repaired); Review (something could not be confirmed — check it against the PDF); or No Votes Read (no readable contest rows, such as votes the county redacted). A summary appears when the window opens." help.txt
+          grep -qxF "  mac | Election Explorer → Settings… sets the zoom (the size of the list text) and the words that make a Hart task a test task (LAT, L&A, Test, Training, Logic; \"Pre-LAT\", \"PLAT\" and \"LAT2a\" match)." help.txt
+          grep -qxF "== Audit Log: Help — Export (1043 characters)" help.txt
+          grep -qxF "words no longer found: 0" help.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -741,3 +757,19 @@ jobs:
           grep -qxF "filtered cvr summary: Cast vote records: 12 rows; 12 ballots, counted as one row per ballot. The CVR window's filter is not applied: every row is counted." chk.txt
           grep -qxF "filtered results: 11,380 | Match |" chk.txt
           grep -qxF "check with neither window: 0" chk.txt
+      - name: Help topics (Windows' text, each window's Help menu)
+        run: |
+          python3 -I test/help_sync.py --check
+          "../Build/mac-universal-release/ElectionExplorer/Election Explorer.app/Contents/MacOS/Election Explorer" --selftest-help > help.txt
+          grep -qxF "help menu (voter list): Loading Voter Lists | Options | Filters | Reports | Export | Compare | About Election Explorer" help.txt
+          grep -qxF "help menu (voter roster): Loading Voter Rosters | Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
+          grep -qxF "help menu (Cast Vote Records): Loading Cast Vote Records | Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
+          grep -qxF "help menu (Election Results): Loading Election Results | Views and Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
+          grep -qxF "help menu (Audit Log): Loading Audit Logs | Views and Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
+          grep -qxF "== voter list: Help — Loading Voter Lists (1931 characters)" help.txt
+          grep -qxF "  | Open Voter List (File menu, or Ctrl+O) opens a county voter-registration export: comma- or tab-delimited text (.csv, .txt) or an Excel workbook (.xlsx or .xls — if it has several sheets you pick one). Large lists load in the background with a progress bar and can be canceled." help.txt
+          grep -qxF "  mac | Open Voter List (File menu, or Cmd-O) opens a county voter-registration export: comma- or tab-delimited text (.csv, .txt) or an Excel workbook (.xlsx or .xls — if it has several sheets you pick one). Large lists load in the background with a progress bar and can be canceled." help.txt
+          grep -qxF "  | •  Scanned Hart PDFs (page images with no text) are read with Tesseract OCR, which needs its English language data installed (Ubuntu: the tesseract-ocr-eng package). OCR takes roughly 0.15 seconds per page, and the progress shows the page being read. An OCR Status column grades each record: OK; Corrected (a misread value was repaired); Review (something could not be confirmed — check it against the PDF); or No Votes Read (no readable contest rows, such as votes the county redacted). A summary appears when the window opens." help.txt
+          grep -qxF "  mac | Election Explorer → Settings… sets the zoom (the size of the list text) and the words that make a Hart task a test task (LAT, L&A, Test, Training, Logic; \"Pre-LAT\", \"PLAT\" and \"LAT2a\" match)." help.txt
+          grep -qxF "== Audit Log: Help — Export (1043 characters)" help.txt
+          grep -qxF "words no longer found: 0" help.txt

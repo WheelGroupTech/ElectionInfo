@@ -248,9 +248,24 @@ enum
 @property(assign) BOOL checkCvr;        /* (the file is Cast Vote Records) */
 @end
 
+/* a Help topic's window, Windows' "Help — <topic>" (help_window.m) */
+@interface EeHelpWindow : NSObject
+@property(strong) NSWindow *window;
+
+/* Help > <topic>: the topic of @p kind (EE_UI_HELP_*) in a window of its own over @p parent */
++ (EeHelpWindow *)showKind:(int)kind topic:(uint32_t)topic over:(NSWindow *)parent;
+
+/* the Help menu: the topics of @p kind, each sending @p action to @p target (its tag the topic, its
+ * representedObject the kind) */
++ (void)fillHelpMenu:(NSMenu *)menu kind:(int)kind target:(id)target action:(SEL)action;
+@end
+
 /* Windows' Audit Log window (audit_window.m) */
 @interface EeAuditWindow : NSObject
 @property(strong) NSWindow *window;
+
+/* YES for an Audit Log window's or its reports' window delegate (the Help menu's topics) */
++ (BOOL)isAuditDelegate:(id)d;
 
 /* File > Open Audit Logs...: the open panel over @p parent (or on its own), then the files load
  * behind a progress sheet and each election opens a window of its own */

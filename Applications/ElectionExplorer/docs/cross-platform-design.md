@@ -510,7 +510,7 @@ Windows' Audit Log window (`main.c`, "Audit Log window (1.6)"), its port in step
 3. **Reports, the accounting** (done, tried by hand, below): Copies Check, Ballot Accounting (its tabs: Sessions, with Reports > Select Session… / Select Task…, Poll Places, Vote Types, Media Clears, Deleted Batches; Hart: Central Transfers) and Users and Workstations.
 4. **Reports, the review** (done, tried by hand, below): L&A Testing Timeline and Notable Events (the categories, then their events, with Go to Event).
 5. **Options and Export** (done, tried by hand, below): Edit > Options… (the zoom, Hart's test words), File > Export… (Displayed view or Reloadable; the batches with their session), the right-click Export Selected…, and the reports' exports.
-6. **Compare** (done, below): Compare > Check Ballot Counts with a CVR or results window (the Ballot Reconciliation report), and the CVR and results windows' Compare menus listing the audit log windows.
+6. **Compare** (done, tried by hand, below): Compare > Check Ballot Counts with a CVR or results window (the Ballot Reconciliation report), and the CVR and results windows' Compare menus listing the audit log windows.
 
 - **File > Open Audit Logs…** in every window (Windows' Load Audit Logs…, with its file types: Audit logs and exports .pdf .zip .csv .tsv, Audit log PDFs, Audit log exports; several files at once): ES&S Electionware Election and Admin logs, Hart Verity component logs (a .zip holding one) and Election Explorer's reloadable exports. The engine reads them in the background behind Windows' progress window ("Loading audit logs…", a bar and Cancel: a small window on GTK, a sheet on the Mac). The copies are grouped by county and election date, and each election opens a **window of its own**, Windows' "<county> — <election> (<MM/DD/YYYY>) — Audit Logs", 1240 × 660.
 - **The Events view,** Windows': every event of the logs merged, newest first, each once: Timestamp, Log (when more than one log is shown), Event, Module, User Id, Description, Copies ("3 of 5"); Hart's Log Date & Time, Log, Event, Device ID, User, Event Data, Copies. An event the final copy of its log lacks is bold red (black on a selected row). **View > Log** (All; VerityCount, VerityCentral, VerityData, VerityBuild for Hart logs; Election and Admin; a log not loaded grayed) and **View > Copy** (All Copies Merged, then each log's copies, "Election log, copy 2 of 5, printed 05/27/2026 09:15:00AM (file.pdf)") as on Windows; one copy as printed has no Copies or Log column.
@@ -641,18 +641,39 @@ Windows' Audit Log window (`main.c`, "Audit Log window (1.6)"), its port in step
     - Dallas G24: 858,562 = results = the CVR's first cards (873,455 rows, 14,893 continuation sheets); the bounds are met.
     - Travis G26 (official results): 554,229 = 554,229; the bounds are met.
     - Hays G26 (Hart): 120,880 = 120,880, totals only.
+- **Tried by hand (step 6):** the user tried Check Ballot Counts.
+
+## The Help menus (2026-12-02)
+
+Windows' Help menus (`main.c`: each window's `help_menu`, `App_ShowHelpTopicOn` and `HelpTextDlgProc`), in every macOS and Linux window:
+
+- **The menus,** Windows' topics in Windows' order, then About:
+  - Voter list: Loading Voter Lists, Options, Filters, Reports, Export, Compare.
+  - Voter roster: Loading Voter Rosters, Options, Filters, Reports, Compare, Export.
+  - Cast Vote Records: Loading Cast Vote Records, Options, Filters, Reports, Compare (the results window's topic, as on Windows), Export.
+  - Election Results and Audit Log: Loading Election Results / Loading Audit Logs, Views and Options, Filters, Reports, Compare, Export.
+  - Windows' Managing Windows describes its Window menu and Windows… dialog, which the port does not have yet: it comes with them.
+  - GTK: a "Help" section of each window's menu, before About. Mac: a Help menu in the menu bar (`NSApp.helpMenu`, so macOS adds its search field), filled for the window in front (an audit window's reports and a results Compare window stand for their window); About stays in the app menu.
+- **The topic's window,** Windows' "Help — <topic>" dialog: the text, read only (it can be selected and copied), in a 470 × 360 window with OK (Return and Esc close it). GTK: modal over the window whose menu opened it, as on Windows. Mac: a window of its own, centered over that window, not modal.
+- **The text is Windows':**
+  - `test/help_sync.py` (new) copies the 30 topics of `main.c` (its `k_*Help*` strings, with the `EE_HELP_*` macro they share) into the generated `src/ui/ee_ui_help_text.h` as UTF-8. `--check` fails when the header is not what `main.c` gives, so a topic changed on Windows shows up in CI.
+  - The port's words replace Windows' where they differ (`ee_ui_help.c` `k_words`): the File menu's "Open …" for Windows' "Load …"; Tesseract OCR (Linux) or Apple Vision (Mac) for "the OCR built into Windows" and its language setting; on the Mac "Election Explorer → Settings…" for "Edit → Options…" and "Cmd-" for "Ctrl+". The self-test counts each replacement and fails when one no longer finds Windows' words.
+- **The bridge, `src/ui/ee_ui_help.{h,c}`** (new): `EE_UI_HELP_VOTERS` … `EE_UI_HELP_AUDIT`, `EeUiHelp_Topics`, `MenuText`, `Title`, `Text`. GTK: `src/ui/gtk/help_window.c` (new: `ee_gtk_help_menu`, `ee_gtk_show_help`) and the action `win.help` in each window. Mac: `src/ui/macos/help_window.m` (new, ARC: `EeHelpWindow`) and `-[EeAppDelegate helpKind]`, `showHelpTopic:`.
+- **Checking:**
+  - `--selftest-help` prints each kind of window's Help menu, every topic's title and text as Linux shows it, the paragraphs the Mac words differently, and each replacement's count, the same on both.
+  - `--help-window voters|roster|cvr|results|audit <topic>` with `--snapshot` makes the PNG of that topic's window.
+  - CI: a new step on both runners runs `help_sync.py --check` and checks 12 lines of the self-test.
+- **Checked (2026-12-02):** Linux and the Mac, Debug and Release, no warnings. The self-test is the same on both; `ctest`, the sync check and the CI step as written pass on both. Snapshots on both: each window's Loading topic and the Audit Log's Reports.
 - **Not yet tried by hand:**
-  - the three windows' Compare menus, as windows open and close;
-  - a check from each side, and a second check into the same report;
-  - another session;
-  - the export.
+  - each window's Help menu (on the Mac, with each kind of window in front, and an audit report);
+  - a topic's window: scrolling, selecting and copying text, OK, Return and Esc.
 
 ## Known gaps and next steps
 
 1. **macOS build:** done on an Intel Mac (above). The arm64 half is tested by CI's Apple Silicon runner (4).
 2. **OCR:** macOS has Apple Vision and Linux has Tesseract (above), and glyph outlines are drawn without GDI. Still to do:
    - **Poor scans:** tune the readers for Vision's and Tesseract's output, where both still disagree with Windows OCR (mostly Cameron's ERM scans).
-3. **UI:** AppKit and GTK 4 (X7). The voter list window prototype, with filters and saved filters, Copy, Export, duplicates, the Precinct and Address reports and Options, is above, and so is the Voter Roster window (2026-11-25) with its Voting Totals, Show Duplicate Voters Voting and Compare with Show Differences (2026-11-27): the voter list and roster windows are complete. The Election Results window's first step, its Filter (2026-11-27) and its Turnout report, Export and Compare (2026-11-28), over `ee_ui_results.h`, are above, and so are the CVR window's first step (2026-11-28, `ee_ui_cvr.h`), its Filter, Reports, ranked-choice rounds, Export and Compare (2026-11-29), and the Audit Log window's first step, its Filter (2026-11-29, `ee_ui_audit.h`), its reports (2026-11-30) and its Options and Export and its Compare, Check Ballot Counts (2026-12-01): every step of Windows' Audit Log window is ported.
+3. **UI:** AppKit and GTK 4 (X7). The voter list window prototype, with filters and saved filters, Copy, Export, duplicates, the Precinct and Address reports and Options, is above, and so is the Voter Roster window (2026-11-25) with its Voting Totals, Show Duplicate Voters Voting and Compare with Show Differences (2026-11-27): the voter list and roster windows are complete. The Election Results window's first step, its Filter (2026-11-27) and its Turnout report, Export and Compare (2026-11-28), over `ee_ui_results.h`, are above, and so are the CVR window's first step (2026-11-28, `ee_ui_cvr.h`), its Filter, Reports, ranked-choice rounds, Export and Compare (2026-11-29), and the Audit Log window's first step, its Filter (2026-11-29, `ee_ui_audit.h`), its reports (2026-11-30) and its Options and Export and its Compare, Check Ballot Counts (2026-12-01): every step of Windows' Audit Log window is ported. Every window has Windows' Help topics (2026-12-02); next: the Window menu and Windows… dialog (with Help > Managing Windows).
 4. **CI (added 2026-11-22):** `.github/workflows/election-explorer.yml` runs on pushes and pull requests that touch `Applications/ElectionExplorer/` (and by hand).
    - **Linux** (`ubuntu-24.04`): installs CMake, Ninja, Tesseract, GTK 4 and Liberation fonts, then builds `linux-x64-release`, runs `ctest` with `OMP_THREAD_LIMIT=1` and the window's `--selftest`.
    - **macOS** (`macos-14`, Apple Silicon): installs Ninja, builds `mac-universal-release`, runs `ctest` and the window's `--selftest`, so the arm64 half is tested. Apple Vision OCR is part of macOS.

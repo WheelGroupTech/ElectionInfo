@@ -83,6 +83,17 @@ a bullet each.
   - Counts behind the rule: grouped by their first 4 digits, the G24 CVR's ballots equal the results' ballots cast in all 844 precincts.
 - **Details:** [election-results-design.md, "Precinct + ballot style with no separator"](docs/election-results-design.md).
 
+### 2026-12-02 — macOS and Linux: Windows' Help topics in every window
+- **What:** every macOS and Linux window now has Windows' Help menu: its topics (Loading, Options or Views and Options, Filters, Reports, Compare and Export), each in a window of its own as Windows' Help dialog shows it. The text is Windows', copied from `main.c`, with the port's words where they differ: "Open" for the File menu's "Load", Tesseract or Apple Vision for Windows' OCR, and on the Mac Settings… and Cmd. Managing Windows waits for the Window menu.
+- **Where:**
+  - `test/help_sync.py` (new): makes `src/ui/ee_ui_help_text.h` (new, generated) from `main.c`'s `k_*Help*` strings; `--check` for CI.
+  - `src/ui/ee_ui_help.{h,c}` (new): each window's topics, titles and text with the port's words; `EeUiHelp_SelfTest` (`--selftest-help`).
+  - `src/ui/gtk/help_window.c` (new), `app_gtk.h`, `app_main.c`, `cvr_window.c`, `results_window.c`, `audit_window.c`: the Help section and `win.help`; `--help-window`.
+  - `src/ui/macos/help_window.m` (new), `app_mac.h`, `app_main.m`, `audit_window.m`: the menu bar's Help menu for the window in front; `--help-window`.
+  - `CMakeLists.txt`; `test/README.md`; `.github/workflows/election-explorer.yml`: a Help topics step on both runners (the sync check and 12 self-test lines).
+- **Checked:** Linux and Mac, Debug and Release, no warnings. The self-test is the same on both, and `ctest`, the sync check and the CI step pass on both. Snapshots on both. `help_sync.py` is 10/10 under pylint.
+- **Details:** [cross-platform-design.md, "The Help menus"](docs/cross-platform-design.md#the-help-menus-2026-12-02).
+
 ### 2026-12-01 — macOS and Linux: the Audit Log window's Check Ballot Counts (step 6)
 - **What:** Compare > Check Ballot Counts with <window> in the macOS and Linux Audit Log window, and the same item for each audit window in the results and CVR windows' Compare menus, as on Windows. It opens the Ballot Reconciliation report. The report sets the EMS ballots of the session shown against a CVR's ballots, or against the results' ballots cast and each vote type (exact, or a lower bound from the Vote-For-1 contests). The results and CVR windows' grayed Compare items now have Windows' texts. This completes the port of Windows' Audit Log window.
 - **Where:**

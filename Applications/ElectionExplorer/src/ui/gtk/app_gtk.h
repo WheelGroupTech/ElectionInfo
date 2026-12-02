@@ -10,6 +10,7 @@
 
 #include <stdint.h>
 
+#include "ee_ui_help.h"   /* EE_UI_HELP_* */
 #include "ee_ui_voters.h" /* EeUiRule */
 
 /* A list model that makes a small row object only for the rows on screen (app_main.c): a
@@ -54,6 +55,22 @@ char export_delim(const char *path);
 
 /* the Save dialog's file types, as on Windows (g_object_unref() it) */
 GListModel *export_filters(void);
+
+/* The Help menu (help_window.c, Windows' help_menu): the topics of @p kind (EE_UI_HELP_*) as
+ * items of the action "win.help" with the topic's number (each window adds that action and the
+ * section, then About) */
+GMenu *ee_gtk_help_menu(int kind);
+
+/* Help > <topic> (Windows' App_ShowHelpTopicOn): its window, modal over @p parent */
+GtkWindow *ee_gtk_show_help(GtkWindow *parent, int kind, guint topic);
+
+/* --help-window <kind> <topic> with --snapshot: that topic's window over @p parent, its PNG, then
+ * quit */
+void ee_gtk_help_snapshot(GtkApplication *app,
+                          GtkWindow *parent,
+                          int kind,
+                          guint topic,
+                          const char *png);
 
 /* --snapshot: @p target's content as a PNG. 1 written, 0 not drawn yet (try again later),
  * -1 failed (said on stderr) */

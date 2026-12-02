@@ -113,6 +113,9 @@
  *   the sheet. `--check-counts results|cvr <file>` opens that file in a results or CVR window of
  *   its own, then does Compare > Check Ballot Counts with it: the PNG is of the Ballot
  *   Reconciliation, and `--export <file>` is its Export All....
+ * - `--selftest-help` prints every window's Help menu and each topic's text (help_window.m,
+ *   ee_ui_help.h); `--help-window voters|roster|cvr|results|audit <topic>` with --snapshot makes
+ *   the PNG of that topic's window (the topic from 0, in the menu's order).
  * - `--selftest-check-counts <audit files...> [results <file>]... [cvr <file>]...` loads them
  *   without a window and prints the Compare menus' items and the Ballot Reconciliation of each
  *   Check Ballot Counts.
@@ -133,6 +136,7 @@
 
 #include "ee_ui_audit.h"
 #include "ee_ui_cvr.h"
+#include "ee_ui_help.h"
 #include "ee_ui_results.h"
 #include "ee_ui_voters.h"
 
@@ -3815,6 +3819,9 @@ static void app_window_closed(EeVoterWindow *w);
 @interface EeAppDelegate : NSObject <NSApplicationDelegate, NSMenuDelegate>
 @property(strong) EeVoterWindow *main;               /* the first window (the snapshot's) */
 @property(strong) NSMenu *compareMenu;               /* (menuNeedsUpdate: lists the windows) */
+@property(strong) NSMenu *helpMenu;                  /* (menuNeedsUpdate: the front window's topics) */
+@property(assign) int snapshotHelpKind;              /* --help-window <kind> <topic>: EE_UI_HELP_*, or -1 */
+@property(assign) uint32_t snapshotHelpTopic;
 @property(assign) BOOL results;                      /* --results: open the files as election results */
 @property(strong) EeResultsSnapshot *resultsSnapshot; /* --by-precinct, --vote-types, --party-first */
 @property(assign) BOOL cvr;                          /* --cvr: open the files as Cast Vote Records */
@@ -3873,6 +3880,16 @@ static void app_window_closed(EeVoterWindow *w);
     [bar addItem:reportsItem];
     [bar addItem:compareItem];
     [bar addItem:winItem];
+    {
+        /* Help: the topics of the window in front (Windows' Help menu; About is in the app menu) */
+        NSMenuItem *helpItem = [[NSMenuItem alloc] init];
+        NSMenu *help = [[NSMenu alloc] initWithTitle:@"Help"];
+        help.delegate = self;
+        helpItem.submenu = help;
+        [bar addItem:helpItem];
+        NSApp.helpMenu = help;
+        self.helpMenu = help;
+    }
     [app addItemWithTitle:@"About Election Explorer" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
     [app addItem:[NSMenuItem separatorItem]];
     [app addItemWithTitle:@"Settings…" action:@selector(showOptions:) keyEquivalent:@","]; /* (Edit > Options... on Windows) */
@@ -4131,6 +4148,11 @@ static void app_window_closed(EeVoterWindow *w);
 {
     EeVoterWindow *w = [self currentWindow];
     char label[600];
+    if (menu == self.helpMenu)
+    {
+        [EeHelpWindow fillHelpMenu:menu kind:[self helpKind] target:self action:@selector(showHelpTopic:)];
+        return;
+    }
     if (menu != self.compareMenu)
     {
         /* (File, Reports: the items of the window in front; a voter window's own validation then
@@ -4182,6 +4204,35 @@ static void app_window_closed(EeVoterWindow *w);
     }
 }
 
+/* which Help menu the window in front has (an audit window's reports and a results Compare window
+ * stand for their window, as in the menu bar's other menus) */
+- (int)helpKind
+{
+    id d = NSApp.mainWindow.delegate;
+    if ([EeAuditWindow isAuditDelegate:d])
+    {
+        return EE_UI_HELP_AUDIT;
+    }
+    switch ([self frontKind])
+    {
+        case EE_MENU_CVR:
+            return EE_UI_HELP_CVR;
+        case EE_MENU_RESULTS:
+        case EE_MENU_RESCMP:
+            return EE_UI_HELP_RESULTS;
+        case EE_MENU_AUDIT:
+            return EE_UI_HELP_AUDIT;
+        default:
+            return [self currentWindow].roster ? EE_UI_HELP_ROSTER : EE_UI_HELP_VOTERS;
+    }
+}
+
+/* Help > <topic> (Windows' App_ShowHelpTopicOn) */
+- (void)showHelpTopic:(NSMenuItem *)item
+{
+    [EeHelpWindow showKind:[item.representedObject intValue] topic:(uint32_t)item.tag over:NSApp.mainWindow];
+}
+
 - (void)compareWith:(NSMenuItem *)item
 {
     [[self currentWindow] startCompareWith:item.representedObject];
@@ -4203,6 +4254,27 @@ static void app_window_closed(EeVoterWindow *w);
     [self buildMenu];
     self.windows = [NSMutableArray array];
     self.main = [self addWindowRoster:NO];
+    if (self.snapshotHelpKind >= 0 && self.snapshot != nil)
+    {
+        /* --help-window: Help > that topic over the window, as its menu opens it; the PNG, then quit */
+        int kind = self.snapshotHelpKind;
+        uint32_t topic = self.snapshotHelpTopic;
+        EeHelpWindow *h;
+        [self.main.window makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+        h = [EeHelpWindow showKind:kind topic:topic over:self.main.window];
+        fprintf(stderr, "help: %s | %lu characters\n", EeUiHelp_Title(kind, topic),
+                (unsigned long)[NSString stringWithUTF8String:EeUiHelp_Text(kind, topic)].length);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+          NSView *v = h.window.contentView.superview ?: h.window.contentView;
+          NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
+          [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
+          [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:self.snapshot
+                                                                                   atomically:YES];
+          [NSApp terminate:nil];
+        });
+        return;
+    }
     if (self.results && self.pendingFiles.count > 0)
     {
         /* (each election in a window of its own, as Open Election Results... opens them; the
@@ -4643,6 +4715,13 @@ int main(int argc, const char **argv)
     {
         EeAppDelegate *delegate;
         int i;
+        for (i = 1; i < argc; i++)
+        {
+            if (strcmp(argv[i], "--selftest-help") == 0)
+            {
+                return EeUiHelp_SelfTest(); /* (it names no file: the loop below stops before the last word) */
+            }
+        }
         for (i = 1; i + 1 < argc; i++)
         {
             if (strcmp(argv[i], "--selftest") == 0)
@@ -4691,6 +4770,7 @@ int main(int argc, const char **argv)
         NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
         delegate = [[EeAppDelegate alloc] init];
         delegate.snapshotSort = -1;
+        delegate.snapshotHelpKind = -1;
         delegate.snapshotReport = -1;
         delegate.cvrReport = -1;
         delegate.cvrMergeWriteins = -1;
@@ -4772,6 +4852,20 @@ int main(int argc, const char **argv)
             else if (strcmp(argv[i], "--export-reloadable") == 0 && i + 1 < argc)
             {
                 delegate.auditSnapshot.exportReload = ns_utf8(argv[++i]);
+            }
+            else if (strcmp(argv[i], "--help-window") == 0 && i + 2 < argc)
+            {
+                static const char *const kinds[EE_UI_HELP_KINDS] = {"voters", "roster", "cvr", "results", "audit"};
+                int k;
+                for (k = 0; k < EE_UI_HELP_KINDS; k++)
+                {
+                    if (strcmp(argv[i + 1], kinds[k]) == 0)
+                    {
+                        delegate.snapshotHelpKind = k;
+                    }
+                }
+                delegate.snapshotHelpTopic = (uint32_t)atoi(argv[i + 2]);
+                i += 2;
             }
             else if (strcmp(argv[i], "--check-counts") == 0 && i + 2 < argc)
             {

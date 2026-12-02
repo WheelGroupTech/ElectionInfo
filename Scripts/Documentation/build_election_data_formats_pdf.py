@@ -8,6 +8,10 @@
 # Python script to build ELECTION-DATA-FORMATS.pdf from
 # ELECTION-DATA-FORMATS.md at the top of the repository.
 #
+# Given an input and an output path it builds any other Markdown document in
+# the repository, such as a county review, and takes the footer and the PDF
+# title from that document's own first heading.
+#
 # Steps:
 #   - convert the Markdown to HTML (the `markdown` package), with a print
 #     style sheet: Letter pages, navy headings and table headers
@@ -44,6 +48,12 @@ DEFAULT_INPUT = REPOSITORY / "ELECTION-DATA-FORMATS.md"
 DEFAULT_OUTPUT = REPOSITORY / "ELECTION-DATA-FORMATS.pdf"
 GITHUB = "https://github.com/WheelGroupTech/ElectionInfo"
 TITLE = "Election Data Formats"
+SUBJECT = "How U.S. election records are stored and published"
+
+# The title and subject of the document being built, set by main() from the
+# document's own first heading when it is not the default input
+DOC_TITLE = TITLE
+DOC_SUBJECT = SUBJECT
 
 EDGE_LOCATIONS = [
     Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
@@ -125,6 +135,21 @@ def github_link(match):
 
 
 #-----------------------------------------------------------------------------
+# document_title()
+#
+# A document's own first level-one heading, for the footer and the metadata.
+#-----------------------------------------------------------------------------
+def document_title(input_pathname):
+    """Returns the document's first "# " heading, or the default title"""
+
+    for line in Path(input_pathname).read_text(encoding="utf-8").splitlines():
+        if line.startswith("# "):
+            return line[2:].strip()
+
+    return TITLE
+
+
+#-----------------------------------------------------------------------------
 # markdown_to_html()
 #-----------------------------------------------------------------------------
 def markdown_to_html(input_pathname):
@@ -132,8 +157,16 @@ def markdown_to_html(input_pathname):
 
     text = Path(input_pathname).read_text(encoding="utf-8")
     text, count = re.subn(r"```mermaid\n.*?```\n", "<!--DIAGRAM-->\n", text, flags=re.S)
-    if count != 1:
+    if count > 1 or (count == 0 and Path(input_pathname).resolve() == DEFAULT_INPUT):
         print(f"Warning: expected one Mermaid diagram, found {count}")
+
+    # A line ending in a backslash is a hard line break in the Markdown the
+    # repository's documents use, but not in the `markdown` package.  Convert
+    # those outside fenced code blocks, where a trailing backslash is code.
+    parts = text.split("```")
+    for index in range(0, len(parts), 2):
+        parts[index] = re.sub(r"(?<!\\)\\\n", "<br>\n", parts[index])
+    text = "```".join(parts)
 
     body = markdown.markdown(text, extensions=["tables", "toc", "sane_lists", "fenced_code"])
     body = body.replace("<!--DIAGRAM-->", DIAGRAM)
@@ -143,7 +176,7 @@ def markdown_to_html(input_pathname):
     body = body.replace('<h2 id="1-the-data-collection"',
                         '<h2 class="newpage" id="1-the-data-collection"')
 
-    return (f'<!doctype html><html><head><meta charset="utf-8"><title>{TITLE}</title>'
+    return (f'<!doctype html><html><head><meta charset="utf-8"><title>{DOC_TITLE}</title>'
             f"<style>{CSS}</style></head><body>{body}</body></html>")
 
 
@@ -191,13 +224,13 @@ def finish_pdf(printed_pathname, output_pathname):
         if number == 1:
             continue
         bottom = page.rect.height - 30
-        page.insert_text((54, bottom), TITLE, fontsize=8, fontname="helv", color=grey)
+        page.insert_text((54, bottom), DOC_TITLE, fontsize=8, fontname="helv", color=grey)
         label = f"Page {number} of {total}"
         width = pymupdf.get_text_length(label, fontname="helv", fontsize=8)
         page.insert_text((page.rect.width - 54 - width, bottom), label, fontsize=8,
                          fontname="helv", color=grey)
-    doc.set_metadata({"title": TITLE,
-                      "subject": "How U.S. election records are stored and published",
+    doc.set_metadata({"title": DOC_TITLE,
+                      "subject": DOC_SUBJECT,
                       "author": "WheelGroupTech ElectionInfo",
                       "creator": "build_election_data_formats_pdf.py"})
     doc.save(output_pathname, garbage=3, deflate=True)
@@ -211,11 +244,18 @@ def finish_pdf(printed_pathname, output_pathname):
 def main():
     """Main function"""
 
+    global DOC_TITLE, DOC_SUBJECT   # pylint: disable=global-statement
+
     if len(sys.argv) > 3:
         print("Usage: python build_election_data_formats_pdf.py [input.md [output.pdf]]")
         return False
     input_pathname = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_INPUT
     output_pathname = Path(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_OUTPUT
+
+    # Any other document footers and names itself from its own first heading
+    if input_pathname.resolve() != DEFAULT_INPUT:
+        DOC_TITLE = document_title(input_pathname)
+        DOC_SUBJECT = DOC_TITLE
 
     # Edge can still hold its profile folder open when the folder is removed
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:

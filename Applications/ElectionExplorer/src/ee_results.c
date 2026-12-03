@@ -5603,6 +5603,41 @@ static size_t align_rows(const FlatRow *a, size_t na, const FlatRow *b, size_t n
                     }
                 }
             }
+            /* A cut title repeats where the full ones differ (Bexar G20's text export writes
+             * all five "North East Independent School District Trustee, Place No. N" as
+             * "..., Place No"), so its repeat number says nothing about the other file's:
+             * pair what is left when the row's choice fits one row only, each way (candidates
+             * do; "For" / "Against" of repeated cut propositions do not). */
+            for (k = 0; k < na; k++)
+            {
+                size_t m, hit = SIZE_MAX, nhit = 0, back = 0, i2;
+                if (pair[k] != SIZE_MAX)
+                {
+                    continue;
+                }
+                for (m = 0; m < nb && nhit < 2; m++)
+                {
+                    if (!used[m] && (a[k].cut || b[m].cut) && rows_match(&a[k], &b[m]))
+                    {
+                        hit = m;
+                        nhit++;
+                    }
+                }
+                if (nhit != 1)
+                {
+                    continue;
+                }
+                for (i2 = 0; i2 < na && back < 2; i2++)
+                {
+                    back += pair[i2] == SIZE_MAX && rows_match(&a[i2], &b[hit]);
+                }
+                if (back == 1)
+                {
+                    pair[k] = hit;
+                    used[hit] = 1;
+                    matched++;
+                }
+            }
             free(used);
         }
     }
@@ -5815,28 +5850,85 @@ static void check_turnout(IssueSink *is, const EeResults *prim, const EeResults 
 /* Precinct × vote type counts of contests that line up one to one. */
 /* Does contest @p c of @p prim and of @p oth (results with as many contests) name the same
  * contest, with precinct counts and as many choices? */
-static BOOL precinct_contests_pair(const EeResults *prim, const EeResults *oth, uint32_t c)
+static BOOL precinct_contests_pair(const EeResults *prim, const EeResults *oth, uint32_t c, uint32_t d)
 {
     const EeResultsContest *pc = &prim->contests[c];
-    const EeResultsContest *oc = &oth->contests[c];
-    return pc->counts != NULL && oc->counts != NULL && pc->nchoices == oc->nchoices &&
-           titles_pair(pc->title,
-                       (prim->formats & EE_RES_FMT_ESS_TEXT) != 0,
-                       oc->title,
-                       (oth->formats & EE_RES_FMT_ESS_TEXT) != 0);
+    const EeResultsContest *oc = &oth->contests[d];
+    uint32_t k;
+    if (pc->counts == NULL || oc->counts == NULL || pc->nchoices != oc->nchoices ||
+        !titles_pair(pc->title,
+                     (prim->formats & EE_RES_FMT_ESS_TEXT) != 0,
+                     oc->title,
+                     (oth->formats & EE_RES_FMT_ESS_TEXT) != 0))
+    {
+        return FALSE;
+    }
+    if (EeResults_NamesMatch(pc->title, oc->title))
+    {
+        return TRUE;
+    }
+    /* a cut title fits several contests (Travis G26's text export writes Del Valle ISD's
+     * "Single Member District 3".."9" all as "..., Single Member District"): the choices
+     * must be the same too */
+    for (k = 0; k < pc->nchoices; k++)
+    {
+        if (!EeResults_NamesMatch(prim->choices[pc->first_choice + k].name,
+                                  oth->choices[oc->first_choice + k].name))
+        {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+/* The contest of @p oth whose precinct counts go with contest @p c of @p prim (results with
+ * as many contests), or UINT32_MAX: the one in the same place when it pairs; else the one
+ * contest that pairs with the same choices in the same order and is not in its own place
+ * (Bexar G20's text export and precinct report list some contests in another order, and cut
+ * five "North East Independent School District Trustee, Place No. N" to one name). */
+static uint32_t precinct_partner(const EeResults *prim, const EeResults *oth, uint32_t c)
+{
+    const EeResultsContest *pc = &prim->contests[c];
+    uint32_t d, hit = UINT32_MAX, nhit = 0;
+    if (precinct_contests_pair(prim, oth, c, c))
+    {
+        return c;
+    }
+    for (d = 0; d < oth->ncontests && nhit < 2; d++)
+    {
+        const EeResultsContest *oc = &oth->contests[d];
+        uint32_t k;
+        BOOL same = d != c && precinct_contests_pair(prim, oth, c, d) && !precinct_contests_pair(prim, oth, d, d);
+        for (k = 0; same && k < pc->nchoices; k++)
+        {
+            same = EeResults_NamesMatch(prim->choices[pc->first_choice + k].name,
+                                        oth->choices[oc->first_choice + k].name);
+        }
+        if (same)
+        {
+            hit = d;
+            nhit++;
+        }
+    }
+    return nhit == 1 ? hit : UINT32_MAX;
 }
 
 /* ES&S's text export numbers its result groups ("Group 1".."Group N") instead of naming
  * them. When no vote type of @p oth was matched by name, match each to the vote type of
- * @p prim with the same vote total over the paired contests, when exactly one has it
- * (Travis G26: Group 1 = Ballot by Mail ... Group 5 = ED Provisional), and note it. */
+ * @p prim whose contest totals it equals, contest by contest, in at least nine in ten of the
+ * paired contests where the group has votes, when exactly one vote type does and no other
+ * group matches it (Travis G26: Group 1 = Ballot by Mail ... Group 5 = ED Provisional), and
+ * note it. Contest by contest, so that a few miscounted contests do not hide the match:
+ * Bexar G20's precinct report prints Write-In Totals that do not add up in four precincts. */
 static void map_groups_by_totals(IssueSink *is,
                                  const EeResults *prim,
                                  const EeResults *oth,
+                                 const uint32_t *partner,
                                  uint32_t *vmap)
 {
     uint32_t pv = prim->nvt, ov = oth->nvt, v, w, c, nmapped = 0;
     int64_t *tp, *to;
+    uint32_t *agree, *nz;
     wchar_t msg[900];
     for (v = 0; v < ov; v++)
     {
@@ -5847,19 +5939,24 @@ static void map_groups_by_totals(IssueSink *is,
     }
     tp = (int64_t *)calloc((size_t)pv + 1, sizeof(int64_t));
     to = (int64_t *)calloc((size_t)ov + 1, sizeof(int64_t));
-    if (tp == NULL || to == NULL)
+    agree = (uint32_t *)calloc((size_t)ov * pv + 1, sizeof(uint32_t));
+    nz = (uint32_t *)calloc((size_t)ov + 1, sizeof(uint32_t));
+    if (tp == NULL || to == NULL || agree == NULL || nz == NULL)
     {
         goto done;
     }
     for (c = 0; c < prim->ncontests; c++)
     {
         const EeResultsContest *pc = &prim->contests[c];
-        const EeResultsContest *oc = &oth->contests[c];
+        const EeResultsContest *oc;
         size_t i;
-        if (!precinct_contests_pair(prim, oth, c))
+        if (partner[c] == UINT32_MAX)
         {
             continue;
         }
+        oc = &oth->contests[partner[c]];
+        memset(tp, 0, (size_t)pv * sizeof(int64_t));
+        memset(to, 0, (size_t)ov * sizeof(int64_t));
         for (i = 0; i < (size_t)pc->nchoices * pc->npre * pv; i++)
         {
             tp[i % pv] += pc->counts[i];
@@ -5868,6 +5965,18 @@ static void map_groups_by_totals(IssueSink *is,
         {
             to[i % ov] += oc->counts[i];
         }
+        for (v = 0; v < ov; v++)
+        {
+            if (to[v] == 0)
+            {
+                continue;
+            }
+            nz[v]++;
+            for (w = 0; w < pv; w++)
+            {
+                agree[(size_t)v * pv + w] += tp[w] == to[v] ? 1u : 0u;
+            }
+        }
     }
     StringCchCopyW(msg,
                    ARRAYSIZE(msg),
@@ -5875,21 +5984,21 @@ static void map_groups_by_totals(IssueSink *is,
     for (v = 0; v < ov; v++)
     {
         uint32_t hit = UINT32_MAX, nhit = 0, u, nsame = 0;
-        if (to[v] == 0)
+        if (nz[v] == 0)
         {
             continue;
         }
-        for (u = 0; u < ov; u++)
-        {
-            nsame += to[u] == to[v] ? 1u : 0u;
-        }
         for (w = 0; w < pv; w++)
         {
-            if (tp[w] == to[v])
+            if ((uint64_t)agree[(size_t)v * pv + w] * 10u >= (uint64_t)nz[v] * 9u)
             {
                 hit = w;
                 nhit++;
             }
+        }
+        for (u = 0; u < ov && nhit == 1; u++)
+        {
+            nsame += nz[u] > 0 && (uint64_t)agree[(size_t)u * pv + hit] * 10u >= (uint64_t)nz[u] * 9u ? 1u : 0u;
         }
         if (nhit == 1 && nsame == 1)
         {
@@ -5913,6 +6022,8 @@ static void map_groups_by_totals(IssueSink *is,
 done:
     free(tp);
     free(to);
+    free(agree);
+    free(nz);
 }
 
 static void check_precincts(IssueSink *is, const EeResults *prim, const EeResults *oth)
@@ -5922,6 +6033,7 @@ static void check_precincts(IssueSink *is, const EeResults *prim, const EeResult
     uint32_t *vmap = NULL; /* oth vote type -> prim vote type, or UINT32_MAX */
     uint32_t *pmap = NULL; /* oth precinct -> prim precinct, or UINT32_MAX */
     uint32_t *lmap = NULL; /* prim precinct -> local index in the current prim contest */
+    uint32_t *partner = NULL; /* prim contest -> oth contest, or UINT32_MAX */
     uint32_t v, p;
     if (prim->ncontests != oth->ncontests || !EeResults_HasPrecinctDetail(prim) ||
         !EeResults_HasPrecinctDetail(oth))
@@ -5931,9 +6043,14 @@ static void check_precincts(IssueSink *is, const EeResults *prim, const EeResult
     vmap = (uint32_t *)malloc((size_t)ov * sizeof(uint32_t));
     pmap = (uint32_t *)malloc(((size_t)oth->nprecincts + 1) * sizeof(uint32_t));
     lmap = (uint32_t *)malloc(((size_t)prim->nprecincts + 1) * sizeof(uint32_t));
-    if (vmap == NULL || pmap == NULL || lmap == NULL)
+    partner = (uint32_t *)malloc(((size_t)prim->ncontests + 1) * sizeof(uint32_t));
+    if (vmap == NULL || pmap == NULL || lmap == NULL || partner == NULL)
     {
         goto done;
+    }
+    for (c = 0; c < prim->ncontests; c++)
+    {
+        partner[c] = precinct_partner(prim, oth, c);
     }
     for (v = 0; v < ov; v++)
     {
@@ -5952,7 +6069,7 @@ static void check_precincts(IssueSink *is, const EeResults *prim, const EeResult
     if (((prim->formats | oth->formats) & EE_RES_FMT_ESS_TEXT) != 0 && oth->nvt > 0 &&
         prim->nvt > 0)
     {
-        map_groups_by_totals(is, prim, oth, vmap);
+        map_groups_by_totals(is, prim, oth, partner, vmap);
     }
     for (p = 0; p < oth->nprecincts; p++)
     {
@@ -5974,12 +6091,13 @@ static void check_precincts(IssueSink *is, const EeResults *prim, const EeResult
     for (c = 0; c < prim->ncontests; c++)
     {
         const EeResultsContest *pc = &prim->contests[c];
-        const EeResultsContest *oc = &oth->contests[c];
+        const EeResultsContest *oc;
         uint32_t k;
-        if (!precinct_contests_pair(prim, oth, c))
+        if (partner[c] == UINT32_MAX)
         {
             continue;
         }
+        oc = &oth->contests[partner[c]];
         for (p = 0; p < pc->npre; p++)
         {
             lmap[pc->pre[p]] = p;
@@ -6032,6 +6150,7 @@ done:
     free(vmap);
     free(pmap);
     free(lmap);
+    free(partner);
 }
 
 /* Cross-check @p oth against the shown result @p prim; issues go to @p dst. */

@@ -332,6 +332,20 @@ static BOOL rp_number_list(const wchar_t *s)
     return list;
 }
 
+/* A precinct number alone ("1001"): digits only, no separator. */
+static BOOL rp_plain_digits(const wchar_t *s)
+{
+    size_t n = 0;
+    for (; *s != L'\0'; s++, n++)
+    {
+        if (!iswdigit(*s))
+        {
+            return FALSE;
+        }
+    }
+    return n > 0 && n <= 10;
+}
+
 /* Party codes Electionware prints before a candidate's name ("REP Donald J. Trump"). */
 static BOOL rp_party_code(const wchar_t *s, size_t n)
 {
@@ -2066,17 +2080,21 @@ static void rp_page(RpCtx *cx, const EePdfPageText *pt, BOOL first_page)
                     break; /* items[i]: the first item of the body */
                 }
             }
-            /* (Cameron's ReportLab reports name precincts reported together "1,59,83") */
+            /* (Cameron's ReportLab reports name precincts reported together "1,59,83"; Bexar's
+             * 2020 reports titled "Summary Results Report" name them by number alone, "1001") */
             if (i < nitems && items[i].size > hsize + 0.6f &&
-                (items[i].num == 0 || (cx->aligned && rp_number_list(items[i].text))))
+                (items[i].num == 0 || rp_plain_digits(items[i].text) ||
+                 (cx->aligned && rp_number_list(items[i].text))))
             {
                 float y0 = items[i].y;
                 BOOL ok = TRUE;
                 for (j = 0; j < nitems; j++)
                 {
                     if (fabsf(items[j].y - y0) < RP_LINE_TOL &&
-                        (items[j].x > 250.0f || (items[j].num != 0 && !(cx->aligned && rp_number_list(items[j].text))) ||
-                                                                 _wcsicmp(items[j].text, L"Statistics") == 0))
+                        (items[j].x > 250.0f ||
+                         (items[j].num != 0 && !(j == i && rp_plain_digits(items[j].text)) &&
+                          !(cx->aligned && rp_number_list(items[j].text))) ||
+                         _wcsicmp(items[j].text, L"Statistics") == 0))
                     {
                         ok = FALSE;
                     }

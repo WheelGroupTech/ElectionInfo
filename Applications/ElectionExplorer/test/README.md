@@ -81,6 +81,13 @@ compound file to `EeXls_ReadAllSheetsMem`), and a voter-list and a Jefferson Cou
   " - Full Purpose" pair with the XML's, the groups match the XML's vote types by their totals
   (noted), over/under votes are taken from the text file, and nothing differs by precinct;
 - a line whose first 101 characters are not all digits fails with its line number.
+`restxtrep` covers the text export against a detail.xml whose contests come in another order, as
+with Bexar G20's precinct report:
+- two places cut to one name ("..., Place No") pair with their full titles by candidates
+  (`align_rows`), and their precinct counts are compared with the right contest
+  (`precinct_partner`);
+- one contest's Early counts differ, yet the groups still match the vote types contest by contest
+  (`map_groups_by_totals`), and that contest's precinct difference is reported.
 `resdom` covers Dominion Democracy Suite results (`src\ee_results_dom.c`):
 - an Election Summary Report saved as XML: the party on the title's second line is dropped, Vote
   For is worked out from the contest's figures ((votes + undervotes + overvotes) / ballots = 2), the
@@ -100,7 +107,8 @@ compound file to `EeXls_ReadAllSheetsMem`), and a voter-list and a Jefferson Cou
 - a precinct report in the newer Electionware template loads alone. The fixture has a 12 pt heading,
   a 14 pt precinct line, "Statistics" below its own headings, a 9 pt title over 7 pt "Vote For", a
   heading wrapped inside a word ("Provision" / "al" = "Provisional") and candidate names wrapped onto
-  a second line;
+  a second line. The same pages with the precincts named by number alone ("1001", as Bexar's
+  2020–24 reports name many) load as two precincts;
 - a Hart cumulative report and canvass do the same. Their fixtures have turned column headings, a
   " - Democratic Party" title (read as "DEM ..."), "110 - DEM" precincts and a voting instruction
   read as Vote For;

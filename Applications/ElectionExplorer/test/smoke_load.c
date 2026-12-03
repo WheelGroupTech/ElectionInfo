@@ -12547,9 +12547,10 @@ static BOOL rpdf_no_diffs(const EeResults *r)
 static int test_results_pdf(void)
 {
     wchar_t dir[MAX_PATH], p_sum[MAX_PATH], p_pre[MAX_PATH], p_hcum[MAX_PATH], p_hcan[MAX_PATH], p_new[MAX_PATH],
-        p_nof[MAX_PATH], p_a85s[MAX_PATH] = L"", p_a85p[MAX_PATH] = L"";
+        p_num[MAX_PATH], p_nof[MAX_PATH], p_a85s[MAX_PATH] = L"", p_a85p[MAX_PATH] = L"";
     wchar_t err[512] = L"";
     TBuf sum = {0}, pre[2] = {{0}, {0}}, hcum = {0}, hcan[2] = {{0}, {0}}, newp[2] = {{0}, {0}}, nof = {0};
+    TBuf nump[2] = {{0}, {0}};
     EeResults *res = NULL;
     uint32_t nres = 0;
     const wchar_t *paths[2];
@@ -12563,6 +12564,7 @@ static int test_results_pdf(void)
     StringCchPrintfW(p_hcum, MAX_PATH, L"%sRPDF_hart_cumulative.pdf", dir);
     StringCchPrintfW(p_hcan, MAX_PATH, L"%sRPDF_hart_canvass.pdf", dir);
     StringCchPrintfW(p_new, MAX_PATH, L"%sRPDF_precinct_new.pdf", dir);
+    StringCchPrintfW(p_num, MAX_PATH, L"%sRPDF_precinct_num.pdf", dir);
     StringCchPrintfW(p_nof, MAX_PATH, L"%sRPDF_summary_nofooter.pdf", dir);
 
     /* ES&S summary report */
@@ -12651,13 +12653,15 @@ static int test_results_pdf(void)
         static const char *const k_v1[] = {"600", "200", "150", "50", "120", "100", "20", "80", "50", "30"};
         static const char *const k_v2[] = {"400", "100", "90", "10", "30", "25", "5", "70", "65", "5"};
         ok = ok && ess2_page(&newp[0], "Precinct 1", k_v1) && ess2_page(&newp[1], "Precinct 2", k_v2);
+        /* Bexar 2020: titled "Summary Results Report", the precinct named by number alone */
+        ok = ok && ess2_page(&nump[0], "1001", k_v1) && ess2_page(&nump[1], "1002", k_v2);
     }
 
     ok = ok && ess3_page(&nof);
 
     g_tpdf_producer = "iText 2.1.7 by 1T3XT";
     ok = ok && tpdf_write(p_sum, &sum, 1, FALSE) && tpdf_write(p_pre, pre, 2, FALSE) &&
-         tpdf_write(p_new, newp, 2, FALSE);
+         tpdf_write(p_new, newp, 2, FALSE) && tpdf_write(p_num, nump, 2, FALSE);
     g_tpdf_creator = "JasperReports \\(02 CBR Sum\\)";
     ok = ok && tpdf_write(p_nof, &nof, 1, FALSE);
     g_tpdf_creator = NULL;
@@ -12842,6 +12846,27 @@ static int test_results_pdf(void)
     res = NULL;
     nres = 0;
 
+    /* the same, with precincts named by number alone */
+    paths[0] = p_num;
+    if (!res_load(paths, 1, &res, &nres, err) || nres != 1)
+    {
+        wprintf(L"respdf: number precincts load (%u) %s\n", nres, err);
+        goto done;
+    }
+    ct = rpdf_contest(&res[0], L"President/Vice President");
+    if (ct == NULL || res[0].ncontests != 1 || res[0].sources[0].format != EE_RES_FMT_ESS_PRECINCT ||
+        res[0].nprecincts != 2 || wcscmp(res[0].precincts[0].name, L"1001") != 0 ||
+        wcscmp(res[0].precincts[1].name, L"1002") != 0 || res[0].choices[ct->first_choice].total != 150 ||
+        rpdf_cell(&res[0], ct, 1, L"1002", 1) != 5 || res[0].registered_total != 1000)
+    {
+        wprintf(L"respdf: number precincts result (contests %u, precincts %u)\n", res[0].ncontests,
+                res[0].nprecincts);
+        goto done;
+    }
+    EeResults_FreeArray(res, nres);
+    res = NULL;
+    nres = 0;
+
     /* ES&S summary without the footer */
     paths[0] = p_nof;
     if (!res_load(paths, 1, &res, &nres, err) || nres != 1)
@@ -12884,9 +12909,12 @@ done:
     free(hcan[1].p);
     free(newp[0].p);
     free(newp[1].p);
+    free(nump[0].p);
+    free(nump[1].p);
     free(nof.p);
     DeleteFileW(p_nof);
     DeleteFileW(p_new);
+    DeleteFileW(p_num);
     DeleteFileW(p_sum);
     DeleteFileW(p_pre);
     DeleteFileW(p_hcum);
@@ -15135,6 +15163,150 @@ done:
     return rc;
 }
 
+/* The text export against results whose contests come in another order (Bexar G20 with its
+ * precinct report): two places cut to one name ("..., Place No") pair with their full
+ * titles by candidates, and the groups still match the vote types when one contest's counts
+ * differ (Bexar's report doubles Write-In Totals in four precincts); that contest's
+ * differences are reported (tag: restxtrep). */
+static int test_results_ess_text_repeats(void)
+{
+    static const char k_cut[] = "North East Independent School District Trustee, Place No";
+    static const char *const k_tail[2] = {". 3 (Unexpired Term)", ". 4"};
+    static const char *const k_cand[2][2] = {{"Omar Leos", "Ione McGinty"}, {"David Beyer", "Joseph Hoelscher"}};
+    static const int k_xml_order[10] = {2, 3, 4, 5, 6, 7, 8, 9, 1, 0};
+    wchar_t dir[MAX_PATH], p_txt[MAX_PATH], p_xml[MAX_PATH], err[512] = L"";
+    RtBuf txt = {0}, xml = {0};
+    EeResults *res = NULL;
+    uint32_t nres = 0, i;
+    const wchar_t *paths[2];
+    BOOL saw_map = FALSE, saw_lost = FALSE, saw_pre = FALSE;
+    char title[10][128], cand[10][2][64], line[512];
+    int c, j, rc = 1;
+
+    GetTempPathW(MAX_PATH, dir);
+    StringCchPrintfW(p_txt, MAX_PATH, L"%sE_Text_Repeats.txt", dir);
+    StringCchPrintfW(p_xml, MAX_PATH, L"%sE_Text_Repeats_detail.xml", dir);
+    for (c = 0; c < 10; c++)
+    {
+        for (j = 0; j < 2; j++)
+        {
+            if (c < 2)
+            {
+                StringCchCopyA(cand[c][j], ARRAYSIZE(cand[c][j]), k_cand[c][j]);
+            }
+            else
+            {
+                StringCchPrintfA(cand[c][j], ARRAYSIZE(cand[c][j]), "%s%d %s", j == 0 ? "Ann" : "Bo", c,
+                                 j == 0 ? "Smith" : "Jones");
+            }
+        }
+        if (c < 2)
+        {
+            StringCchPrintfA(title[c], ARRAYSIZE(title[c]), "%s%s", k_cut, k_tail[c]);
+        }
+        else
+        {
+            StringCchPrintfA(title[c], ARRAYSIZE(title[c]), "Council Place %d", c);
+        }
+    }
+
+    /* the text export, in its order; Mail = c + j + 1, Early = 2c + j + 3 */
+    ess_txt_row(&txt, 1, 1, 1, 500, 0, "REGISTERED VOTERS - TOTAL", "REGISTERED VOTERS - TOTAL", "101", 0,
+                FALSE);
+    ess_txt_row(&txt, 2, 1, 1, 40, 60, "BALLOTS CAST - TOTAL", "BALLOTS CAST - TOTAL", "101", 0, FALSE);
+    for (c = 0; c < 10; c++)
+    {
+        for (j = 0; j < 2; j++)
+        {
+            ess_txt_row(&txt, 3u + (unsigned)c, 1u + (unsigned)j, 1, c + j + 1, 2 * c + j + 3, title[c],
+                        cand[c][j], "101", 1, FALSE);
+        }
+    }
+    /* the XML, in another order, with Council Place 9's first Early count doubled */
+    rt_cats(&xml, "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n"
+                  "<ElectionResult><Timestamp>1/9/2026 1:00:00 PM CST</Timestamp>"
+                  "<ElectionName>Text Repeats Test</ElectionName><ElectionDate>1/1/2026</ElectionDate>"
+                  "<Region>Test</Region><VoterTurnout totalVoters=\"500\" ballotsCast=\"100\" "
+                  "voterTurnout=\"20.00\"><Precincts><Precinct name=\"101\" totalVoters=\"500\" "
+                  "ballotsCast=\"100\" voterTurnout=\"20.00\" /></Precincts></VoterTurnout>");
+    for (i = 0; i < 10; i++)
+    {
+        c = k_xml_order[i];
+        StringCchPrintfA(line, ARRAYSIZE(line), "<Contest key=\"%u\" text=\"%s\" voteFor=\"1\" isQuestion=\"false\">",
+                         i + 1, title[c]);
+        rt_cats(&xml, line);
+        for (j = 0; j < 2; j++)
+        {
+            int m = c + j + 1, e = (2 * c + j + 3) * (c == 9 && j == 0 ? 2 : 1);
+            StringCchPrintfA(line, ARRAYSIZE(line),
+                             "<Choice key=\"%d\" text=\"%s\" party=\"NON\" totalVotes=\"%d\">"
+                             "<VoteType name=\"Mail\" votes=\"%d\"><Precinct name=\"101\" votes=\"%d\" /></VoteType>"
+                             "<VoteType name=\"Early\" votes=\"%d\"><Precinct name=\"101\" votes=\"%d\" /></VoteType>"
+                             "</Choice>",
+                             j + 1, cand[c][j], m + e, m, m, e, e);
+            rt_cats(&xml, line);
+        }
+        rt_cats(&xml, "</Contest>");
+    }
+    rt_cats(&xml, "</ElectionResult>\r\n");
+    if (txt.p == NULL || xml.p == NULL || !cvr_write_bytes(p_txt, txt.p, txt.len) ||
+        !cvr_write_bytes(p_xml, xml.p, xml.len))
+    {
+        wprintf(L"restxtrep: could not author the fixtures\n");
+        goto done;
+    }
+
+    paths[0] = p_txt;
+    paths[1] = p_xml;
+    if (!res_load(paths, 2, &res, &nres, err) || nres != 1)
+    {
+        wprintf(L"restxtrep: %u results, %s\n", nres, err);
+        goto done;
+    }
+    for (i = 0; i < res->nissues; i++)
+    {
+        const wchar_t *t = res->issues[i].text;
+        saw_map |= wcsstr(t, L"Group 1 = Mail, Group 2 = Early") != NULL;
+        if (wcsstr(t, L"missing here") != NULL || wcsstr(t, L"not in the shown file") != NULL)
+        {
+            wprintf(L"restxtrep: %s\n", t);
+            saw_lost = TRUE;
+        }
+        if (wcsstr(t, L", precinct 101, ") != NULL)
+        {
+            if (wcsstr(t, L"Council Place 9") == NULL || wcsstr(t, L"Ann9 Smith") == NULL)
+            {
+                wprintf(L"restxtrep: %s\n", t);
+                saw_lost = TRUE;
+            }
+            saw_pre = TRUE;
+        }
+    }
+    if (!saw_map || saw_lost || !saw_pre || res->ncontests != 10 || res->nsources != 2 ||
+        res->sources[0].format != EE_RES_FMT_CLARITY_XML)
+    {
+        wprintf(L"restxtrep: map %d, lost %d, precinct difference %d, %u contests\n", saw_map, saw_lost, saw_pre,
+                res->ncontests);
+        for (i = 0; i < res->nissues; i++)
+        {
+            wprintf(L"  %s\n", res->issues[i].text);
+        }
+        goto done;
+    }
+    rc = 0;
+done:
+    if (res != NULL)
+    {
+        EeResults_FreeArray(res, nres);
+    }
+    free(txt.p);
+    free(xml.p);
+    DeleteFileW(p_txt);
+    DeleteFileW(p_xml);
+    wprintf(L"restxtrep: %s\n", rc == 0 ? L"OK" : L"FAILED");
+    return rc;
+}
+
 static int test_results_dominion(void)
 {
     static const char k_xml[] =
@@ -16878,6 +17050,7 @@ int wmain(void)
     failed |= test_results_pdf();
     failed |= test_results_dominion();
     failed |= test_results_ess_text();
+    failed |= test_results_ess_text_repeats();
     failed |= test_results_hart_old();
     failed |= test_results_hart_runoff();
     failed |= test_results_hart_pct();

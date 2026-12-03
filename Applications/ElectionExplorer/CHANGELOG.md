@@ -30,6 +30,29 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-12-03 — Results: precinct reports that name precincts by number; text export cross-check
+- **What:** An ES&S precinct report (PDF) whose precinct line is a bare number ("1001") now reads that line as the precinct. Before, it took only names with words ("1001 BS 1"). When every precinct was a number, each page read as a countywide summary: Bexar G20's by-precinct PDF gave 19,368 one-page contests. When some were, those pages were added to the precinct before. Bexar G21 read 658 of 735 precincts. 44 reports from Bexar, Bowie, Cameron, Collin, Guadalupe, Henderson and Smith now read their precincts. Loading Bexar G20's PDF with its text export also improved the cross-check:
+  - repeated cut names ("..., Place No" for five NEISD places) pair by candidates when the files list contests in another order;
+  - precinct counts are compared with the contest that pairs, not the one in the same place. A cut title must also have the same choices (Travis's Del Valle ISD districts 3–9);
+  - result groups match vote types contest by contest, so a few miscounted contests no longer hide the match. Bexar's PDF prints Write-In Totals that do not add up in 4 precincts.
+- **Where:**
+  - `src/ee_results_pdf.c`: `rp_plain_digits` (new), the precinct line in `rp_page`'s newer-template branch.
+  - `src/ee_results.c`:
+    - `align_rows`: a last pass for cut names.
+    - `precinct_contests_pair`: two contest indexes, and choices for cut titles.
+    - `precinct_partner` (new).
+    - `map_groups_by_totals`: contest by contest.
+    - `check_precincts`.
+  - `test/smoke_load.c`: `test_results_pdf` (tag `respdf`, number-named precincts), `test_results_ess_text_repeats` (tag `restxtrep`, new); `test/README.md`.
+- **Checked:**
+  - Windows Release x64 builds with no warnings, and the Windows smoke test passes.
+  - **Bexar G20 PDF:** 117 contests, 766 precincts. With the text export: groups match Election Day / Absentee / Early Voting, and the NEISD places pair. Left: 3 contest and 16 precinct notes, all the PDF's write-ins in precincts 2061, 2112, 2143 and 3002, twice the text export's; the PDF's own Total Votes Cast agrees with the text.
+  - **Travis G26:** the text export with `G26_detailxml.zip` is unchanged (29 notes). With `G26_Precinct_Final.pdf`, all 5 groups now match (was 1), and the precinct check runs. Left: Austin Props C–J in precinct 193, which the PDF prints once under a title shared by Full and Limited Purpose.
+  - **Old vs new `data_check results` over all 2,101 results PDFs and 29 multi-file sets:** 44 PDFs changed, all ES&S precinct reports; no set changed.
+    - With their county's summary reports, these show no note: Bexar G21, LR23, PR22 (both parties), P24; Bowie G25; Collin GR20 (both), PR20, S20; Guadalupe G22, P24 (both).
+    - Bexar PR22 Republican is 2 ballots off its own summary. Guadalupe G23's precinct report is Early Voting only.
+- **Details:** [election-results-design.md, "Precinct reports that name precincts by number alone"](docs/election-results-design.md).
+
 ### 2026-12-03 — Compare: titles that fit alike pair by totals, then in order; titles with words inside pair by candidates
 - **What:** In Compare, races that one file names alike and the other tells apart now pair. Travis County's G26 CVR names Austin's Propositions C–J and its ESD propositions alike, once for each of two races. The results add " - Full Purpose" / " - Limited Purpose" and " (Existing)" / " (To Be Annexed)". Each results title fit both CVR races, and the CVR's precincts are redacted, so none paired. Now, when n contests of each side all fit each other, a contest pairs with the one whose choice totals all agree if only one does. The rest pair in file order, as repeated exact names already do, so a real difference shows as one. A contest whose titles differ inside ("Hidden Lakes MUD No. 1, Board of Directors" vs "... No. 1 of Travis County, Board of Directors") or by a plural ("Directors" / "Director") pairs when both have the same candidates and no other contest has them.
 - **Where:** `src/ee_results.c` `cmp_totals_equal`, `cmp_pair_alike`, `cmp_same_choices`, `cmp_count_same_choices`, `cmp_first_word_same` and `cmp_pair_by_choices` (new), called at the end of `EeResults_Compare`'s pairing. `test/smoke_load.c` `test_results_compare_groups` (tag `rescmpgroup`, a new block); `test/README.md`.

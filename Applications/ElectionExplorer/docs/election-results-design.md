@@ -1513,12 +1513,74 @@ Neither loaded before.
   - **Bexar G20:**
     - 117 contests, 766 precincts, 3 groups (84,246 / 92,589 / 596,961).
     - Registered 1,188,908 and ballots 773,796. Loads in 0.2 s.
-    - Its by-precinct PDF loads as 19,368 one-precinct summary contests, so it cannot be
-      cross-checked against it.
+    - Its by-precinct PDF loaded as 19,368 one-precinct summary contests, so it could not be
+      cross-checked against it. Fixed 2026-12-03: see "Precinct reports that name precincts by
+      number alone" below.
   - **Compare, G26 CVR against the text export:** 823 match, 0 differ and nothing on one side.
     Before `cmp_title_fits` took the cut-name rule, the cut Hidden Lakes title was left on
     both sides (17 rows each). Against `G26_detailxml.zip` it is unchanged (428 / 0 / 64 / 97).
   - **Smoke test `restxt`.**
+
+### Precinct reports that name precincts by number alone (done 2026-12-03)
+
+- **The problem:** Electionware's newer precinct-report template prints the precinct on the first
+  line below the heading, in 14 pt against the heading's 12 pt. The reader took that line only
+  when it was not a number, so "1001 BS 1" was a precinct and "1001" was not. Two failures
+  followed:
+  - **Every precinct named by number** (Bexar G20, GR20, L22, L23, LR23, P22, P24, PR22, PR24;
+    Collin's Statements of Votes Cast; Guadalupe; Smith; Bexar G20 also titles it "Summary
+    Results Report"): no precinct was found, so each page read as a countywide summary. Bexar
+    G20 gave 19,368 contests, one for each page and contest.
+  - **Some precincts named by number** (Bexar G21 "1048" among "1001 BS 1", L21; Bowie,
+    Cameron L24, Henderson, Collin G21 and L21, Guadalupe G23, G24 and G26): each such page
+    was added to the precinct before it. Bexar G21 read 658 of its 735 precincts and 1,058,129
+    of 1,181,456 registered voters.
+- **The fix (`ee_results_pdf.c`):** `rp_plain_digits` (digits only, 1–10 of them). The line
+  must still be larger than the heading, at the left, and alone on its line.
+- **Cross-checking with the text export:** Bexar G20's PDF, loaded with the text export, showed
+  three gaps in `ee_results.c`:
+  - **Repeated cut names, contests in another order.** The text export cuts five "North East
+    Independent School District Trustee, Place No. N" to one name, and the PDF lists them in
+    another order. `align_rows`'s by-name pass wants the same repeat number on both sides, so
+    one place paired. A last pass now pairs a remaining cut-name row when exactly one row is
+    left on each side with its name and choice. Candidates decide; repeated cut "For" /
+    "Against" rows do not.
+  - **Contests in another order, precinct by precinct.** `check_precincts` took the contest in
+    the same place in the other file. `precinct_partner` now takes that one when it pairs, and
+    otherwise the one contest that pairs with the same choices in the same order. A title that
+    pairs only through a cut (Travis's "Del Valle ISD Board of Trustees, Single Member District"
+    for districts 3–9) must also have the same choices (`precinct_contests_pair`). Before, the
+    PDF's District 7 was compared with the text's District 8.
+  - **A few miscounted contests hid the groups.** `map_groups_by_totals` compared each group's
+    total over all paired contests. Bexar's PDF prints Write-In Totals that do not add up in 4
+    precincts: in precinct 3002, President's write-ins are 20, but its choices plus 20 make
+    1,725 against its own Total Votes Cast of 1,716. So Election Day and Early Voting did not
+    match. Groups now match contest by contest: a group maps to the vote type whose totals it
+    equals in 9 of 10 of the contests where the group has votes, when only one vote type does
+    and no other group maps to it.
+- **Checked:**
+  - **Bexar G20 PDF alone:** 117 contests, 766 precincts, 3 vote types, the text export's counts.
+    It has no Statistics, so registered voters and ballots come from the text export.
+  - **Bexar G20 PDF with the text export:**
+    - The groups match Election Day, Absentee and Early Voting, and the NEISD places pair.
+    - Left: 3 contest-level and 16 precinct notes, all the PDF's write-ins in precincts 2061,
+      2112, 2143 and 3002 (each twice the text export's). The text export adds up.
+  - **Travis G26:**
+    - The text export with `G26_detailxml.zip` is unchanged (29 notes).
+    - With `G26_Precinct_Final.pdf`: all 5 groups now match (before: only ED Provisional), and
+      the precinct check runs. Left: Austin Props C–J in precinct 193. The PDF prints Full and
+      Limited Purpose under one title, and 193's page has only one block, which the reader
+      files under the first.
+  - **All 2,101 results PDFs and 29 multi-file sets, old vs new `data_check results`:** 44 PDFs
+    changed, all ES&S precinct reports, and no set changed.
+    - Of the 44, these agree with the county's summary report with no note: Bexar G21, LR23,
+      PR22 (both parties), P24; Bowie G25; Collin GR20 (both), PR20, S20; Guadalupe G22, P24
+      (both).
+    - Bexar L23 has write-in notes only. Bexar PR22 Republican is 2 ballots off its own
+      summary.
+    - Guadalupe G23's precinct report is Early Voting only (7,116 = the summary's Early
+      Voting).
+  - **Smoke:** `respdf` (precincts "1001" / "1002") and `restxtrep` (new).
 
 ## Implementation plan (proposed)
 

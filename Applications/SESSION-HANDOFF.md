@@ -318,22 +318,30 @@ Listing; all committed, lint 10/10. Run with `python -I`.
 
 ## Next steps
 
-- **Travis G26 CVR loader fix (2026-12-03, uncommitted):** the open-records `G26_CVR_11.13.26.csv`
+- **Travis G26 CVR loader fix (2026-12-03, committed 20ac5bf):** the open-records `G26_CVR_11.13.26.csv`
   has an unquoted header (commas in 112 contest names split them), and repeats each multi-seat
   contest's title + id per seat. `ee_cvr.c` now rejoins the split names and settles repeated
   title + id runs from the ballots (seats when filled together, separate races otherwise, as in
   DeKalb IL's 2022 primary). Smoke `cvrmulti`, `cvrjoin`; CHANGELOG and cvr-design.md updated.
   Validated: all 223 contests match the official summary; Compare vs detail.xml 0 differ.
-- **ES&S precinct text export loader (2026-12-03, uncommitted):** `parse_ess_text` in
+- **ES&S precinct text export loader (2026-12-03):** `parse_ess_text` in
   ee_results.c reads the fixed-width export (Travis G26 `Precinct_Text_Groups6.txt`, Bexar G20
   "by Precinct Text File"). Groups show as "Group N"; with Clarity files the cross-check pairs
   56-char cut / suffix-less names and matches groups to vote types by totals. Smoke `restxt`;
   CHANGELOG, election-results-design.md "ES&S precinct text export", help updated. Validated:
   text+XML 105 -> 29 issues (only Hidden Lakes / W-T MUD names left), CVR vs text 823 match,
-  0 differ, 0 one-sided. Open: Bexar's G20 by-precinct PDF loads as 19,368 one-precinct
-  summary contests (pre-existing PDF reader gap). Not checked in the GUI: the CVR load note's
-  message box and the text export in the Results window.
-- **Compare pairing, titles that fit alike (2026-12-03, uncommitted):** `cmp_pair_alike` pairs
+  0 differ, 0 one-sided. Not checked in the GUI: the CVR load note's message box and the text
+  export in the Results window. (Committed 20ac5bf.)
+- **ES&S precinct reports with number-named precincts (2026-12-03, uncommitted):**
+  `rp_plain_digits` in ee_results_pdf.c takes a bare "1001" as the precinct line. Bexar G20's
+  by-precinct PDF now loads as 117 contests × 766 precincts (was 19,368 summary contests); 44
+  reports from 7 counties changed, all now agreeing with their summaries where one is on hand.
+  Cross-check fixes found with it: `align_rows` pairs repeated cut names by candidates,
+  `precinct_partner` + choice check for cut titles, `map_groups_by_totals` contest by contest.
+  Smoke `respdf`, `restxtrep`. Known data quirks (not reader bugs): Bexar G20 PDF doubles
+  Write-In Totals in precincts 2061/2112/2143/3002; Travis `G26_Precinct_Final.pdf` files
+  precinct 193's Austin Props under Full Purpose (one title for Full and Limited).
+- **Compare pairing, titles that fit alike (2026-12-03, committed 20ac5bf):** `cmp_pair_alike` pairs
   contests where several on each side fit the same title (Austin Props Full/Limited, ESD
   Existing/To Be Annexed): those with unique equal totals first, then in order.
   `cmp_pair_by_choices` pairs titles with words inside (Hidden Lakes "of Travis County",

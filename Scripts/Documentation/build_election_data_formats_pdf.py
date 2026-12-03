@@ -28,6 +28,8 @@
 #
 # Usage:
 #   python -I build_election_data_formats_pdf.py [input.md [output.pdf]]
+#
+# With an input but no output, the PDF is written beside the input.
 #-----------------------------------------------------------------------------
 """build_election_data_formats_pdf.py"""
 
@@ -250,7 +252,14 @@ def main():
         print("Usage: python build_election_data_formats_pdf.py [input.md [output.pdf]]")
         return False
     input_pathname = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_INPUT
-    output_pathname = Path(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_OUTPUT
+    if len(sys.argv) > 2:
+        output_pathname = Path(sys.argv[2])
+    elif input_pathname.resolve() == DEFAULT_INPUT:
+        output_pathname = DEFAULT_OUTPUT
+    else:
+        # Another document defaults to a PDF beside itself, never to the
+        # repository's own ELECTION-DATA-FORMATS.pdf
+        output_pathname = input_pathname.with_suffix(".pdf")
 
     # Any other document footers and names itself from its own first heading
     if input_pathname.resolve() != DEFAULT_INPUT:

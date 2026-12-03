@@ -30,7 +30,7 @@ Tools for the repository's documents. They need Microsoft Edge and `python -m pi
 
 | File | Overview |
 |------|----------|
-| `build_election_data_formats_pdf.py` | Builds `ELECTION-DATA-FORMATS.pdf` from `ELECTION-DATA-FORMATS.md` (both at the repository root): converts the Markdown to HTML, draws the Mermaid diagram as HTML boxes, points repository links at GitHub, prints with headless Edge, and adds page-number footers. Rerun it whenever the Markdown changes. Given an input and output path it builds any other Markdown document in the repository, such as a county review, taking the footer and the PDF title from that document's own first heading |
+| `build_election_data_formats_pdf.py` | Builds `ELECTION-DATA-FORMATS.pdf` from `ELECTION-DATA-FORMATS.md` (both at the repository root): converts the Markdown to HTML, draws the Mermaid diagram as HTML boxes, points repository links at GitHub, prints with headless Edge, and adds page-number footers. Rerun it whenever the Markdown changes. Given an input path it builds any other Markdown document in the repository, such as a county review, writing the PDF beside the input unless an output path is given and taking the footer and the PDF title from that document's own first heading |
 
 ---
 
@@ -136,16 +136,17 @@ Scripts for the **November 3, 2026 Travis County Joint General and Special Elect
 | `compare_listing_to_sample_ballots.py` | Checks the sample ballots (the combined PDF or a folder of per-style PDFs) against the parsed listing: oval positions and labels, the card code marks, sheet/page footers, and missing or duplicate cards |
 | `compare_proposition_translations.py` | Extracts the English and Spanish text of every proposition, flags untranslated headers, numbers or tax-increase statements in only one language, wording that differs between styles, and propositions missing from limited ballots, and writes a side-by-side CSV for translation review |
 
-The `dormant_review_*` scripts rebuild the *Travis County G26 Dormant Voter Review* of December 2, 2026 in `State_Election_Info/Texas_Election_Info/`, which finds the G26 voters who were registered for the earlier elections but voted only in G26, and the subset with no recorded vote in the previous ten years. Run stages 1, 2, 3 and 5 in that order; stage 4 only prints tables and can be run any time after stage 2. They need `openpyxl`, and roughly 3 GB of free disk for the intermediate files. Set `DORMANT_REVIEW_WORK` to choose where those go (the default is a `travis_g26_dormant_review` folder under the system temp directory).
+The `dormant_review_*` scripts rebuild the *Travis County G26 Dormant Voter Review* of December 2, 2026 in `State_Election_Info/Texas_Election_Info/`, which finds the G26 voters who were registered for the earlier elections but voted only in G26, and the subset with no recorded vote in the previous ten years. Run stages 1, 2, 3 and 5 in that order; stage 4 only prints tables and can be run any time after stage 2, and stage 6 checks the finished records file and can be run any time after stage 5. They need `openpyxl`, and roughly 3 GB of free disk for the intermediate files. Set `DORMANT_REVIEW_WORK` to choose where those go (the default is a `travis_g26_dormant_review` folder under the system temp directory).
 
 | File | Overview |
 |------|----------|
 | `dormant_review_1_rosters.py` | Stage 1: reads the published roster ZIPs for G23 through G26 and the SOS per-day roster files, and writes the voter sets (VUIDs, ballot types, roster dates) to `rosters.pkl` |
-| `dormant_review_2_slim.py` | Stage 2: streams the three `Registered_Voters_With_History` exports, the two `Registered_Voter_List` files and the final OLRV once each, and writes one compact row per G26 voter to `slim.csv` |
+| `dormant_review_2_slim.py` | Stage 2: streams the four `Registered_Voters_With_History` exports, the three `Registered_Voter_List` files and the final OLRV once each, and writes one compact row per G26 voter to `slim.csv` |
 | `dormant_review_3_records.py` | Stage 3: builds the two groups the review reports, prints the reproduction and credibility checks, and writes the review's `_Records.csv` |
 | `dormant_review_4_tables.py` | Stage 4: recomputes every distribution table in the review - age, voting method, status, last recorded vote, years registered, ZIP, precinct, and the dormancy spans from 2 to 25 years. Prints only |
-| `dormant_review_5_addresses.py` | Stage 5: joins the registered residential address, and the mailing address where it differs, from the county's registered-voter lists onto the rows of the records file |
-| `dormant_review_common.py` | Shared paths, dates and date parsing for the five stages |
+| `dormant_review_5_addresses.py` | Stage 5: joins the voter's name, their registered residential address, and the mailing address where it differs, from the county's registered-voter lists onto the rows of the records file |
+| `dormant_review_6_shared_names.py` | Stage 6: for every name string that more than one VUID carries, compares the dates of birth in the Official List of Registered Voters - the one Travis file that has them - to say whether the records are separate voters or a duplicate registration. Prints whether the dates agree and how far apart they are, never a date of birth. Exits non-zero if any shared name string shares a date of birth |
+| `dormant_review_common.py` | Shared paths, dates and date parsing for the six stages |
 | `dormant_review_elections.py` | The registrar's vote-history column codes, newest first, with election dates and readable labels |
 
 ---

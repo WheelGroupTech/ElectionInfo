@@ -207,6 +207,29 @@ The table in section 1 gives, for each span, the voters whose registration was e
 - **The drop from 5 to 8 years is the steep one:** 13,711 voters had been registered 5 years without voting, and only 2,675 had been registered 8 years without voting. The difference of 11,036 splits almost evenly in two. 5,486 of them registered after November 3, 2018, so the 8-year test cannot apply to them. The other 5,550 did vote in one of the twelve elections that the 8-year span adds and the 5-year span does not cover — and 5,479 of those 5,550 voted in the November 2020 or the November 2018 general election.
 - **"No recorded vote ever" is the usual case once the span passes five years:** 34% of the 5-year group have no vote on record back to 1990, then the share runs between 64% and 69% for the 8-, 10-, 12- and 15-year groups, and reaches 77% at 20 years and 84% at 25. The 2-year group's 47% is high for a different reason: it includes voters who registered in 2023 or 2024 and had few earlier elections to vote in.
 
+**The 10,613 and the 1,510 are different tests.** Both groups are inside the 24,972 of section 3, and the report's two headline counts of non-voting are easy to read as one. They are not. They differ on how long the voter had been registered and on which elections have to be blank, and neither group contains the other.
+
+| | The 10,613 with no vote on record | The 1,510 of section 5 |
+|---|---|---|
+| Registered in Travis by | March 5, 2024, the P24 cutoff | November 3, 2016, ten years earlier |
+| Elections that must show no vote | every election the records cover | the 40 held November 2016 to November 2026 |
+| An earlier vote allowed | no — the record is blank throughout | **yes**, as long as it predates November 2016 |
+| Effective registration dates span | March 1, 1976 to March 5, 2024 | March 1, 1976 to November 3, 2016 |
+| Median years registered at G26 | 4.7 | 15.0 |
+| Median Travis elections held since they registered | 20 | 60 |
+
+The two overlap in 1,053 voters, and the three parts are different kinds of record:
+
+| | Voters | What the record shows |
+|---|---:|---|
+| In the 10,613 only | **9,560** | A blank record, but registered after November 3, 2016 — every one of the 9,560, with no exceptions — so the ten-year test cannot apply. The blank record is short because the registration is young: median 4.4 years at G26, as little as 2.7. A voter who registered in February 2024, voted in G26 and nothing else is counted here on 12 missed elections |
+| In both | **1,053** | Registered at least ten years *and* no vote on record in any election, ever. The 786 and 267 of the table above. Median 13.2 years registered, the longest 118 elections' worth. These are the strongest records in the review |
+| In the 1,510 only | **457** | The opposite profile: median 22.0 years registered, but the registration has been used — just not in the last decade. Their last recorded votes cluster in the big generals, 141 in November 2012, 92 in 2008, 39 in 2014 and 34 in 2004, with 29 in the March 2016 primary and 11 in the May 2016 local. None after November 2016, by construction |
+
+In one line each: *no vote on record* asks whether this registration has ever been used, and *ten-year dormant* asks whether this voter was registered through the whole decade and was silent for all of it.
+
+One thing is **not** a difference between the two groups. The split of the 10,613 into 8,927 and 1,686 is about the depth of the evidence, not about the voters: 8,927 appear on the 2024 or 2025 export, whose 111 and 113 columns reach the March 1990 primary, so a blank record there means 36 years, while the 1,686 appear only on the 2026 exports, whose columns start at the March 2016 primary. The same split runs through the 1,053 as its 786 `yes` and 267 `unknown`.
+
 ## 5. The ten-year group
 
 **1,510 G26 voters were registered in Travis on or before November 3, 2016 and have no recorded vote in any of the 40 Travis elections held in the ten years before G26.**

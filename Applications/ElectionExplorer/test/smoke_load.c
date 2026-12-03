@@ -3497,9 +3497,12 @@ done:
 /* "Vote for N" contests: the first column is titled and the following BLANK-header
  * columns continue it. The continuation columns must be attributed to the contest
  * (derived title "<contest> (2)"/"(3)", col_group -> the title column), and their
- * per-selection data must load. A repeated identical title, by contrast, is a
- * distinct race and must NOT be merged (verified against official election results
- * for Travis County L26 -- see docs/cvr-design.md) (tag: cvrmulti). */
+ * per-selection data must load. A repeated identical title WITHOUT a contest id, by
+ * contrast, is a distinct race and must NOT be merged (Travis County L26). The same
+ * title repeated WITH its contest id continues the contest when a ballot fills two
+ * of its columns (Travis County G26, verified against official results), and stays
+ * separate races when no ballot does (DeKalb County IL 2022 primary, one column per
+ * party) -- see docs/cvr-design.md (tag: cvrmulti). */
 static int test_cvr_multiselect(void)
 {
     static const char *k_head =
@@ -3507,17 +3510,25 @@ static int test_cvr_multiselect(void)
         "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>";
     /* Header: 3 key columns, then a vote-for-3 "City Council (100)" contest whose
      * 2nd/3rd columns have blank headers (explicit empty cells set the width), then
-     * a vote-for-2 "School Board (200)" contest encoded as a repeated title. */
+     * two single-winner "School Board" races (a repeated title with no id), then a
+     * vote-for-2 "Trustees (300)" contest encoded as its title and id repeated, then
+     * two "Senator (150)" races (title and id repeated, one per party). */
     static const char *k_hdr =
         "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>Cast Vote Record</t></is></c>"
         "<c r=\"B1\" t=\"inlineStr\"><is><t>Precinct</t></is></c>"
         "<c r=\"C1\" t=\"inlineStr\"><is><t>Ballot Style</t></is></c>"
         "<c r=\"D1\" t=\"inlineStr\"><is><t>City Council (100)</t></is></c>"
         "<c r=\"E1\"/><c r=\"F1\"/>"
-        "<c r=\"G1\" t=\"inlineStr\"><is><t>School Board (200)</t></is></c>"
-        "<c r=\"H1\" t=\"inlineStr\"><is><t>School Board (200)</t></is></c></row>";
-    /* One ballot: two picks then an undervote for the third allowed selection; the
-     * two same-named School Board columns are separate single-winner races. */
+        "<c r=\"G1\" t=\"inlineStr\"><is><t>School Board</t></is></c>"
+        "<c r=\"H1\" t=\"inlineStr\"><is><t>School Board</t></is></c>"
+        "<c r=\"I1\" t=\"inlineStr\"><is><t>Trustees (300)</t></is></c>"
+        "<c r=\"J1\" t=\"inlineStr\"><is><t>Trustees (300)</t></is></c>"
+        "<c r=\"K1\" t=\"inlineStr\"><is><t>Senator (150)</t></is></c>"
+        "<c r=\"L1\" t=\"inlineStr\"><is><t>Senator (150)</t></is></c></row>";
+    /* Ballot 1: two picks then an undervote for the third allowed selection; the
+     * two same-named School Board columns are separate single-winner races; one
+     * Trustees pick and an undervote; the first party's Senator. Ballot 2 votes only
+     * the other party's Senator, so no ballot fills both Senator columns. */
     static const char *k_row =
         "<row r=\"2\"><c r=\"A2\"><v>1</v></c>"
         "<c r=\"B2\" t=\"inlineStr\"><is><t>P1</t></is></c>"
@@ -3526,12 +3537,19 @@ static int test_cvr_multiselect(void)
         "<c r=\"E2\" t=\"inlineStr\"><is><t>Bob (E2)</t></is></c>"
         "<c r=\"F2\" t=\"inlineStr\"><is><t>undervote</t></is></c>"
         "<c r=\"G2\" t=\"inlineStr\"><is><t>Carol (E3)</t></is></c>"
-        "<c r=\"H2\" t=\"inlineStr\"><is><t>undervote</t></is></c></row>";
+        "<c r=\"H2\" t=\"inlineStr\"><is><t>undervote</t></is></c>"
+        "<c r=\"I2\" t=\"inlineStr\"><is><t>Dan (E4)</t></is></c>"
+        "<c r=\"J2\" t=\"inlineStr\"><is><t>undervote</t></is></c>"
+        "<c r=\"K2\" t=\"inlineStr\"><is><t>Ann (E5)</t></is></c></row>"
+        "<row r=\"3\"><c r=\"A3\"><v>2</v></c>"
+        "<c r=\"B3\" t=\"inlineStr\"><is><t>P1</t></is></c>"
+        "<c r=\"C3\" t=\"inlineStr\"><is><t>B</t></is></c>"
+        "<c r=\"L3\" t=\"inlineStr\"><is><t>Bea (E6)</t></is></c></row>";
 
     wchar_t path[MAX_PATH];
     wchar_t err[512] = L"";
     wchar_t buf[128];
-    char sheet[2048];
+    char sheet[4096];
     const wchar_t *one[1];
     EeCvrTable t;
     EeLoadStatus s;
@@ -3552,7 +3570,7 @@ static int test_cvr_multiselect(void)
     EeCvr_Init(&t);
     one[0] = path;
     s = EeCvr_LoadFromFiles(one, 1, &t, NULL, NULL, NULL, err, ARRAYSIZE(err));
-    if (s != EeLoadStatus_Ok || t.ncols != 8 || t.frozen_count != 3 || t.nrows != 1)
+    if (s != EeLoadStatus_Ok || t.ncols != 12 || t.frozen_count != 3 || t.nrows != 2)
     {
         wprintf(L"cvrmulti: load s=%d cols=%u frozen=%u rows=%u err=%s\n",
                 (int)s,
@@ -3563,25 +3581,40 @@ static int test_cvr_multiselect(void)
         goto done;
     }
     /* Blank-header continuations are suffixed; the two same-named School Board
-     * columns stay separate (each keeps the plain title). */
+     * columns stay separate (each keeps the plain title); the repeated Trustees
+     * title with its id is suffixed like a blank continuation; the Senator columns,
+     * never filled together, keep the plain title. */
     if (wcscmp(t.col_titles[3], L"City Council (100)") != 0 ||
         wcscmp(t.col_titles[4], L"City Council (100) (2)") != 0 ||
         wcscmp(t.col_titles[5], L"City Council (100) (3)") != 0 ||
-        wcscmp(t.col_titles[6], L"School Board (200)") != 0 ||
-        wcscmp(t.col_titles[7], L"School Board (200)") != 0)
+        wcscmp(t.col_titles[6], L"School Board") != 0 ||
+        wcscmp(t.col_titles[7], L"School Board") != 0 ||
+        wcscmp(t.col_titles[8], L"Trustees (300)") != 0 ||
+        wcscmp(t.col_titles[9], L"Trustees (300) (2)") != 0 ||
+        wcscmp(t.col_titles[10], L"Senator (150)") != 0 ||
+        wcscmp(t.col_titles[11], L"Senator (150)") != 0)
     {
-        wprintf(L"cvrmulti: titles [3]=%s [4]=%s [5]=%s [6]=%s [7]=%s\n",
+        wprintf(L"cvrmulti: titles [3]=%s [4]=%s [5]=%s [6]=%s [7]=%s [8]=%s [9]=%s "
+                L"[10]=%s [11]=%s\n",
                 t.col_titles[3],
                 t.col_titles[4],
                 t.col_titles[5],
                 t.col_titles[6],
-                t.col_titles[7]);
+                t.col_titles[7],
+                t.col_titles[8],
+                t.col_titles[9],
+                t.col_titles[10],
+                t.col_titles[11]);
         goto done;
     }
     /* Grouping: blank continuations point at the title column; the repeated-title
-     * columns are independent groups (7 -> 7, not 6). */
+     * columns without an id are independent groups (7 -> 7, not 6); the title
+     * repeated with its id continues the contest when filled together (9 -> 8) and
+     * not when never filled together (11 -> 11). */
     if (t.col_group == NULL || t.col_group[3] != 3 || t.col_group[4] != 3 ||
         t.col_group[5] != 3 || t.col_group[6] != 6 || t.col_group[7] != 7 ||
+        t.col_group[8] != 8 || t.col_group[9] != 8 || t.col_group[10] != 10 ||
+        t.col_group[11] != 11 ||
         t.col_group[0] != 0 || t.col_group[2] != 2)
     {
         wprintf(L"cvrmulti: col_group mismatch\n");
@@ -3616,6 +3649,18 @@ static int test_cvr_multiselect(void)
     if (wcscmp(buf, L"undervote") != 0)
     {
         wprintf(L"cvrmulti: col7 (%s)\n", buf);
+        goto done;
+    }
+    EeCvr_GetViewCellW(&t, 0, 8, buf, ARRAYSIZE(buf));
+    if (wcscmp(buf, L"Dan (E4)") != 0)
+    {
+        wprintf(L"cvrmulti: col8 (%s)\n", buf);
+        goto done;
+    }
+    EeCvr_GetViewCellW(&t, 1, 11, buf, ARRAYSIZE(buf));
+    if (wcscmp(buf, L"Bea (E6)") != 0)
+    {
+        wprintf(L"cvrmulti: row1 col11 (%s)\n", buf);
         goto done;
     }
     rc = 0;
@@ -4358,6 +4403,122 @@ done:
     if (rc != 0)
     {
         wprintf(L"cvrcsv test failed\n");
+    }
+    return rc;
+}
+
+/* An unquoted header (Travis County's G26 ES&S CSV): contest names with commas are
+ * split into several cells while the ballot rows are quoted and padded with blanks to
+ * the split width. The loader rejoins a name's pieces (each starts with a space; the
+ * last ends with the contest id), keeps a title with no id on its own, groups the
+ * repeated title + id as one vote-for-2 contest, loads the ballots in the right
+ * columns, and notes the rejoin plus a row with a value past the rebuilt width
+ * (tag: cvrjoin). */
+static int test_cvr_unquoted_header(void)
+{
+    /* 13 raw header cells -> 9 columns. Row 3 has a stray value in the padding. */
+    static const char k_csv[] =
+        "Cast Vote Record,Precinct,Ballot Style,United States Representative, District 10 "
+        "(54210),Travis Central Appraisal District, Travis County, Board of Directors, "
+        "Place 2 (54404),Travis County ESD No. 4 Proposition A,Wells Branch Board (54581),"
+        "Wells Branch Board (54581),Mayor (45918)\r\n"
+        "1,P1,S1,Greg Casar (DEM) (EC10),Brian Pe\xc3\xb1" "a (EC106),FOR,Ann (EC1),"
+        "undervote,Mo (EC9),,,,\r\n"
+        "2,P2,S2,Lauren B. Pe\xc3\xb1" "a (REP) (EC11),undervote,,\"Bob \"\"B\"\" Lee (EC2)\","
+        "Ann (EC1),,,,,\r\n"
+        "3,P1,S1,undervote,undervote,AGAINST,Ann (EC1),undervote,Mo (EC9),,,stray,\r\n";
+    wchar_t path[MAX_PATH];
+    wchar_t err[512] = L"";
+    wchar_t buf[160];
+    const wchar_t *one[1];
+    EeCvrTable t;
+    EeLoadStatus s;
+    int rc = 1;
+
+    EeCvr_Init(&t);
+    if (!cvr_temp_path(path, ARRAYSIZE(path), L"ee_cvr_unquoted.csv") ||
+        !cvr_write_bytes(path, k_csv, sizeof(k_csv) - 1))
+    {
+        wprintf(L"cvrjoin: write failed\n");
+        return 1;
+    }
+    one[0] = path;
+    s = EeCvr_LoadFromFiles(one, 1, &t, NULL, NULL, NULL, err, ARRAYSIZE(err));
+    if (s != EeLoadStatus_Ok || t.ncols != 9 || t.frozen_count != 3 || t.nrows != 3)
+    {
+        wprintf(L"cvrjoin: load s=%d cols=%u frozen=%u rows=%u err=%s\n",
+                (int)s,
+                t.ncols,
+                t.frozen_count,
+                t.nrows,
+                err);
+        goto done;
+    }
+    if (wcscmp(t.col_titles[3], L"United States Representative, District 10 (54210)") != 0 ||
+        wcscmp(t.col_titles[4],
+               L"Travis Central Appraisal District, Travis County, Board of Directors, "
+               L"Place 2 (54404)") != 0 ||
+        wcscmp(t.col_titles[5], L"Travis County ESD No. 4 Proposition A") != 0 ||
+        wcscmp(t.col_titles[6], L"Wells Branch Board (54581)") != 0 ||
+        wcscmp(t.col_titles[7], L"Wells Branch Board (54581) (2)") != 0 ||
+        wcscmp(t.col_titles[8], L"Mayor (45918)") != 0)
+    {
+        wprintf(L"cvrjoin: titles [3]=%s [4]=%s [5]=%s [6]=%s [7]=%s [8]=%s\n",
+                t.col_titles[3],
+                t.col_titles[4],
+                t.col_titles[5],
+                t.col_titles[6],
+                t.col_titles[7],
+                t.col_titles[8]);
+        goto done;
+    }
+    if (t.col_group[5] != 5 || t.col_group[6] != 6 || t.col_group[7] != 6 ||
+        t.col_group[8] != 8)
+    {
+        wprintf(L"cvrjoin: col_group mismatch\n");
+        goto done;
+    }
+    EeCvr_GetViewCellW(&t, 0, 4, buf, ARRAYSIZE(buf));
+    if (wcscmp(buf, L"Brian Pe\x00f1" L"a (EC106)") != 0)
+    {
+        wprintf(L"cvrjoin: row0 col4 (%s)\n", buf);
+        goto done;
+    }
+    EeCvr_GetViewCellW(&t, 0, 5, buf, ARRAYSIZE(buf));
+    if (wcscmp(buf, L"FOR") != 0)
+    {
+        wprintf(L"cvrjoin: row0 col5 (%s)\n", buf);
+        goto done;
+    }
+    EeCvr_GetViewCellW(&t, 1, 6, buf, ARRAYSIZE(buf));
+    if (wcscmp(buf, L"Bob \"B\" Lee (EC2)") != 0)
+    {
+        wprintf(L"cvrjoin: row1 col6 (%s)\n", buf);
+        goto done;
+    }
+    EeCvr_GetViewCellW(&t, 2, 8, buf, ARRAYSIZE(buf));
+    if (wcscmp(buf, L"Mo (EC9)") != 0)
+    {
+        wprintf(L"cvrjoin: row2 col8 (%s)\n", buf);
+        goto done;
+    }
+    if (t.load_note == NULL || wcsstr(t.load_note, L"2 contest names") == NULL ||
+        wcsstr(t.load_note, L"(13 header cells)") == NULL ||
+        wcsstr(t.load_note, L"giving 9 columns") == NULL ||
+        wcsstr(t.load_note, L"Warning: 1 ballot rows") == NULL)
+    {
+        wprintf(L"cvrjoin: note (%s)\n", t.load_note != NULL ? t.load_note : L"(none)");
+        goto done;
+    }
+    rc = 0;
+    wprintf(L"cvrjoin ok\n");
+
+done:
+    EeCvr_Clear(&t);
+    DeleteFileW(path);
+    if (rc != 0)
+    {
+        wprintf(L"cvrjoin test failed\n");
     }
     return rc;
 }
@@ -14165,8 +14326,9 @@ static const char k_res_one_xml[] = RES_DUP_XML_HEAD RES_DUP_XML_CHOICE("1", "An
 /* Compare sums a contest's same-named choices (summary.csv keeps them in one contest when the
  * shares fit under 100; precinct and vote-type rows sum too) and pairs choices left over whose
  * names differ only by a parenthesis or "NP" at the end, when the pairing is unique; contests
- * left pair when one title adds words at the end, or at the front, and their choices agree
- * (tag: rescmpgroup). */
+ * left pair when one title adds words at the end, or at the front, and their choices agree;
+ * titles that fit each other alike pair by agreeing totals, then in order, and a title with
+ * words inside pairs by candidates no other contest has (tag: rescmpgroup). */
 static int test_results_compare_groups(void)
 {
     static const EeResultsTallyItem k_cvr[] = {
@@ -14301,6 +14463,74 @@ static int test_results_compare_groups(void)
             r->status != EE_DIFF_ONLY_A)
         {
             wprintf(L"rescmpgroup: titles (%u rows: %u only results, %u only CVR, %u differ)\n", nd,
+                    rescmp_count(d, nd, EE_DIFF_ONLY_A), rescmp_count(d, nd, EE_DIFF_ONLY_B),
+                    rescmp_count(d, nd, EE_DIFF_DIFFERS));
+            goto done;
+        }
+        EeResults_FreeDiff(d, nd);
+        d = NULL;
+    }
+
+    /* Travis G26: two results titles that both fit the same two CVR titles pair by agreeing
+     * totals ("ESD", listed the other way in the CVR), else in order ("City", whose second
+     * pair differs by one vote); a title with words inside it ("Lakes MUD") pairs by its
+     * candidates, found in no other contest; For / Against propositions do not. */
+    {
+        static const EeResultsTallyItem k_ares[] = {
+            {1, L"City Proposition C - Full Purpose", L"For", NULL, 100},
+            {1, L"City Proposition C - Full Purpose", L"Against", NULL, 50},
+            {2, L"City Proposition C - Limited Purpose", L"For", NULL, 10},
+            {2, L"City Proposition C - Limited Purpose", L"Against", NULL, 5},
+            {3, L"ESD Proposition A (Existing)", L"For", NULL, 30},
+            {3, L"ESD Proposition A (Existing)", L"Against", NULL, 20},
+            {4, L"ESD Proposition A (To Be Annexed)", L"For", NULL, 8},
+            {4, L"ESD Proposition A (To Be Annexed)", L"Against", NULL, 2},
+            {5, L"Lakes MUD No. 1, Board of Directors", L"Jeff Markey", NULL, 1},
+            {5, L"Lakes MUD No. 1, Board of Directors", L"Barry Marotz", NULL, 1},
+            {6, L"Town Proposition Q", L"For", NULL, 3},
+            {6, L"Town Proposition Q", L"Against", NULL, 1},
+        };
+        static const EeResultsTallyItem k_acvr[] = {
+            {1, L"City Proposition C", L"For", NULL, 100},
+            {1, L"City Proposition C", L"Against", NULL, 50},
+            {2, L"City Proposition C", L"For", NULL, 10},
+            {2, L"City Proposition C", L"Against", NULL, 6},
+            {3, L"ESD Proposition A", L"For", NULL, 8},
+            {3, L"ESD Proposition A", L"Against", NULL, 2},
+            {4, L"ESD Proposition A", L"For", NULL, 30},
+            {4, L"ESD Proposition A", L"Against", NULL, 20},
+            {5, L"Lakes MUD No. 1 of Example County, Board of Directors", L"Jeff Markey", NULL, 1},
+            {5, L"Lakes MUD No. 1 of Example County, Board of Directors", L"Barry Marotz", NULL, 1},
+            {6, L"Town Proposition P", L"For", NULL, 3},
+            {6, L"Town Proposition P", L"Against", NULL, 1},
+        };
+        EeResults tr, tc;
+        BOOL okc;
+        EeResults_Init(&tr);
+        EeResults_Init(&tc);
+        okc = EeResults_FromTally(k_ares, ARRAYSIZE(k_ares), EE_RES_UNKNOWN, &tr) &&
+              EeResults_FromTally(k_acvr, ARRAYSIZE(k_acvr), EE_RES_UNKNOWN, &tc) &&
+              EeResults_Compare(&tr, NULL, NULL, &tc, NULL, NULL, &d, &nd);
+        EeResults_Clear(&tr);
+        EeResults_Clear(&tc);
+        if (!okc ||
+            (r = rescmp_find(d, nd, L"City Proposition C - Full Purpose", 0, L"Against", NULL, NULL)) == NULL ||
+            r->status != EE_DIFF_MATCH || r->b != 50 ||
+            (r = rescmp_find(d, nd, L"City Proposition C - Limited Purpose", 0, L"Against", NULL, NULL)) == NULL ||
+            r->status != EE_DIFF_DIFFERS || r->a != 5 || r->b != 6 ||
+            (r = rescmp_find(d, nd, L"ESD Proposition A (Existing)", 0, L"For", NULL, NULL)) == NULL ||
+            r->status != EE_DIFF_MATCH || r->b != 30 ||
+            (r = rescmp_find(d, nd, L"ESD Proposition A (To Be Annexed)", 0, L"Against", NULL, NULL)) == NULL ||
+            r->status != EE_DIFF_MATCH || r->b != 2 ||
+            (r = rescmp_find(d, nd, L"Lakes MUD No. 1, Board of Directors", 0, L"Barry Marotz", NULL, NULL)) ==
+                NULL ||
+            r->status != EE_DIFF_MATCH ||
+            (r = rescmp_find(d, nd, L"Town Proposition Q", 0, L"For", NULL, NULL)) == NULL ||
+            r->status != EE_DIFF_ONLY_A ||
+            (r = rescmp_find(d, nd, L"Town Proposition P", 0, L"For", NULL, NULL)) == NULL ||
+            r->status != EE_DIFF_ONLY_B)
+        {
+            wprintf(L"rescmpgroup: alike titles (%u rows: %u only results, %u only CVR, %u differ)\n", nd,
                     rescmp_count(d, nd, EE_DIFF_ONLY_A), rescmp_count(d, nd, EE_DIFF_ONLY_B),
                     rescmp_count(d, nd, EE_DIFF_DIFFERS));
             goto done;
@@ -14635,6 +14865,276 @@ static const EeResultsChoice *dom_choice(const EeResults *r, const EeResultsCont
  * - a Statement of Votes Cast PDF: the turnout pages by precinct and vote type, and a contest
  *   page of two panels with turned headings, where counts printed "****" come from the
  *   precinct's Total row into the vote type "Withheld". */
+/* Appends @p s padded (or cut) to @p width characters; a UTF-8 multi-byte character is one
+ * character, as in ES&S's text export (Bexar G20's lines with an "ñ" are 264 bytes). */
+static void ess_txt_put(RtBuf *b, const char *s, int width)
+{
+    int chars = 0;
+    const char *p = s;
+    while (*p != '\0')
+    {
+        const char *q = p + 1;
+        while ((*q & 0xC0) == 0x80)
+        {
+            q++;
+        }
+        if (chars == width)
+        {
+            break;
+        }
+        rt_cat(b, p, (size_t)(q - p));
+        chars++;
+        p = q;
+    }
+    while (chars++ < width)
+    {
+        rt_cat(b, " ", 1);
+    }
+}
+
+/* One line of an ES&S results text export (263 characters): ids, total, groups 1 and 2 of
+ * 14, party, district code, contest, choice, precinct, district, Vote For, proposition. */
+static void ess_txt_row(RtBuf *b,
+                        unsigned contest_id,
+                        unsigned choice_id,
+                        unsigned pre_seq,
+                        int g1,
+                        int g2,
+                        const char *contest,
+                        const char *choice,
+                        const char *precinct,
+                        int vote_for,
+                        BOOL prop)
+{
+    char head[128];
+    int k;
+    StringCchPrintfA(head, ARRAYSIZE(head), "%04u%03u%04u%06d%06d%06d", contest_id, choice_id, pre_seq,
+                     g1 + g2, g1, g2);
+    rt_cats(b, head);
+    for (k = 2; k < 14; k++)
+    {
+        rt_cats(b, "000000");
+    }
+    ess_txt_put(b, contest_id < 3 ? "" : "NON", 3);
+    ess_txt_put(b, contest_id < 3 ? "" : "CIT0C10", 7);
+    ess_txt_put(b, contest, 56);
+    ess_txt_put(b, choice, 38);
+    ess_txt_put(b, precinct, 30);
+    ess_txt_put(b, contest_id < 3 ? "" : "City of X", 25);
+    StringCchPrintfA(head, ARRAYSIZE(head), "%02d%c\r\n", vote_for, prop ? 'Y' : ' ');
+    rt_cats(b, head);
+}
+
+/* ES&S's fixed-width precinct text export (Travis G26 "Precinct_Text_Groups6.txt", Bexar
+ * G20 "by Precinct Text File"): read alone, its unnamed result groups, a contest name cut
+ * at 56 characters, over / under votes, a precinct with no REGISTERED VOTERS line (0) and a
+ * multi-byte name; with a Clarity XML of the same election, the cut name and a name without
+ * the XML's " - Full Purpose" pair with the XML's, the groups match the XML's vote types by
+ * their totals and nothing differs by precinct; a malformed line fails (tag: restxt). */
+static int test_results_ess_text(void)
+{
+    static const char k_long[] =
+        "Central Appraisal District, Example County, Board of Directors, Place 1";
+    static const char k_xml[] =
+        "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n"
+        "<ElectionResult><Timestamp>1/9/2026 1:00:00 PM CST</Timestamp>"
+        "<ElectionName>Text Export Test</ElectionName><ElectionDate>1/1/2026</ElectionDate>"
+        "<Region>Test</Region><VoterTurnout totalVoters=\"90\" ballotsCast=\"19\" voterTurnout=\"21.11\">"
+        "<Precincts><Precinct name=\"101\" totalVoters=\"50\" ballotsCast=\"12\" voterTurnout=\"24.00\" />"
+        "<Precinct name=\"102\" totalVoters=\"40\" ballotsCast=\"7\" voterTurnout=\"17.50\" />"
+        "<Precinct name=\"103\" totalVoters=\"0\" ballotsCast=\"0\" voterTurnout=\"0.00\" />"
+        "</Precincts></VoterTurnout>"
+        "<Contest key=\"1\" text=\"Central Appraisal District, Example County, Board of Directors, "
+        "Place 1\" voteFor=\"1\" isQuestion=\"false\">"
+        "<Choice key=\"1\" text=\"Ann Lee\" party=\"NON\" totalVotes=\"11\">"
+        "<VoteType name=\"Mail\" votes=\"3\"><Precinct name=\"101\" votes=\"2\" /><Precinct name=\"102\" "
+        "votes=\"1\" /></VoteType><VoteType name=\"Early\" votes=\"8\"><Precinct name=\"101\" votes=\"5\" />"
+        "<Precinct name=\"102\" votes=\"3\" /></VoteType></Choice>"
+        "<Choice key=\"2\" text=\"Brian Pe\xC3\xB1" "a\" party=\"NON\" totalVotes=\"7\">"
+        "<VoteType name=\"Mail\" votes=\"1\"><Precinct name=\"101\" votes=\"1\" /><Precinct name=\"102\" "
+        "votes=\"0\" /></VoteType><VoteType name=\"Early\" votes=\"6\"><Precinct name=\"101\" votes=\"4\" />"
+        "<Precinct name=\"102\" votes=\"2\" /></VoteType></Choice></Contest>"
+        "<Contest key=\"2\" text=\"City of X Proposition A - Full Purpose\" voteFor=\"1\" "
+        "isQuestion=\"true\">"
+        "<Choice key=\"1\" text=\"For\" party=\"NON\" totalVotes=\"10\">"
+        "<VoteType name=\"Mail\" votes=\"2\"><Precinct name=\"101\" votes=\"1\" /><Precinct name=\"102\" "
+        "votes=\"1\" /></VoteType><VoteType name=\"Early\" votes=\"8\"><Precinct name=\"101\" votes=\"6\" />"
+        "<Precinct name=\"102\" votes=\"2\" /></VoteType></Choice>"
+        "<Choice key=\"2\" text=\"Against\" party=\"NON\" totalVotes=\"8\">"
+        "<VoteType name=\"Mail\" votes=\"2\"><Precinct name=\"101\" votes=\"2\" /><Precinct name=\"102\" "
+        "votes=\"0\" /></VoteType><VoteType name=\"Early\" votes=\"6\"><Precinct name=\"101\" votes=\"3\" />"
+        "<Precinct name=\"102\" votes=\"3\" /></VoteType></Choice></Contest></ElectionResult>\r\n";
+    /* contest 3: Ann Lee, Brian Peña, over, under; contest 4: For, Against, over, under;
+     * per precinct 101 / 102: Mail, Early */
+    static const int k_c3[4][2][2] = {{{2, 5}, {1, 3}}, {{1, 4}, {0, 2}}, {{0, 0}, {0, 0}}, {{0, 0}, {0, 1}}};
+    static const int k_c4[4][2][2] = {{{1, 6}, {1, 2}}, {{2, 3}, {0, 3}}, {{0, 0}, {0, 0}}, {{0, 0}, {0, 1}}};
+    static const char *const k_n3[4] = {"Ann Lee", "Brian Pe\xC3\xB1" "a", "OVER VOTES", "UNDER VOTES"};
+    static const char *const k_n4[4] = {"For", "Against", "OVER VOTES", "UNDER VOTES"};
+    static const char *const k_pre[2] = {"101", "102"};
+    static const unsigned k_ids[4] = {1, 2, 901, 902};
+    wchar_t dir[MAX_PATH], p_txt[MAX_PATH], p_xml[MAX_PATH], p_bad[MAX_PATH], err[512] = L"";
+    wchar_t cut[64];
+    RtBuf txt = {0}, bad = {0};
+    EeResults *res = NULL;
+    uint32_t nres = 0, i;
+    const wchar_t *paths[2];
+    BOOL saw_groups = FALSE, saw_cut = FALSE, saw_map = FALSE, saw_diff = FALSE;
+    int k, p, rc = 1;
+
+    GetTempPathW(MAX_PATH, dir);
+    StringCchPrintfW(p_txt, MAX_PATH, L"%sE_Precinct_Text_Groups.txt", dir);
+    StringCchPrintfW(p_xml, MAX_PATH, L"%sE_detail.xml", dir);
+    StringCchPrintfW(p_bad, MAX_PATH, L"%sE_bad_text.txt", dir);
+    for (i = 0; i < 56; i++)
+    {
+        cut[i] = (wchar_t)k_long[i];
+    }
+    cut[56] = L'\0';
+    while (cut[0] != L'\0' && cut[wcslen(cut) - 1] == L' ')
+    {
+        cut[wcslen(cut) - 1] = L'\0';
+    }
+
+    /* registered voters (none for 103), ballots cast and blank ballots, then the contests */
+    ess_txt_row(&txt, 1, 1, 1, 50, 0, "REGISTERED VOTERS - TOTAL", "REGISTERED VOTERS - TOTAL", "101", 0,
+                FALSE);
+    ess_txt_row(&txt, 1, 1, 2, 40, 0, "REGISTERED VOTERS - TOTAL", "REGISTERED VOTERS - TOTAL", "102", 0,
+                FALSE);
+    ess_txt_row(&txt, 2, 1, 1, 3, 9, "BALLOTS CAST - TOTAL", "BALLOTS CAST - TOTAL", "101", 0, FALSE);
+    ess_txt_row(&txt, 2, 1, 2, 1, 6, "BALLOTS CAST - TOTAL", "BALLOTS CAST - TOTAL", "102", 0, FALSE);
+    ess_txt_row(&txt, 2, 1, 3, 0, 0, "BALLOTS CAST - TOTAL", "BALLOTS CAST - TOTAL", "103", 0, FALSE);
+    ess_txt_row(&txt, 2, 2, 1, 0, 0, "BALLOTS CAST - BLANK", "BALLOTS CAST - BLANK", "101", 0, FALSE);
+    for (k = 0; k < 4; k++)
+    {
+        for (p = 0; p < 2; p++)
+        {
+            ess_txt_row(&txt, 3, k_ids[k], (unsigned)p + 1, k_c3[k][p][0], k_c3[k][p][1], k_long, k_n3[k],
+                        k_pre[p], 1, FALSE);
+        }
+    }
+    for (k = 0; k < 4; k++)
+    {
+        for (p = 0; p < 2; p++)
+        {
+            ess_txt_row(&txt, 4, k_ids[k], (unsigned)p + 1, k_c4[k][p][0], k_c4[k][p][1],
+                        "City of X Proposition A", k_n4[k], k_pre[p], 1, TRUE);
+        }
+    }
+    /* a malformed second line */
+    ess_txt_row(&bad, 3, 1, 1, 1, 1, "Mayor", "Ann Lee", "101", 1, FALSE);
+    ess_txt_row(&bad, 3, 2, 1, 1, 1, "Mayor", "Bo Diaz", "101", 1, FALSE);
+    if (bad.p != NULL)
+    {
+        bad.p[265 + 40] = 'x'; /* in the second line's groups (lines are 263 + CR LF) */
+    }
+    if (txt.p == NULL || bad.p == NULL || !cvr_write_bytes(p_txt, txt.p, txt.len) ||
+        !cvr_write_bytes(p_xml, k_xml, strlen(k_xml)) || !cvr_write_bytes(p_bad, bad.p, bad.len))
+    {
+        wprintf(L"restxt: could not author the fixtures\n");
+        goto done;
+    }
+
+    /* Alone. */
+    paths[0] = p_txt;
+    if (!res_load(paths, 1, &res, &nres, err) || nres != 1)
+    {
+        wprintf(L"restxt: load alone: %s\n", err);
+        goto done;
+    }
+    if (res->nsources != 1 || res->sources[0].format != EE_RES_FMT_ESS_TEXT || res->ncontests != 2 ||
+        res->nchoices != 4 || res->nprecincts != 3 || res->nvt != 2 ||
+        wcscmp(res->vote_types[0], L"Group 1") != 0 || wcscmp(res->vote_types[1], L"Group 2") != 0 ||
+        res->registered_total != 90 || res->ballots_total != 19 ||
+        wcscmp(res->contests[0].title, cut) != 0 || res->contests[0].vote_for != 1 ||
+        res->contests[0].is_question || !res->contests[1].is_question ||
+        wcscmp(res->contests[1].title, L"City of X Proposition A") != 0 ||
+        !res->contests[0].has_over_under || res->contests[0].over_total != 0 ||
+        res->contests[0].under_total != 1 || res->contests[1].under_total != 1 ||
+        wcscmp(res->choices[1].name, L"Brian Pe\x00F1" L"a") != 0 || res->choices[1].total != 7 ||
+        res->choices[0].total != 11 || res->choices[2].total != 10 || res->choices[3].total != 8)
+    {
+        wprintf(L"restxt: alone: %u sources, %u contests, %u choices, %u precincts, %u types, reg %lld, "
+                L"ballots %lld\n",
+                res->nsources, res->ncontests, res->nchoices, res->nprecincts, res->nvt,
+                (long long)res->registered_total, (long long)res->ballots_total);
+        goto done;
+    }
+    for (i = 0; i < res->nprecincts; i++)
+    {
+        if (wcscmp(res->precincts[i].name, L"103") == 0 && res->precincts[i].registered != 0)
+        {
+            wprintf(L"restxt: precinct 103 registered %lld\n", (long long)res->precincts[i].registered);
+            goto done;
+        }
+    }
+    for (i = 0; i < res->nissues; i++)
+    {
+        saw_groups |= wcsstr(res->issues[i].text, L"Group 1 to Group 2") != NULL;
+        saw_cut |= wcsstr(res->issues[i].text, L"1 contest names fill the file's 56-character field") != NULL;
+    }
+    if (!saw_groups || !saw_cut)
+    {
+        wprintf(L"restxt: alone: notes (groups %d, cut %d)\n", saw_groups, saw_cut);
+        goto done;
+    }
+    EeResults_FreeArray(res, nres);
+    res = NULL;
+
+    /* With the XML: one result, the XML shown; the names pair and nothing differs. */
+    paths[0] = p_txt;
+    paths[1] = p_xml;
+    if (!res_load(paths, 2, &res, &nres, err) || nres != 1)
+    {
+        wprintf(L"restxt: with xml: %u results, %s\n", nres, err);
+        goto done;
+    }
+    for (i = 0; i < res->nissues; i++)
+    {
+        const wchar_t *t = res->issues[i].text;
+        saw_map |= wcsstr(t, L"Group 1 = Mail, Group 2 = Early") != NULL;
+        if (wcsstr(t, L"missing here") != NULL || wcsstr(t, L"not in the shown file") != NULL ||
+            wcsstr(t, L", precinct ") != NULL || wcsstr(t, L"differ") != NULL)
+        {
+            wprintf(L"restxt: with xml: %s\n", t);
+            saw_diff = TRUE;
+        }
+    }
+    if (saw_diff || !saw_map || res->nsources != 2 || res->sources[0].format != EE_RES_FMT_CLARITY_XML ||
+        res->ncontests != 2 || !res->contests[0].has_over_under || res->contests[0].under_total != 1 ||
+        res->contests[1].under_total != 1 ||
+        wcscmp(res->contests[0].title,
+               L"Central Appraisal District, Example County, Board of Directors, Place 1") != 0)
+    {
+        wprintf(L"restxt: with xml: map %d, %u sources, %u contests\n", saw_map, res->nsources,
+                res->ncontests);
+        goto done;
+    }
+    EeResults_FreeArray(res, nres);
+    res = NULL;
+
+    /* A malformed line. */
+    paths[0] = p_bad;
+    err[0] = L'\0';
+    if (res_load(paths, 1, &res, &nres, err) || wcsstr(err, L"Line 2 is not a line") == NULL)
+    {
+        wprintf(L"restxt: malformed line: %s\n", err);
+        goto done;
+    }
+    rc = 0;
+done:
+    if (res != NULL)
+    {
+        EeResults_FreeArray(res, nres);
+    }
+    free(txt.p);
+    free(bad.p);
+    DeleteFileW(p_txt);
+    DeleteFileW(p_xml);
+    DeleteFileW(p_bad);
+    wprintf(L"restxt: %s\n", rc == 0 ? L"OK" : L"FAILED");
+    return rc;
+}
+
 static int test_results_dominion(void)
 {
     static const char k_xml[] =
@@ -16361,6 +16861,7 @@ int wmain(void)
     failed |= test_cvr_multicard();
     failed |= test_cvr_filter_values();
     failed |= test_cvr_delimited();
+    failed |= test_cvr_unquoted_header();
     failed |= test_cvr_colcounts();
     failed |= test_cvr_export();
     failed |= test_cvr_roundtrip();
@@ -16376,6 +16877,7 @@ int wmain(void)
     failed |= test_results_cumulative();
     failed |= test_results_pdf();
     failed |= test_results_dominion();
+    failed |= test_results_ess_text();
     failed |= test_results_hart_old();
     failed |= test_results_hart_runoff();
     failed |= test_results_hart_pct();

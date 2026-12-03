@@ -2749,6 +2749,323 @@ cleanup:
     free(nscratch);
 }
 
+/* --- ES&S Electionware precinct text export (fixed width) ------------------ */
+
+/*
+ * One line per contest x choice x precinct, in contest, choice, precinct order, every
+ * field at a fixed character position (Travis County's G26 "Precinct_Text_Groups6.txt",
+ * 263 characters a line):
+ *
+ *   [0,4) contest id   [4,7) choice id   [7,11) precinct sequence   [11,17) total
+ *   [17,101) 14 result groups of 6 digits (vote types; unnamed)
+ *   [101,104) party ("NON" throughout, even for "Ken Paxton (REP)")
+ *   [104,111) district type and code ("CON0G10")   [111,167) contest name (cut to 56)
+ *   [167,205) choice name   [205,235) precinct name   [235,260) district name
+ *   [260,262) Vote For   [262] "Y" for a proposition
+ *
+ * The contests "REGISTERED VOTERS - TOTAL", "BALLOTS CAST - TOTAL" and "BALLOTS CAST -
+ * BLANK" carry the precincts' turnout; the choices "OVER VOTES" and "UNDER VOTES" carry
+ * each contest's over and under votes. See docs/election-results-design.md.
+ */
+#define ESS_TXT_GROUPS   14
+#define ESS_TXT_NAME_LEN 56
+#define ESS_TXT_MIN_LEN  236 /* through the precinct name */
+
+static BOOL ess_txt_digits(const wchar_t *s, size_t n)
+{
+    size_t i;
+    for (i = 0; i < n; i++)
+    {
+        if (s[i] < L'0' || s[i] > L'9')
+        {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+/* TRUE when a line (without its line end) is a line of the export. */
+static BOOL ess_txt_line_ok(const wchar_t *s, size_t n)
+{
+    return n >= ESS_TXT_MIN_LEN && ess_txt_digits(s, 101);
+}
+
+static int64_t ess_txt_num(const wchar_t *s, size_t at, size_t len)
+{
+    int64_t v = 0;
+    size_t i;
+    for (i = 0; i < len; i++)
+    {
+        v = v * 10 + (s[at + i] - L'0');
+    }
+    return v;
+}
+
+/* Field [@p at, @p at + @p len) of a line of @p n characters, trimmed, into @p buf. */
+static void ess_txt_field(const wchar_t *s, size_t n, size_t at, size_t len, wchar_t *buf, size_t cch)
+{
+    size_t e = at + len;
+    if (at >= n)
+    {
+        buf[0] = L'\0';
+        return;
+    }
+    if (e > n)
+    {
+        e = n;
+    }
+    while (at < e && is_ws(s[at]))
+    {
+        at++;
+    }
+    while (e > at && is_ws(s[e - 1]))
+    {
+        e--;
+    }
+    if (e - at >= cch)
+    {
+        e = at + cch - 1;
+    }
+    wmemcpy(buf, s + at, e - at);
+    buf[e - at] = L'\0';
+}
+
+static void parse_ess_text(ResBuilder *b, const wchar_t *w, size_t wn)
+{
+    uint32_t nvt = 0;          /* result groups in use: the highest one with a count */
+    uint32_t contest = 0;
+    uint32_t choice = 0;       /* local index, RES_OVER or RES_UNDER */
+    wchar_t cur_cid[5] = L"";  /* the current contest's and choice's ids */
+    wchar_t cur_chid[4] = L"";
+    wchar_t title[ESS_TXT_NAME_LEN + 1], name[64], pre_name[64], party[8], cut_example[64];
+    uint32_t ncontests = 0, ncut = 0, nsum = 0;
+    int64_t blank = EE_RES_UNKNOWN;
+    BOOL have_reg = FALSE; /* the file reports registered voters */
+    size_t s, i, line_no;
+    int pass;
+
+    cut_example[0] = L'\0';
+    for (pass = 0; pass < 2 && !b->oom && !b->bad; pass++)
+    {
+        line_no = 0;
+        for (s = 0; s < wn; s = i + 1)
+        {
+            size_t n;
+            const wchar_t *ln = w + s;
+            int64_t g[ESS_TXT_GROUPS], total, sum = 0;
+            uint32_t k, pre, vote_for;
+            for (i = s; i < wn && w[i] != L'\n'; i++)
+            {
+            }
+            n = i - s;
+            while (n > 0 && (ln[n - 1] == L'\r' || ln[n - 1] == L'\0'))
+            {
+                n--;
+            }
+            line_no++;
+            if (n == 0)
+            {
+                continue;
+            }
+            if (!ess_txt_line_ok(ln, n))
+            {
+                wchar_t msg[160];
+                StringCchPrintfW(msg,
+                                 ARRAYSIZE(msg),
+                                 L"Line %u is not a line of an ES&S results text export (its first "
+                                 L"101 characters must be digits).",
+                                 (unsigned)line_no);
+                b_fail(b, msg);
+                break;
+            }
+            total = ess_txt_num(ln, 11, 6);
+            for (k = 0; k < ESS_TXT_GROUPS; k++)
+            {
+                g[k] = ess_txt_num(ln, 17 + 6 * (size_t)k, 6);
+                sum += g[k];
+            }
+            ess_txt_field(ln, n, 111, ESS_TXT_NAME_LEN, title, ARRAYSIZE(title));
+            if (pass == 0)
+            {
+                /* The groups in use (registered voters have none). */
+                if (_wcsicmp(title, L"REGISTERED VOTERS - TOTAL") != 0)
+                {
+                    for (k = ESS_TXT_GROUPS; k > nvt; k--)
+                    {
+                        if (g[k - 1] != 0)
+                        {
+                            nvt = k;
+                            break;
+                        }
+                    }
+                }
+                continue;
+            }
+            ess_txt_field(ln, n, 205, 30, pre_name, ARRAYSIZE(pre_name));
+            pre = b_pre(b, pre_name);
+            if (_wcsicmp(title, L"REGISTERED VOTERS - TOTAL") == 0)
+            {
+                b->r->precincts[pre].registered = total;
+                have_reg = TRUE;
+                continue;
+            }
+            if (_wcsicmp(title, L"BALLOTS CAST - TOTAL") == 0)
+            {
+                b->r->precincts[pre].ballots = total;
+                for (k = 0; k < nvt; k++)
+                {
+                    b_turnout_vt(b, pre, k, g[k]);
+                }
+                continue;
+            }
+            if (_wcsnicmp(title, L"BALLOTS CAST - ", 15) == 0 ||
+                _wcsnicmp(title, L"REGISTERED VOTERS - ", 20) == 0)
+            {
+                if (_wcsicmp(title, L"BALLOTS CAST - BLANK") == 0)
+                {
+                    blank = (blank == EE_RES_UNKNOWN ? 0 : blank) + total;
+                }
+                continue;
+            }
+            if (nvt > 0 && sum != total)
+            {
+                nsum++;
+            }
+            if (wcsncmp(ln, cur_cid, 4) != 0)
+            {
+                if (cur_cid[0] != L'\0' && wcsncmp(ln, cur_cid, 4) < 0)
+                {
+                    b_fail(b, L"The file's lines are not in contest order.");
+                    break;
+                }
+                wmemcpy(cur_cid, ln, 4);
+                cur_cid[4] = L'\0';
+                cur_chid[0] = L'\0';
+                vote_for = (uint32_t)(n >= 262 && ess_txt_digits(ln + 260, 2) ? ess_txt_num(ln, 260, 2) : 0);
+                contest = b_contest(b, title, vote_for, (int8_t)(n >= 263 && (ln[262] == L'Y' || ln[262] == L'y')));
+                ncontests++;
+                /* A name that (nearly) fills the field may be cut: G26's "Travis Central
+                 * Appraisal District, Travis County, Board" stops at a word, one space
+                 * short of the field's end. */
+                if (wcslen(title) >= ESS_TXT_NAME_LEN - 1)
+                {
+                    if (ncut++ == 0)
+                    {
+                        StringCchCopyW(cut_example, ARRAYSIZE(cut_example), title);
+                    }
+                }
+            }
+            if (wcsncmp(ln + 4, cur_chid, 3) != 0)
+            {
+                wmemcpy(cur_chid, ln + 4, 3);
+                cur_chid[3] = L'\0';
+                ess_txt_field(ln, n, 167, 38, name, ARRAYSIZE(name));
+                ess_txt_field(ln, n, 101, 3, party, ARRAYSIZE(party));
+                if (_wcsicmp(name, L"OVER VOTES") == 0)
+                {
+                    choice = RES_OVER;
+                }
+                else if (_wcsicmp(name, L"UNDER VOTES") == 0)
+                {
+                    choice = RES_UNDER;
+                }
+                else
+                {
+                    choice = b_choice(b,
+                                      name,
+                                      _wcsicmp(party, L"NON") == 0 ? NULL : party,
+                                      EE_RES_UNKNOWN);
+                }
+            }
+            if (choice == RES_OVER || choice == RES_UNDER || nvt == 0)
+            {
+                b_count(b, contest, choice, pre, 0, total);
+            }
+            else
+            {
+                for (k = 0; k < nvt; k++)
+                {
+                    b_count(b, contest, choice, pre, k, g[k]);
+                }
+            }
+        }
+        if (pass == 0)
+        {
+            uint32_t k;
+            for (k = 0; k < nvt; k++)
+            {
+                wchar_t vt[32];
+                StringCchPrintfW(vt, ARRAYSIZE(vt), L"Group %u", k + 1);
+                b_vt(b, vt);
+            }
+        }
+    }
+    if (b->oom || b->bad)
+    {
+        return;
+    }
+    /* A precinct with no registered voters has no REGISTERED VOTERS line (Bexar G20: 59 of
+     * 766 precincts, all with no ballots; 19 others list 0). */
+    if (have_reg)
+    {
+        uint32_t q;
+        for (q = 0; q < b->r->nprecincts; q++)
+        {
+            if (b->r->precincts[q].registered == EE_RES_UNKNOWN)
+            {
+                b->r->precincts[q].registered = 0;
+            }
+        }
+    }
+    /* Marks the result's titles as shortened, so cross-checks pair them with full ones. */
+    b->r->formats |= EE_RES_FMT_ESS_TEXT;
+    if (ncontests == 0)
+    {
+        b_fail(b, L"The ES&S results text export has no contests.");
+        return;
+    }
+    if (nvt > 0)
+    {
+        wchar_t msg[300];
+        StringCchPrintfW(msg,
+                         ARRAYSIZE(msg),
+                         L"The file does not name its vote types (ES&S result groups); they are "
+                         L"shown as Group 1 to Group %u, in the file's order.",
+                         nvt);
+        b_issue(b, msg);
+    }
+    if (ncut > 0)
+    {
+        wchar_t msg[400];
+        StringCchPrintfW(msg,
+                         ARRAYSIZE(msg),
+                         L"%u contest names fill the file's %u-character field, so they may be cut "
+                         L"short (for example \"%s\"). Load the county's other results files with "
+                         L"it to check them against full names.",
+                         ncut,
+                         (unsigned)ESS_TXT_NAME_LEN,
+                         cut_example);
+        b_issue(b, msg);
+    }
+    if (nsum > 0)
+    {
+        wchar_t msg[300];
+        StringCchPrintfW(msg,
+                         ARRAYSIZE(msg),
+                         L"%u lines have a total that is not the sum of their vote types; the "
+                         L"vote types are counted.",
+                         nsum);
+        b_issue(b, msg);
+    }
+    if (blank != EE_RES_UNKNOWN)
+    {
+        wchar_t msg[200], a[32];
+        fmt_count(blank, a, ARRAYSIZE(a));
+        StringCchPrintfW(msg, ARRAYSIZE(msg), L"Blank ballots (BALLOTS CAST - BLANK): %s.", a);
+        b_issue(b, msg);
+    }
+}
+
 /* --- detail.xls / detail.xlsx (one sheet per contest) ---------------------- */
 
 typedef struct XlsCtx
@@ -4646,6 +4963,10 @@ static uint32_t sniff_format(const uint8_t *d, size_t n)
             {
                 fmt = EE_RES_FMT_EE_VIEW; /* the results window's displayed-view export */
             }
+            else if (lines == 0 && ess_txt_line_ok(line, (e > i && w[e - 1] == L'\r') ? e - i - 1 : e - i))
+            {
+                fmt = EE_RES_FMT_ESS_TEXT; /* ES&S fixed-width precinct text export */
+            }
             else if ((e - i > 47 && wcsncmp(line + 30, L"Registered Voters", 17) == 0) ||
                      (e - i > 42 &&
                       (wcsncmp(line, L"County                        Ballots Cast", 42) == 0 ||
@@ -4697,6 +5018,8 @@ static const wchar_t *format_label(uint32_t fmt)
             return L"Dominion Statement of Votes Cast (PDF)";
         case EE_RES_FMT_SOS_CANVASS:
             return L"Texas SOS canvass report (PDF)";
+        case EE_RES_FMT_ESS_TEXT:
+            return L"ES&S precinct text export (TXT)";
         default:
             return L"results";
     }
@@ -4745,6 +5068,7 @@ static BOOL parse_buffer(const uint8_t *d,
             out->format = parse_results_pdf(&b, d, n, name);
             break;
         case EE_RES_FMT_CLARITY_TXT:
+        case EE_RES_FMT_ESS_TEXT:
         {
             size_t wn = 0;
             wchar_t *w = decode_text(d, n, &wn);
@@ -4754,7 +5078,14 @@ static BOOL parse_buffer(const uint8_t *d,
             }
             else
             {
-                parse_clarity_txt(&b, w, wn);
+                if (fmt == EE_RES_FMT_ESS_TEXT)
+                {
+                    parse_ess_text(&b, w, wn);
+                }
+                else
+                {
+                    parse_clarity_txt(&b, w, wn);
+                }
                 free(w);
             }
             break;
@@ -4763,7 +5094,8 @@ static BOOL parse_buffer(const uint8_t *d,
             b_fail(&b,
                    L"It is not a recognized election results file (Clarity summary.csv, "
                    L"detail.txt, detail.xls, detail.xlsx or detail.xml, an ES&S Electionware, "
-                   L"Hart or Dominion results report, or an Election Explorer results export).");
+                   L"Hart or Dominion results report, an ES&S results text export, or an "
+                   L"Election Explorer results export).");
             break;
     }
     if (!b.bad && !b.oom)
@@ -5083,6 +5415,7 @@ typedef struct FlatRow
     int64_t total;
     uint32_t ci;  /* contest index */
     uint32_t occ; /* earlier contests with the same title (repeated names in order) */
+    BOOL cut;     /* the file shortens titles (ES&S text export): see titles_pair */
 } FlatRow;
 
 static FlatRow *flat_rows(const EeResults *r, size_t *out_n)
@@ -5114,6 +5447,7 @@ static FlatRow *flat_rows(const EeResults *r, size_t *out_n)
             f[n].total = r->choices[ct->first_choice + k].total;
             f[n].ci = c;
             f[n].occ = occ;
+            f[n].cut = (r->formats & EE_RES_FMT_ESS_TEXT) != 0;
             n++;
         }
     }
@@ -5121,9 +5455,40 @@ static FlatRow *flat_rows(const EeResults *r, size_t *out_n)
     return f;
 }
 
+static BOOL cmp_title_extends(const wchar_t *s, const wchar_t *long_t);
+
+/* Could @p s be @p l as a file that shortens titles writes it? ES&S's text export keeps 56
+ * characters (Travis G26: "Travis Central Appraisal District, Travis County, Board" is
+ * "..., Board of Directors, Place 1"), and drops endings the results keep ("City of Austin
+ * Proposition C" is "... - Full Purpose" and "... - Limited Purpose"; "Travis County ESD
+ * No. 4 Proposition A" is "... (Existing)" and "... (To Be Annexed)"). Both files list the
+ * contests in the same order, so the in-order alignment pairs the repeats correctly. */
+static BOOL title_shortens(const wchar_t *s, const wchar_t *l)
+{
+    size_t ns;
+    if (s == NULL || l == NULL)
+    {
+        return FALSE;
+    }
+    ns = wcslen(s);
+    if (ns >= ESS_TXT_NAME_LEN - 1 && wcslen(l) > ns && wcsncmp(s, l, ns) == 0)
+    {
+        return TRUE;
+    }
+    return cmp_title_extends(s, l);
+}
+
+/* Contest titles of two files that name the same contest; @p a_cut / @p b_cut say a file
+ * shortens its titles (FlatRow.cut). */
+static BOOL titles_pair(const wchar_t *a, BOOL a_cut, const wchar_t *b, BOOL b_cut)
+{
+    return EeResults_NamesMatch(a, b) || (a_cut && title_shortens(a, b)) ||
+           (b_cut && title_shortens(b, a));
+}
+
 static BOOL rows_match(const FlatRow *a, const FlatRow *b)
 {
-    return EeResults_NamesMatch(a->contest, b->contest) &&
+    return titles_pair(a->contest, a->cut, b->contest, b->cut) &&
            EeResults_NamesMatch(a->choice, b->choice);
 }
 
@@ -5261,6 +5626,7 @@ static int format_rank(uint32_t fmt)
         case EE_RES_FMT_CLARITY_TXT:
         case EE_RES_FMT_EE_VIEW:
         case EE_RES_FMT_DOM_SUMMARY_XML: /* totals, ballots by vote type and Vote For */
+        case EE_RES_FMT_ESS_TEXT:        /* precinct detail, but cut names, unnamed groups */
             return 2;
         default:
             return 1;
@@ -5447,6 +5813,108 @@ static void check_turnout(IssueSink *is, const EeResults *prim, const EeResults 
 }
 
 /* Precinct × vote type counts of contests that line up one to one. */
+/* Does contest @p c of @p prim and of @p oth (results with as many contests) name the same
+ * contest, with precinct counts and as many choices? */
+static BOOL precinct_contests_pair(const EeResults *prim, const EeResults *oth, uint32_t c)
+{
+    const EeResultsContest *pc = &prim->contests[c];
+    const EeResultsContest *oc = &oth->contests[c];
+    return pc->counts != NULL && oc->counts != NULL && pc->nchoices == oc->nchoices &&
+           titles_pair(pc->title,
+                       (prim->formats & EE_RES_FMT_ESS_TEXT) != 0,
+                       oc->title,
+                       (oth->formats & EE_RES_FMT_ESS_TEXT) != 0);
+}
+
+/* ES&S's text export numbers its result groups ("Group 1".."Group N") instead of naming
+ * them. When no vote type of @p oth was matched by name, match each to the vote type of
+ * @p prim with the same vote total over the paired contests, when exactly one has it
+ * (Travis G26: Group 1 = Ballot by Mail ... Group 5 = ED Provisional), and note it. */
+static void map_groups_by_totals(IssueSink *is,
+                                 const EeResults *prim,
+                                 const EeResults *oth,
+                                 uint32_t *vmap)
+{
+    uint32_t pv = prim->nvt, ov = oth->nvt, v, w, c, nmapped = 0;
+    int64_t *tp, *to;
+    wchar_t msg[900];
+    for (v = 0; v < ov; v++)
+    {
+        if (vmap[v] != UINT32_MAX)
+        {
+            return; /* named alike: the names say which is which */
+        }
+    }
+    tp = (int64_t *)calloc((size_t)pv + 1, sizeof(int64_t));
+    to = (int64_t *)calloc((size_t)ov + 1, sizeof(int64_t));
+    if (tp == NULL || to == NULL)
+    {
+        goto done;
+    }
+    for (c = 0; c < prim->ncontests; c++)
+    {
+        const EeResultsContest *pc = &prim->contests[c];
+        const EeResultsContest *oc = &oth->contests[c];
+        size_t i;
+        if (!precinct_contests_pair(prim, oth, c))
+        {
+            continue;
+        }
+        for (i = 0; i < (size_t)pc->nchoices * pc->npre * pv; i++)
+        {
+            tp[i % pv] += pc->counts[i];
+        }
+        for (i = 0; i < (size_t)oc->nchoices * oc->npre * ov; i++)
+        {
+            to[i % ov] += oc->counts[i];
+        }
+    }
+    StringCchCopyW(msg,
+                   ARRAYSIZE(msg),
+                   L"Result groups matched to the shown file's vote types by their vote totals:");
+    for (v = 0; v < ov; v++)
+    {
+        uint32_t hit = UINT32_MAX, nhit = 0, u, nsame = 0;
+        if (to[v] == 0)
+        {
+            continue;
+        }
+        for (u = 0; u < ov; u++)
+        {
+            nsame += to[u] == to[v] ? 1u : 0u;
+        }
+        for (w = 0; w < pv; w++)
+        {
+            if (tp[w] == to[v])
+            {
+                hit = w;
+                nhit++;
+            }
+        }
+        if (nhit == 1 && nsame == 1)
+        {
+            wchar_t part[160];
+            vmap[v] = hit;
+            StringCchPrintfW(part,
+                             ARRAYSIZE(part),
+                             L"%s %s = %s",
+                             nmapped > 0 ? L"," : L"",
+                             oth->vote_types[v],
+                             prim->vote_types[hit]);
+            StringCchCatW(msg, ARRAYSIZE(msg), part);
+            nmapped++;
+        }
+    }
+    if (nmapped > 0)
+    {
+        StringCchCatW(msg, ARRAYSIZE(msg), L". Their counts are compared by precinct.");
+        is_add(is, msg);
+    }
+done:
+    free(tp);
+    free(to);
+}
+
 static void check_precincts(IssueSink *is, const EeResults *prim, const EeResults *oth)
 {
     uint32_t c;
@@ -5481,6 +5949,11 @@ static void check_precincts(IssueSink *is, const EeResults *prim, const EeResult
             }
         }
     }
+    if (((prim->formats | oth->formats) & EE_RES_FMT_ESS_TEXT) != 0 && oth->nvt > 0 &&
+        prim->nvt > 0)
+    {
+        map_groups_by_totals(is, prim, oth, vmap);
+    }
     for (p = 0; p < oth->nprecincts; p++)
     {
         uint32_t q;
@@ -5503,8 +5976,7 @@ static void check_precincts(IssueSink *is, const EeResults *prim, const EeResult
         const EeResultsContest *pc = &prim->contests[c];
         const EeResultsContest *oc = &oth->contests[c];
         uint32_t k;
-        if (pc->counts == NULL || oc->counts == NULL || pc->nchoices != oc->nchoices ||
-            !EeResults_NamesMatch(pc->title, oc->title))
+        if (!precinct_contests_pair(prim, oth, c))
         {
             continue;
         }
@@ -8354,8 +8826,12 @@ static BOOL cmp_title_fits(const EeResults *a, uint32_t c, const EeResults *b, u
     BOOL sa = cmp_title_core(pc->title, ta, ARRAYSIZE(ta));
     BOOL sb = cmp_title_core(qc->title, tb, ARRAYSIZE(tb));
     const wchar_t *pt = sa ? ta : pc->title, *qt = sb ? tb : qc->title;
+    /* A name ES&S's text export cut at 56 characters, mid-word ("Hidden Lakes MUD No. 1 of
+     * Travis County, Board of Direct"), is the start of the CVR's. */
     return (((sa || sb) && EeResults_NamesMatch(pt, qt)) || cmp_title_extends(pt, qt) ||
-            cmp_title_extends(qt, pt) || cmp_title_leads(pt, qt) || cmp_title_leads(qt, pt)) &&
+            cmp_title_extends(qt, pt) || cmp_title_leads(pt, qt) || cmp_title_leads(qt, pt) ||
+            ((a->formats & EE_RES_FMT_ESS_TEXT) != 0 && title_shortens(pt, qt)) ||
+            ((b->formats & EE_RES_FMT_ESS_TEXT) != 0 && title_shortens(qt, pt))) &&
            cmp_choices_agree(a, pc, b, qc);
 }
 
@@ -8405,6 +8881,220 @@ static uint32_t cmp_most_shared(const EeResults *x, const EeResultsContest *pc, 
     return top > 0 && top > second ? best : UINT32_MAX;
 }
 
+/* Do contest @p c of a and @p k of b have the same choices, each with the same total (and
+ * some votes)? */
+static BOOL cmp_totals_equal(const CmpCtx *x, uint32_t c, uint32_t k)
+{
+    const EeResultsContest *pc = &x->a->contests[c], *qc = &x->b->contests[k];
+    uint32_t i, j;
+    BOOL any = FALSE;
+    if (pc->nchoices == 0 || pc->nchoices != qc->nchoices)
+    {
+        return FALSE;
+    }
+    for (i = 0; i < pc->nchoices; i++)
+    {
+        const wchar_t *name = x->a->choices[pc->first_choice + i].name;
+        int64_t va = x->ta[pc->first_choice + i];
+        for (j = 0; j < qc->nchoices; j++)
+        {
+            const wchar_t *other = x->b->choices[qc->first_choice + j].name;
+            if (EeResults_NamesMatch(name, other) || cmp_choice_loose(name, other))
+            {
+                break;
+            }
+        }
+        if (j == qc->nchoices || va != x->tb[qc->first_choice + j])
+        {
+            return FALSE;
+        }
+        any = any || va != 0;
+    }
+    return any;
+}
+
+/* Contests of each side that every title of the other fits alike (cmp_title_fits), as many on
+ * each side: Travis G26's results name "City of Austin Proposition C - Full Purpose" and
+ * "... - Limited Purpose", "Travis County ESD No. 9 Proposition A (Existing)" and "... (To Be
+ * Annexed)", where its CVR names both races "City of Austin Proposition C" (ids 53505 and
+ * 53561). Pairs a contest with the one whose choice totals all agree, when only one does,
+ * and the rest in their order, as the first pass pairs repeated names. @p ag is scratch. */
+static void cmp_pair_alike(CmpCtx *x,
+                           uint32_t *apair,
+                           uint8_t *bused,
+                           uint32_t *cand,
+                           uint32_t *ag)
+{
+    const EeResults *a = x->a, *b = x->b;
+    uint32_t c, k, i, j;
+    for (c = 0; c < a->ncontests; c++)
+    {
+        uint32_t n = 0, m = 0, next = 0;
+        BOOL all = TRUE;
+        if (apair[c] != UINT32_MAX || !contest_counted(&a->contests[c], x->apm))
+        {
+            continue;
+        }
+        for (k = 0; k < b->ncontests; k++)
+        {
+            if (!bused[k] && contest_counted(&b->contests[k], x->bpm) && cmp_title_fits(a, c, b, k))
+            {
+                cand[n++] = k;
+            }
+        }
+        if (n < 2)
+        {
+            continue;
+        }
+        for (i = 0; i < a->ncontests; i++)
+        {
+            if (apair[i] == UINT32_MAX && contest_counted(&a->contests[i], x->apm) &&
+                cmp_title_fits(a, i, b, cand[0]))
+            {
+                ag[m++] = i;
+            }
+        }
+        for (i = 0; i < m && all; i++)
+        {
+            for (j = 0; j < n && all; j++)
+            {
+                all = cmp_title_fits(a, ag[i], b, cand[j]);
+            }
+        }
+        if (m != n || !all)
+        {
+            continue;
+        }
+        /* the one pair whose totals agree, both ways */
+        for (i = 0; i < m; i++)
+        {
+            uint32_t hit = UINT32_MAX, nhit = 0, back = 0;
+            for (j = 0; j < n; j++)
+            {
+                if (!bused[cand[j]] && cmp_totals_equal(x, ag[i], cand[j]))
+                {
+                    hit = cand[j];
+                    nhit++;
+                }
+            }
+            if (nhit != 1)
+            {
+                continue;
+            }
+            for (j = 0; j < m; j++)
+            {
+                back += apair[ag[j]] == UINT32_MAX && cmp_totals_equal(x, ag[j], hit) ? 1u : 0u;
+            }
+            if (back == 1)
+            {
+                apair[ag[i]] = hit;
+                bused[hit] = 1;
+            }
+        }
+        /* the rest in order */
+        for (i = 0; i < m; i++)
+        {
+            if (apair[ag[i]] != UINT32_MAX)
+            {
+                continue;
+            }
+            while (next < n && bused[cand[next]])
+            {
+                next++;
+            }
+            if (next == n)
+            {
+                break;
+            }
+            apair[ag[i]] = cand[next];
+            bused[cand[next]] = 1;
+        }
+    }
+}
+
+/* The same choices, as many, for two contests with at least two. */
+static BOOL cmp_same_choices(const EeResults *a,
+                             const EeResultsContest *pc,
+                             const EeResults *b,
+                             const EeResultsContest *qc)
+{
+    return pc->nchoices >= 2 && pc->nchoices == qc->nchoices && cmp_choices_agree(a, pc, b, qc);
+}
+
+/* How many contests of @p r (all, paired or not) have the choices of @p pc of @p pr. */
+static uint32_t cmp_count_same_choices(const EeResults *pr, const EeResultsContest *pc, const EeResults *r)
+{
+    uint32_t k, n = 0;
+    for (k = 0; k < r->ncontests; k++)
+    {
+        n += cmp_same_choices(pr, pc, r, &r->contests[k]) ? 1u : 0u;
+    }
+    return n;
+}
+
+/* Do two titles begin with the same word (commas aside, case ignored)? */
+static BOOL cmp_first_word_same(const wchar_t *s, const wchar_t *t)
+{
+    size_t ns = 0, nt = 0;
+    if (s == NULL || t == NULL)
+    {
+        return FALSE;
+    }
+    while (is_ws(*s))
+    {
+        s++;
+    }
+    while (is_ws(*t))
+    {
+        t++;
+    }
+    while (s[ns] != L'\0' && !is_ws(s[ns]) && s[ns] != L',')
+    {
+        ns++;
+    }
+    while (t[nt] != L'\0' && !is_ws(t[nt]) && t[nt] != L',')
+    {
+        nt++;
+    }
+    return ns > 0 && ns == nt && _wcsnicmp(s, t, ns) == 0;
+}
+
+/* Contests left whose titles differ inside ("Hidden Lakes MUD No. 1, Board of Directors" and
+ * the CVR's "Hidden Lakes MUD No. 1 of Travis County, Board of Directors"; "Williamson-Travis
+ * Counties MUD No. 1, Directors" and "..., Director"): paired when they have the same
+ * candidates, no other contest of either side has them (so not For / Against), and the
+ * titles begin with the same word. */
+static void cmp_pair_by_choices(const CmpCtx *x, uint32_t *apair, uint8_t *bused)
+{
+    const EeResults *a = x->a, *b = x->b;
+    uint32_t c, k;
+    for (c = 0; c < a->ncontests; c++)
+    {
+        const EeResultsContest *pc = &a->contests[c];
+        uint32_t found = UINT32_MAX;
+        if (apair[c] != UINT32_MAX || !contest_counted(pc, x->apm) ||
+            cmp_count_same_choices(a, pc, a) != 1 || cmp_count_same_choices(a, pc, b) != 1)
+        {
+            continue;
+        }
+        for (k = 0; k < b->ncontests; k++)
+        {
+            if (cmp_same_choices(a, pc, b, &b->contests[k]))
+            {
+                found = k;
+                break;
+            }
+        }
+        if (found != UINT32_MAX && !bused[found] && contest_counted(&b->contests[found], x->bpm) &&
+            cmp_count_same_choices(b, &b->contests[found], b) == 1 &&
+            cmp_first_word_same(pc->title, b->contests[found].title))
+        {
+            apair[c] = found;
+            bused[found] = 1;
+        }
+    }
+}
+
 BOOL EeResults_Compare(const EeResults *a,
                        const uint8_t *a_pmask,
                        const uint8_t *a_vmask,
@@ -8419,6 +9109,7 @@ BOOL EeResults_Compare(const EeResults *a,
     uint8_t *bused = NULL;
     uint32_t *apair = NULL; /* a contest -> its b contest, or UINT32_MAX */
     uint32_t *cand = NULL;  /* contests that fit one title (last pairing pass) */
+    uint32_t *ag = NULL;    /* a's contests that fit them (cmp_pair_alike) */
     uint32_t c, k, p;
     BOOL ok = FALSE;
 
@@ -8448,9 +9139,10 @@ BOOL EeResults_Compare(const EeResults *a,
     apair = (uint32_t *)malloc(((size_t)a->ncontests + 1) * sizeof(uint32_t));
     cand = (uint32_t *)malloc(
         ((size_t)(a->ncontests > b->ncontests ? a->ncontests : b->ncontests) + 1) * sizeof(uint32_t));
+    ag = (uint32_t *)malloc(((size_t)a->ncontests + 1) * sizeof(uint32_t));
     if (x.ta == NULL || x.tb == NULL || x.tva == NULL || x.tvb == NULL || x.oa == NULL ||
         x.ua == NULL || x.ob == NULL || x.ub == NULL || x.a2b_pre == NULL || x.blocal == NULL ||
-        x.bseen == NULL || bused == NULL || apair == NULL || cand == NULL)
+        x.bseen == NULL || bused == NULL || apair == NULL || cand == NULL || ag == NULL)
     {
         goto done;
     }
@@ -8613,6 +9305,8 @@ BOOL EeResults_Compare(const EeResults *a,
             bused[found] = 1;
         }
     }
+    cmp_pair_alike(&x, apair, bused, cand, ag);
+    cmp_pair_by_choices(&x, apair, bused);
     for (c = 0; c < a->ncontests && !l.oom; c++)
     {
         const EeResultsContest *pc = &a->contests[c];
@@ -8661,6 +9355,7 @@ done:
     free(bused);
     free(apair);
     free(cand);
+    free(ag);
     return ok;
 }
 

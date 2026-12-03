@@ -5,8 +5,8 @@
  *        detail.xls / detail.xlsx, detail.xml, or their ZIPs), from ES&S Electionware
  *        results report PDFs (summary and precinct reports), from Hart Verity cumulative
  *        and canvass report PDFs, from Dominion Democracy Suite Election Summary Reports
- *        (XML, XLSX, PDF) and Statement of Votes Cast PDFs, and from Election Explorer's own
- *        results export.
+ *        (XML, XLSX, PDF) and Statement of Votes Cast PDFs, from ES&S's fixed-width precinct
+ *        text export, and from Election Explorer's own results export.
  *
  * Several files of one election are loaded together: the richest file supplies the data
  * (XML > XLS/XLSX > TXT > summary) and every other file is cross-checked against it,
@@ -44,6 +44,7 @@ extern "C"
 #define EE_RES_FMT_DOM_SUMMARY_PDF  0x2000u /* Dominion Election Summary Report (PDF) */
 #define EE_RES_FMT_DOM_SOVC         0x4000u /* Dominion Statement of Votes Cast (PDF) */
 #define EE_RES_FMT_SOS_CANVASS      0x8000u /* Texas Secretary of State canvass report (PDF, scanned) */
+#define EE_RES_FMT_ESS_TEXT         0x10000u /* ES&S Electionware precinct text export (fixed width) */
 
 /** Unknown count (registered voters, ballots cast, precinct counts). */
 #define EE_RES_UNKNOWN (-1)

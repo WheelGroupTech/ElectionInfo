@@ -318,6 +318,28 @@ Listing; all committed, lint 10/10. Run with `python -I`.
 
 ## Next steps
 
+- **Travis G26 CVR loader fix (2026-12-03, uncommitted):** the open-records `G26_CVR_11.13.26.csv`
+  has an unquoted header (commas in 112 contest names split them), and repeats each multi-seat
+  contest's title + id per seat. `ee_cvr.c` now rejoins the split names and settles repeated
+  title + id runs from the ballots (seats when filled together, separate races otherwise, as in
+  DeKalb IL's 2022 primary). Smoke `cvrmulti`, `cvrjoin`; CHANGELOG and cvr-design.md updated.
+  Validated: all 223 contests match the official summary; Compare vs detail.xml 0 differ.
+- **ES&S precinct text export loader (2026-12-03, uncommitted):** `parse_ess_text` in
+  ee_results.c reads the fixed-width export (Travis G26 `Precinct_Text_Groups6.txt`, Bexar G20
+  "by Precinct Text File"). Groups show as "Group N"; with Clarity files the cross-check pairs
+  56-char cut / suffix-less names and matches groups to vote types by totals. Smoke `restxt`;
+  CHANGELOG, election-results-design.md "ES&S precinct text export", help updated. Validated:
+  text+XML 105 -> 29 issues (only Hidden Lakes / W-T MUD names left), CVR vs text 823 match,
+  0 differ, 0 one-sided. Open: Bexar's G20 by-precinct PDF loads as 19,368 one-precinct
+  summary contests (pre-existing PDF reader gap). Not checked in the GUI: the CVR load note's
+  message box and the text export in the Results window.
+- **Compare pairing, titles that fit alike (2026-12-03, uncommitted):** `cmp_pair_alike` pairs
+  contests where several on each side fit the same title (Austin Props Full/Limited, ESD
+  Existing/To Be Annexed): those with unique equal totals first, then in order.
+  `cmp_pair_by_choices` pairs titles with words inside (Hidden Lakes "of Travis County",
+  W-T MUD) by the same unique candidate set and first word. Travis G26 CVR vs XML: 471 match,
+  0 differ, 0 one-sided. 51-election old/new sweep: 48 identical, 3 gain only correct pairings.
+  Smoke `rescmpgroup` extended.
 - **Collin combined roster (2026-11-05, committed 1d89b74):** `voters-through-november-3-2026.xlsx` now
   loads with methods: its `VotedPhase` column ("Early Voting" / "Election Day") gives the method,
   VoteType "Provisional" still wins (`HeaderMap.phase` in voter_roster.c; smoke `counties`; survey

@@ -665,6 +665,31 @@ Stein 5,886 / Oliver 4,631 / write-in 3,690.
     unnamed write-in rows and the results' named write-ins; still 53 differ.
   - Unchanged, byte for byte apart from timings: Travis G24, Hays G25, San Francisco G24, Tarrant
     G25, L26 (before the entity-portion change) and P24 (Democratic).
+- **Titles that fit alike, and titles with words inside (2026-12-03):** Travis County's G26 CVR
+  (open records) titles two races alike where the results tell them apart:
+  - Austin's Propositions C–J are "City of Austin Proposition C" twice (ids 53505 and 53561). The
+    results have "... - Full Purpose" and "... - Limited Purpose".
+  - The ESD propositions are "Travis County ESD No. 9 Proposition A" twice. The results have
+    "... (Existing)" and "... (To Be Annexed)".
+
+  Each results title fits both CVR races, and the CVR has `<Redacted>` in Precinct, Batch and
+  Ballot Style, so `cmp_most_shared` has no precincts to decide by. Two more contests are named
+  with words inside or a plural: "Hidden Lakes MUD No. 1, Board of Directors" vs the CVR's "...
+  No. 1 of Travis County, Board of Directors", and "Williamson-Travis Counties MUD No. 1,
+  Directors" vs "..., Director". The 64 results rows and 97 CVR rows of these contests stayed on
+  one side only. Two passes now run after the others:
+  - **`cmp_pair_alike`:** when n contests of each side all fit each other (every pair
+    `cmp_title_fits`), first pair any contest with the one whose choice totals all agree, if
+    only one does, both ways (`cmp_totals_equal`). Pair the rest in file order, as the first pass
+    pairs repeated exact names, so a real difference still shows as a difference.
+  - **`cmp_pair_by_choices`:** a contest left pairs with the other side's when both have the same
+    two or more choices, no other contest of either side has those choices (so For / Against
+    propositions never pair this way), and the titles begin with the same word.
+  - Travis G26, CVR vs `G26_detailxml.zip`: 471 match, 0 differ, none on one side only (was 428 /
+    0 / 64 / 97). Against the ES&S text export: 823 / 0 / 0, as before.
+  - Smoke test `rescmpgroup`. The ESD case lists the CVR's races the other way, so only
+    agreeing totals pair it right. The Austin case's second pair differs by one vote and pairs in
+    order. Two For / Against propositions with different titles stay apart.
 - **Primary contests named with their party another way (1.6, 2026-10-30):** a Clarity
   combined primary (Tarrant, Hunt) titles both parties' contests alike ("United States Senator")
   and puts the party on the choices (party="REP"); a Hart CVR titles them "REP United States
@@ -1407,6 +1432,93 @@ other G25 files are the 20 vote-center reports.
   - **Old and new `data_check` builds:**
     - **The 30 Paper Capture results PDFs and Angelina's G24 scan:** only the 8 forms change.
     - **The 27 files whose page image now reads differently:** all load as before.
+
+### ES&S precinct text export (done 2026-12-03)
+
+ES&S Electionware's fixed-width results export. Two files are known:
+
+- Travis County's "Precinct_Text_Groups6.txt" for G26, from an open records request.
+- Bexar County's "G20 ... by Precinct Text File (TXT)". Bexar also published its layout
+  ("Summary_Text_Group file layout").
+
+Neither loaded before.
+
+- **The layout:** one line of 263 characters for each contest × choice × precinct. Columns are
+  0-based, in characters (Bexar's lines with an "ñ" are 264 bytes):
+
+  | Columns | Field |
+  |---|---|
+  | [0,4) | contest id |
+  | [4,7) | choice id |
+  | [7,11) | precinct sequence |
+  | [11,17) | total |
+  | [17,101) | 14 result groups × 6 digits |
+  | [101,104) | party ("NON" = none) |
+  | [104,111) | district code |
+  | [111,167) | contest name, **56 characters** |
+  | [167,205) | choice name |
+  | [205,235) | precinct |
+  | [235,260) | district |
+  | [260,262) | Vote For |
+  | [262] | "Y" = a proposition |
+
+  - Special lines: REGISTERED VOTERS - TOTAL, BALLOTS CAST - TOTAL (by group) and BALLOTS CAST -
+    BLANK. Each contest has OVER VOTES and UNDER VOTES lines, which Clarity's XML lacks.
+  - The lines are sorted by contest id.
+- **What the file does not say:**
+  - **The groups' names.** Travis uses 5: Mail, Early Voting, Election Day, EV Provisional, ED
+    Provisional. Bexar uses 3, in another order: Election Day, Absentee, Early Voting. So they
+    show as "Group 1".."Group N", for the highest group with a count, and a note says so.
+  - **Long contest names in full.** A name that fills 55+ characters may be cut: 12 in Travis G26
+    and 13 in Bexar G20. A note names the count and the first one.
+  - **Some suffixes.** Travis's names also drop endings the results keep: "City of Austin
+    Proposition C" for both "- Full Purpose" and "- Limited Purpose", and "Travis County ESD
+    No. 4 Proposition A" for "(Existing)" and "(To Be Annexed)".
+- **Reading (`parse_ess_text`):**
+  - Sniffed by its first line: 236+ characters, with the first 101 all digits.
+    - A scan of 1,675 text and CSV files under Election_Results, Election_CVRs and the Travis
+      library found only these two.
+  - Two passes over the lines. The first finds the groups in use. The second builds the
+    contests, choices, counts, registered voters, ballots by group and blank ballots.
+  - A precinct with no REGISTERED VOTERS line has 0 registered voters. Bexar G20 has 59 such
+    precincts, all with no ballots; 19 others list 0.
+  - Errors: a malformed line fails with its line number, and contest ids that go backwards
+    fail the file.
+  - `format_rank` gives it 2, so Clarity's XML or XLS is shown over it.
+- **Cross-checks with Clarity files:**
+  - **Names:** a result whose `formats` has `EE_RES_FMT_ESS_TEXT` marks its rows `cut`.
+    `titles_pair` then pairs its title with a full one when:
+    - its 55+ characters begin the full title, or
+    - the full title is it plus words at the end (`cmp_title_extends`).
+
+    In-order alignment pairs the repeated short names correctly.
+  - **Vote types:** with no vote-type names in common, `map_groups_by_totals` matches each group
+    to the vote type with the same vote total over the paired contests, when exactly one has
+    it. The precinct-by-vote-type check then runs, and a note lists the matches.
+  - Files without the text format are compared as before.
+- **Checked:**
+  - **Travis G26, text alone:**
+    - 223 contests, 470 choices, 308 precincts and 5 groups.
+    - Registered 955,362 and ballots 554,229.
+    - Over/under votes for all 223 contests; blank ballots 3,359.
+  - **Text with `G26_detailxml.zip`:**
+    - Issues fell from 105 to 29, and none are precinct differences. A Python check had already
+      matched all 188,070 precinct × vote-type cells.
+    - Groups 1–5 matched Ballot by Mail .. ED Provisional, and over/under votes were taken for
+      221 contests.
+    - The 2 contests left are named differently in the two files: "Hidden Lakes MUD No. 1 of
+      Travis County, Board of Direct" vs "Hidden Lakes MUD No. 1, Board of Directors", and
+      "Williamson-Travis Counties MUD No. 1, Director" vs "..., Directors".
+  - **With all four Clarity zips:** one result, the same 29 issues.
+  - **Bexar G20:**
+    - 117 contests, 766 precincts, 3 groups (84,246 / 92,589 / 596,961).
+    - Registered 1,188,908 and ballots 773,796. Loads in 0.2 s.
+    - Its by-precinct PDF loads as 19,368 one-precinct summary contests, so it cannot be
+      cross-checked against it.
+  - **Compare, G26 CVR against the text export:** 823 match, 0 differ and nothing on one side.
+    Before `cmp_title_fits` took the cut-name rule, the cut Hidden Lakes title was left on
+    both sides (17 rows each). Against `G26_detailxml.zip` it is unchanged (428 / 0 / 64 / 97).
+  - **Smoke test `restxt`.**
 
 ## Implementation plan (proposed)
 

@@ -72,6 +72,15 @@ compound file to `EeXls_ReadAllSheetsMem`), and a voter-list and a Jefferson Cou
 - an older detail.xls with the sums in the candidate's own group, followed by bare "Ballot Oval
   Selection N" groups;
 - each alone and both together give each candidate the sum of its ovals, with no notes.
+`restxt` covers ES&S Electionware's fixed-width precinct text export (`parse_ess_text` in
+`src\ee_results.c`):
+- alone: result groups shown as "Group 1" and "Group 2" with a note, a contest name cut at 56
+  characters (noted), a proposition flag, over and under votes, a multi-byte name padded by
+  characters, and a precinct with no REGISTERED VOTERS line counted as 0;
+- with a Clarity detail.xml of the same election: the cut name and a name without the XML's
+  " - Full Purpose" pair with the XML's, the groups match the XML's vote types by their totals
+  (noted), over/under votes are taken from the text file, and nothing differs by precinct;
+- a line whose first 101 characters are not all digits fails with its line number.
 `resdom` covers Dominion Democracy Suite results (`src\ee_results_dom.c`):
 - an Election Summary Report saved as XML: the party on the title's second line is dropped, Vote
   For is worked out from the contest's figures ((votes + undervotes + overvotes) / ballots = 2), the
@@ -165,6 +174,12 @@ file name.
   Settlement Place 4", "School Board, Place 6" and "Lake Worth ISD School Board Place 6", as in
   Tarrant G24's Hart CVR), but not a title with two such partners or "Place 1" with "Council Place
   10";
+- two results titles that both fit the same two CVR titles (Travis G26's "City of Austin Proposition
+  C - Full Purpose" / "- Limited Purpose" and the CVR's two "City of Austin Proposition C") pair by
+  agreeing totals when the CVR lists them the other way, else in order, so a one-vote difference
+  shows as a difference; a title with words inside it ("Lakes MUD No. 1, Board of Directors" and
+  "Lakes MUD No. 1 of Example County, …") pairs by its candidates, which no other contest has, but
+  two For / Against propositions with different titles do not;
 - a Hart race labelled as sharing its title ("Mayor (Linda Martin …)", "Proposition A (Against …
   #1)") counts as its bare title and pairs with the results contest whose choices agree ("City of
   Euless - Mayor"), leaving the third city's Mayor unpaired;

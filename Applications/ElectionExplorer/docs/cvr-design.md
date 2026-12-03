@@ -44,12 +44,16 @@ voter-list window.
   cells are blank.
 - **"Vote for N" contests span multiple columns.** A contest that lets the voter
   pick several candidates uses one column per selection: the first column carries
-  the contest title and each additional column has a **blank** header. A
+  the contest title and each additional column has a **blank** header (or, in
+  Travis County's G26 CSV, the same title and contest id again). A
   continuation cell holds another selection or `undervote`. The loader attributes
-  these blank columns to the contest — see
+  these columns to the contest — see
   [Multi-column contests](#multi-column-contests-vote-for-n). **A repeated identical
-  title is a *different* race, not a continuation** — verified against the official
-  results (see that section).
+  title without an id is a *different* race, not a continuation**, and a repeat with
+  the id is one contest only when ballots fill its columns together — both verified
+  against official results (see that section).
+- **The header row may be unquoted** (Travis County G26 CSV), splitting titles that
+  contain commas — see [Unquoted header row](#unquoted-header-row-travis-county-g26).
 
 ## Decisions (resolved 2026-09-18)
 
@@ -148,21 +152,73 @@ rest have a **blank** header. When building the header, `cvr_build_titles`:
   suffix** — the race is listed once with the selections drawn from
   `{ c : col_group[c] == title_col }`.
 
-**Only a blank header marks a continuation.** A title that repeats verbatim on the
-next column is a *separate* race, not a continuation. This was confirmed against the
-official Travis County results for `L26 CVR.xlsx`
+**A repeated title without a contest id is a separate race.** A title that repeats
+verbatim on the next column, with no `(digits)` id, is not a continuation. This was
+confirmed against the official Travis County results for `L26 CVR.xlsx`
 (`results.enr.clarityelections.com/TX/Travis/126203/web.345435`): two adjacent
 identically-named "City of Bee Cave, City Councilmember at Large" columns are listed
 there as **two separate (Vote For 1) races**, whereas the blank-header contests are
 genuinely multi-seat — Village of Briarcliff Alderman = **Vote For 3** (3 columns),
 Ensenadas MUD Director Election = **Vote For 5** (5 columns), Ranch at Cypress Creek
-MUD No. 1 Directors = **Vote For 2** (2 columns). So repeated titles stay as
-distinct columns/groups; only blank headers merge.
+MUD No. 1 Directors = **Vote For 2** (2 columns).
 
-The blank-only derivation runs on every file's header, so the multi-file
-identical-schema check still accepts matching layouts. The N selections remain N
-sortable/copyable columns (the user confirmed one column per selection, not a merged
-cell).
+**A title repeated with its contest id is settled by the ballots** (added
+2026-12-03). Travis County's G26 CVR (`G26_CVR_11.13.26.csv`, from an open records
+request) has no blank continuations: each seat of a multi-seat contest repeats the
+title and id, e.g. `Wells Branch Community Library District Board of Trustees (54581)`
+three times. All 12 such contests there have exactly as many columns as the Ballot
+Detail Listing's "Vote For", and every ballot with the contest fills all of them
+(`undervote` included). But DeKalb County IL's 2022 primary repeats
+`FOR UNITED STATES SENATOR (150)` and four other titles with the same id once per
+party, and no ballot fills both. So `cvr_build_titles` (with `repeat_id_seats`, which
+only the ES&S file loader passes) treats the repeats as continuations at first, and
+`cvr_settle_repeat_runs` checks every ballot once loading ends. When some ballot fills
+two columns of a run they stay one contest's seats (titles `… (54581) (2)`, `(3)`).
+When none does, each column becomes its own contest again with the plain title. The
+Hart and Dominion builders (`EeCvr_BuildBegin`) never merge repeated titles. A scan of
+every ES&S CVR on hand (104 files) found repeated title + id runs only in G26 (12, all
+seats) and DeKalb (5, all party races).
+
+The derivation runs on every file's header, so the multi-file identical-schema check
+still accepts matching layouts. The N selections remain N sortable/copyable columns
+(the user confirmed one column per selection, not a merged cell). The export writes a
+blank header for every continuation column, so a re-import groups the same way.
+
+## Unquoted header row (Travis County G26)
+
+`G26_CVR_11.13.26.csv` writes its header row **without quotes**, so the 112 contest
+names that contain a comma are split into several cells. `Travis Central Appraisal
+District, Travis County, Board of Directors, Place 2 (54404)` reads as four cells, and
+the 260 real columns read as 408. The ballot rows are quoted correctly (`"Zohaib
+""Zo"" Qadri (EC128)"`) and padded with blank cells to 408. Read as written, every
+title after the first split name is shifted left of its votes. For example, Brian Peña
+(Appraisal District Place 2) showed under a piece of a Court of Appeals title.
+
+`cvr_rejoin_header` (called by `cvr_row_sink` before the header is set up or compared)
+joins a cell to the cells after it with `,` when:
+- the cell has no contest id;
+- each following piece starts with a space, as the text after `", "` does;
+- and the last piece ends with a contest id (` (digits)`, three digits or more).
+
+A cell is never joined to a key column. A properly quoted header, or one without ids,
+is left as it is. The one title in G26 without an id, `Travis County ESD No. 4
+Proposition A` (the results' "(To Be Annexed)" race, 91 For / 28 Against), is followed
+by a cell that does not start with a space, so it stays a column of its own.
+`append_data_row` counts any ballot with a value in the padding past the rebuilt
+width. The load note shown after loading (`EeCvrTable.load_note`) says how many names
+were rejoined, the cell and column counts, and warns if any ballot had such a value
+(none in G26).
+
+Validation of G26 with the repaired header (2026-12-03):
+- All 223 contests tally exactly to the official `G26_summary.zip`.
+- 554,229 rows carry U.S. Senator, which equals ballots cast. The other 14,482 rows
+  are second cards.
+- Compare with `G26_detailxml.zip`: 428 match and 0 differ. The rows left on one side
+  are races whose titles differ (Austin Propositions C–J "- Full / Limited Purpose",
+  ESD 4 / 9 / 10 "(Existing)" / "(To Be Annexed)", Hidden Lakes MUD No. 1 "of Travis
+  County", Williamson-Travis MUD No. 1 "Director(s)").
+- The CVR's over and under votes equal those in the county's ES&S
+  `Precinct_Text_Groups6.txt` for all 217 contests with votes.
 
 ## Frozen vs scrolling columns
 

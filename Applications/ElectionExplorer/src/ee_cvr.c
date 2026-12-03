@@ -324,6 +324,29 @@ static BOOL wstr_blank(const wchar_t *s)
     return TRUE;
 }
 
+/* TRUE if @p s ends with an ES&S contest id: " (digits)", trailing spaces allowed
+ * ("Governor (54224)"). A choice code such as "(EC12)" or a "(2)" display suffix on
+ * a title is not one: the id needs at least three digits. */
+static BOOL wstr_has_contest_id(const wchar_t *s)
+{
+    size_t n = (s != NULL) ? wcslen(s) : 0;
+    size_t k;
+    while (n > 0 && (s[n - 1] == L' ' || s[n - 1] == L'\t'))
+    {
+        n--;
+    }
+    if (n < 6 || s[n - 1] != L')')
+    {
+        return FALSE;
+    }
+    k = n - 1;
+    while (k > 0 && s[k - 1] >= L'0' && s[k - 1] <= L'9')
+    {
+        k--;
+    }
+    return (n - 1 - k) >= 3 && k >= 2 && s[k - 1] == L'(' && s[k - 2] == L' ';
+}
+
 /*
  * Build the effective column titles and contest grouping from a raw header row.
  *
@@ -335,12 +358,21 @@ static BOOL wstr_blank(const wchar_t *s)
  * Phase 2 can tabulate a race across all of its columns without parsing the display
  * suffix. Titled columns (and the leading key columns) get col_group[i] == i.
  *
- * Only a blank header marks a continuation. A title that merely repeats verbatim is
- * a DISTINCT race, not a continuation: Travis County's L26 lists "City of Bee Cave,
- * City Councilmember at Large" on two adjacent columns, and the official Clarity
+ * A blank header marks a continuation. A title that repeats verbatim WITHOUT an id
+ * is a DISTINCT race: Travis County's L26 lists "City of Bee Cave, City
+ * Councilmember at Large" (no id) on two adjacent columns, and the official Clarity
  * results show these as two separate single-winner (Vote For 1) races. (By contrast
  * the blank-header contests there are genuinely multi-seat: Briarcliff Alderman =
  * Vote For 3, Ensenadas Director Election = Vote For 5.)
+ *
+ * A title repeated WITH its contest id can be either, so with @p repeat_id_seats the
+ * repeats are made continuations here and EeCvr_LoadFromFiles settles each run from
+ * the ballots (cvr_settle_repeat_runs): Travis County's G26 lists "Wells Branch
+ * Community Library District Board of Trustees (54581)" on three columns that each
+ * ballot fills together -- one Vote For 3 race, as the Ballot Detail Listing and the
+ * official results say -- while DeKalb County IL's 2022 primary lists "FOR UNITED
+ * STATES SENATOR (150)" twice, once per party, and no ballot fills both. Without
+ * @p repeat_id_seats (the Hart and Dominion builders) such repeats stay distinct.
  *
  * On success *out_titles / *out_group are heap arrays of length @p ncells that the
  * caller owns (free each title, then both arrays). On failure everything is freed
@@ -348,6 +380,7 @@ static BOOL wstr_blank(const wchar_t *s)
  */
 static BOOL cvr_build_titles(const char *const *cells,
                              uint32_t ncells,
+                             BOOL repeat_id_seats,
                              wchar_t ***out_titles,
                              uint32_t **out_group)
 {
@@ -376,9 +409,12 @@ static BOOL cvr_build_titles(const char *const *cells,
         {
             goto oom;
         }
-        /* Continuation of the current contest: a blank header only. A repeated
-         * identical title is a distinct race (confirmed against official results). */
-        is_cont = have_title && wstr_blank(w);
+        /* Continuation of the current contest: a blank header, or (for now; the
+         * ballots settle it) the same title repeated with its contest id. A repeated
+         * identical title with no id is a distinct race (L26). */
+        is_cont = have_title &&
+                  (wstr_blank(w) || (repeat_id_seats && wstr_has_contest_id(w) &&
+                                     wcscmp(w, titles[last_title]) == 0));
         if (!is_cont)
         {
             /* A titled column, or a leading blank before any contest: its own group. */
@@ -434,7 +470,160 @@ typedef struct CvrLoadCtx
     wchar_t *err;
     size_t errcch;
     BOOL failed;
+    uint32_t header_joined;  /* contest names rejoined in this file's header */
+    uint32_t header_raw;     /* the header's cell count before the rejoin */
+    uint32_t overflow_rows;  /* rows with a value past the rejoined header's width */
+    uint8_t **repeat_out;    /* receives the repeated-title continuation flags */
 } CvrLoadCtx;
+
+/* UTF-8 twin of wstr_has_contest_id: ends with " (digits)", three digits or more. */
+static BOOL str_has_contest_id(const char *s)
+{
+    size_t n = (s != NULL) ? strlen(s) : 0;
+    size_t k;
+    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t'))
+    {
+        n--;
+    }
+    if (n < 6 || s[n - 1] != ')')
+    {
+        return FALSE;
+    }
+    k = n - 1;
+    while (k > 0 && s[k - 1] >= '0' && s[k - 1] <= '9')
+    {
+        k--;
+    }
+    return (n - 1 - k) >= 3 && k >= 2 && s[k - 1] == '(' && s[k - 2] == ' ';
+}
+
+/* TRUE if a UTF-8 header cell is a piece of a contest name split at a comma: it
+ * starts with a space and is not blank. */
+static BOOL str_is_split_piece(const char *s)
+{
+    const char *p;
+    if (s == NULL || s[0] != ' ')
+    {
+        return FALSE;
+    }
+    for (p = s; *p != '\0'; p++)
+    {
+        if (*p != ' ' && *p != '\t')
+        {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+/* The last cell of the contest name that starts at header cell @p i, when that name
+ * was split at its commas; @p i when it was not. A split name is a cell that has no
+ * contest id, followed by pieces that each start with a space (the text after a
+ * ", "), the last of which ends with the contest id: "United States
+ * Representative" + " District 10 (54210)". */
+static uint32_t cvr_split_name_end(const char *const *cells, uint32_t ncells, uint32_t i)
+{
+    const char *c = cells[i];
+    uint32_t j;
+    if (c == NULL || c[0] == '\0' || c[0] == ' ' || str_has_contest_id(c))
+    {
+        return i;
+    }
+    for (j = i + 1; j < ncells && str_is_split_piece(cells[j]); j++)
+    {
+        if (str_has_contest_id(cells[j]))
+        {
+            wchar_t *w = utf8_to_wide_alloc(c);
+            BOOL key = (w == NULL) || cvr_is_key_header(w);
+            free(w);
+            return key ? i : j;
+        }
+    }
+    return i;
+}
+
+/*
+ * Rejoin contest names that an unquoted header row split at their commas.
+ *
+ * Travis County's G26 CVR (an ES&S CSV export, 11/13/26) writes the header row
+ * without quotes, so "Travis Central Appraisal District, Travis County, Board of
+ * Directors, Place 2 (54404)" reads as four cells; its ballot rows are quoted
+ * correctly and padded with blank cells to the header's split width. Every title
+ * there ends with its contest id and every piece after a comma starts with a space,
+ * so the pieces are rejoined with "," -- 408 cells become 260 columns, which is the
+ * ballots' real width. A cell is only joined to the ones after it when the run ends
+ * in a contest id, so a properly quoted header (or one with no ids) is untouched.
+ *
+ * On success *out_cells is a heap array of *out_n heap strings (free each, then
+ * the array), or NULL when nothing was joined; *out_joined counts the rejoined
+ * names. Returns FALSE only on OOM.
+ */
+static BOOL cvr_rejoin_header(const char *const *cells,
+                              uint32_t ncells,
+                              char ***out_cells,
+                              uint32_t *out_n,
+                              uint32_t *out_joined)
+{
+    char **out;
+    uint32_t i, m = 0, joined = 0;
+
+    *out_cells = NULL;
+    *out_n = ncells;
+    *out_joined = 0;
+    for (i = 0; i < ncells; i++)
+    {
+        uint32_t j = cvr_split_name_end(cells, ncells, i);
+        if (j > i)
+        {
+            joined++;
+            i = j;
+        }
+    }
+    if (joined == 0)
+    {
+        return TRUE;
+    }
+    out = (char **)calloc(ncells, sizeof(char *));
+    if (out == NULL)
+    {
+        return FALSE;
+    }
+    for (i = 0; i < ncells; i++)
+    {
+        uint32_t j = cvr_split_name_end(cells, ncells, i);
+        size_t len = 1;
+        uint32_t k;
+        for (k = i; k <= j; k++)
+        {
+            len += strlen(cells[k] != NULL ? cells[k] : "") + 1;
+        }
+        out[m] = (char *)malloc(len);
+        if (out[m] == NULL)
+        {
+            for (k = 0; k < m; k++)
+            {
+                free(out[k]);
+            }
+            free(out);
+            return FALSE;
+        }
+        out[m][0] = '\0';
+        for (k = i; k <= j; k++)
+        {
+            if (k > i)
+            {
+                StringCchCatA(out[m], len, ",");
+            }
+            StringCchCatA(out[m], len, cells[k] != NULL ? cells[k] : "");
+        }
+        m++;
+        i = j;
+    }
+    *out_cells = out;
+    *out_n = m;
+    *out_joined = joined;
+    return TRUE;
+}
 
 static BOOL ensure_rows(EeCvrTable *t)
 {
@@ -495,10 +684,28 @@ static BOOL establish_header(CvrLoadCtx *ctx, const char *const *cells, uint32_t
         cvr_set_err(ctx->err, ctx->errcch, L"The CVR file has an empty header row.");
         return FALSE;
     }
-    if (!cvr_build_titles(cells, ncells, &t->col_titles, &t->col_group))
+    if (!cvr_build_titles(cells, ncells, TRUE, &t->col_titles, &t->col_group))
     {
         cvr_set_err(ctx->err, ctx->errcch, L"Out of memory.");
         return FALSE;
+    }
+    /* Mark the continuations that came from a repeated title + id (not a blank
+     * header), for cvr_settle_repeat_runs once every ballot is loaded. */
+    if (ctx->repeat_out != NULL)
+    {
+        uint32_t i;
+        uint8_t *rf = (uint8_t *)calloc(ncells, 1);
+        if (rf == NULL)
+        {
+            cvr_set_err(ctx->err, ctx->errcch, L"Out of memory.");
+            return FALSE;
+        }
+        for (i = 0; i < ncells; i++)
+        {
+            rf[i] = (uint8_t)(t->col_group[i] != i && cells[i] != NULL && cells[i][0] != '\0');
+        }
+        free(*ctx->repeat_out);
+        *ctx->repeat_out = rf;
     }
     t->ncols = ncells;
     t->frozen_count = 0;
@@ -533,7 +740,7 @@ BOOL EeCvr_BuildBegin(EeCvrTable *t,
         return FALSE;
     }
     EeCvr_Clear(t);
-    if (!cvr_build_titles(header_cells, ncells, &t->col_titles, &t->col_group))
+    if (!cvr_build_titles(header_cells, ncells, FALSE, &t->col_titles, &t->col_group))
     {
         return FALSE;
     }
@@ -566,7 +773,7 @@ static BOOL header_matches(CvrLoadCtx *ctx, const char *const *cells, uint32_t n
     }
     /* Derive the same effective titles as the first file so a matching "vote for N"
      * layout is accepted (blank continuation columns line up identically). */
-    if (!cvr_build_titles(cells, ncells, &titles, &group))
+    if (!cvr_build_titles(cells, ncells, TRUE, &titles, &group))
     {
         return FALSE;
     }
@@ -681,6 +888,20 @@ static BOOL cvr_store_row(EeCvrTable *t,
 
 static BOOL append_data_row(CvrLoadCtx *ctx, const char *const *cells, uint32_t ncells)
 {
+    /* After a header rejoin the rows still carry the split width's blank padding;
+     * count any row with a value out there, which the rejoin would have dropped. */
+    if (ctx->header_joined > 0 && ncells > ctx->t->ncols)
+    {
+        uint32_t c;
+        for (c = ctx->t->ncols; c < ncells; c++)
+        {
+            if (cells[c] != NULL && cells[c][0] != '\0')
+            {
+                ctx->overflow_rows++;
+                break;
+            }
+        }
+    }
     return cvr_store_row(ctx->t, cells, ncells, TRUE, ctx->err, ctx->errcch);
 }
 
@@ -700,19 +921,42 @@ static BOOL cvr_row_sink(void *vctx, const char *const *cells, uint32_t ncells)
 
     if (!ctx->got_header)
     {
+        char **joined = NULL;
+        uint32_t nj = ncells;
+        BOOL ok;
+        uint32_t k;
         if (ncells == 0)
         {
             return TRUE; /* skip a leading blank row */
         }
-        if (ctx->is_first_file)
+        if (!cvr_rejoin_header(cells, ncells, &joined, &nj, &ctx->header_joined))
         {
-            if (!establish_header(ctx, cells, ncells))
-            {
-                ctx->failed = TRUE;
-                return FALSE;
-            }
+            cvr_set_err(ctx->err, ctx->errcch, L"Out of memory.");
+            ctx->failed = TRUE;
+            return FALSE;
         }
-        else if (!header_matches(ctx, cells, ncells))
+        ctx->header_raw = ncells;
+        if (joined != NULL)
+        {
+            cells = (const char *const *)joined;
+            ncells = nj;
+        }
+        ok = ctx->is_first_file ? establish_header(ctx, cells, ncells)
+                                : header_matches(ctx, cells, ncells);
+        if (joined != NULL)
+        {
+            for (k = 0; k < nj; k++)
+            {
+                free(joined[k]);
+            }
+            free(joined);
+        }
+        if (!ok && ctx->is_first_file)
+        {
+            ctx->failed = TRUE;
+            return FALSE;
+        }
+        if (!ok)
         {
             wchar_t msg[400];
             StringCchPrintfW(msg,
@@ -786,6 +1030,99 @@ static BOOL cvr_multi_prog(const EeLoadProgress *pr, void *user)
     return (w->fn != NULL) ? w->fn(&o, w->user) : TRUE;
 }
 
+/*
+ * Settle each run of a title repeated with its contest id (marked in @p repeat by
+ * establish_header; cvr_build_titles made them continuations for now). When some
+ * ballot fills two of the run's columns they are the seats of one "vote for N"
+ * contest (Travis County G26: every ballot with "Wells Branch ... (54581)" fills all
+ * three). When no ballot does, they are separate races that share a title and id
+ * (DeKalb County IL 2022 primary: "FOR UNITED STATES SENATOR (150)" once per party):
+ * each column becomes its own contest again, with the plain title. Returns FALSE
+ * only on OOM.
+ */
+static BOOL cvr_settle_repeat_runs(EeCvrTable *t, const uint8_t *repeat)
+{
+    uint32_t *run_of = NULL; /* column -> run (its title column) + 1, 0 = none */
+    uint32_t *last_row = NULL;
+    uint8_t *cnt = NULL;
+    uint8_t *seats = NULL;
+    uint32_t c, r;
+    BOOL any = FALSE, ok = FALSE;
+
+    for (c = 0; c < t->ncols; c++)
+    {
+        any = any || repeat[c] != 0;
+    }
+    if (!any)
+    {
+        return TRUE;
+    }
+    run_of = (uint32_t *)calloc(t->ncols, sizeof(uint32_t));
+    last_row = (uint32_t *)malloc((size_t)t->ncols * sizeof(uint32_t));
+    cnt = (uint8_t *)calloc(t->ncols, 1);
+    seats = (uint8_t *)calloc(t->ncols, 1);
+    if (run_of == NULL || last_row == NULL || cnt == NULL || seats == NULL)
+    {
+        goto done;
+    }
+    for (c = 0; c < t->ncols; c++)
+    {
+        last_row[c] = UINT32_MAX;
+        if (repeat[c])
+        {
+            run_of[c] = t->col_group[c] + 1;
+            run_of[t->col_group[c]] = t->col_group[c] + 1;
+        }
+    }
+    for (r = 0; r < t->nrows; r++)
+    {
+        uint32_t e;
+        for (e = t->row_start[r]; e < t->row_start[r + 1]; e++)
+        {
+            uint32_t g = run_of[t->ent_col[e]];
+            if (g == 0)
+            {
+                continue;
+            }
+            g--;
+            if (last_row[g] != r)
+            {
+                last_row[g] = r;
+                cnt[g] = 0;
+            }
+            if (++cnt[g] >= 2)
+            {
+                seats[g] = 1;
+            }
+        }
+    }
+    for (c = 0; c < t->ncols; c++)
+    {
+        uint32_t g = t->col_group[c];
+        if (repeat[c] && !seats[g])
+        {
+            size_t n = wcslen(t->col_titles[g]) + 1;
+            wchar_t *d = (wchar_t *)malloc(n * sizeof(wchar_t));
+            if (d == NULL)
+            {
+                goto done;
+            }
+            StringCchCopyW(d, n, t->col_titles[g]);
+            free(t->col_titles[c]);
+            t->col_titles[c] = d;
+            t->col_group[c] = c;
+        }
+    }
+    ok = TRUE;
+
+done:
+    free(run_of);
+    free(last_row);
+    free(cnt);
+    free(seats);
+    return ok;
+}
+
 EeLoadStatus EeCvr_LoadFromFiles(const wchar_t *const *paths,
                                  int count,
                                  EeCvrTable *out,
@@ -799,6 +1136,9 @@ EeLoadStatus EeCvr_LoadFromFiles(const wchar_t *const *paths,
     CvrMultiProg mp;
     EeLoadProgressFn eff_fn = NULL;
     void *eff_user = NULL;
+    uint32_t joined = 0, raw = 0, overflow = 0;
+    const wchar_t *joined_leaf = NULL;
+    uint8_t *repeat = NULL; /* repeated-title continuation flags (establish_header) */
 
     if (paths == NULL || out == NULL || count <= 0)
     {
@@ -829,6 +1169,7 @@ EeLoadStatus EeCvr_LoadFromFiles(const wchar_t *const *paths,
         ctx.path_leaf = path_leaf(paths[f]);
         ctx.err = error_message;
         ctx.errcch = error_cch;
+        ctx.repeat_out = &repeat;
         mp.f = f;
 
         if (path_has_ext(paths[f], L".xlsx"))
@@ -856,20 +1197,30 @@ EeLoadStatus EeCvr_LoadFromFiles(const wchar_t *const *paths,
                                 error_cch);
         }
         mp.rows_base = out->nrows; /* cumulative rows actually stored so far */
+        if (f == 0 && ctx.header_joined > 0)
+        {
+            joined = ctx.header_joined;
+            raw = ctx.header_raw;
+            joined_leaf = ctx.path_leaf;
+        }
+        overflow += ctx.overflow_rows;
         if (ctx.failed)
         {
             EeCvr_Clear(out);
+            free(repeat);
             return EeLoadStatus_Error;
         }
         if (s == EeLoadStatus_Cancelled)
         {
             EeCvr_Clear(out);
+            free(repeat);
             cvr_set_err(error_message, error_cch, L"Load cancelled.");
             return EeLoadStatus_Cancelled;
         }
         if (s != EeLoadStatus_Ok)
         {
             EeCvr_Clear(out);
+            free(repeat);
             return EeLoadStatus_Error;
         }
     }
@@ -877,8 +1228,48 @@ EeLoadStatus EeCvr_LoadFromFiles(const wchar_t *const *paths,
     if (out->ncols == 0)
     {
         EeCvr_Clear(out);
+        free(repeat);
         cvr_set_err(error_message, error_cch, L"No Cast Vote Record data was found.");
         return EeLoadStatus_Error;
+    }
+    if (repeat != NULL && !cvr_settle_repeat_runs(out, repeat))
+    {
+        EeCvr_Clear(out);
+        free(repeat);
+        cvr_set_err(error_message, error_cch, L"Out of memory.");
+        return EeLoadStatus_Error;
+    }
+    free(repeat);
+    if (joined > 0)
+    {
+        /* Say what the rejoin did, so a reader knows the columns were rebuilt. */
+        const size_t cch = 900;
+        wchar_t *note = (wchar_t *)malloc(cch * sizeof(wchar_t));
+        if (note != NULL)
+        {
+            StringCchPrintfW(note,
+                             cch,
+                             L"The header row of \"%s\" is not quoted, so %u contest names "
+                             L"that contain a comma were split at their commas (%u header "
+                             L"cells). Election Explorer rejoined them (each piece after a "
+                             L"comma starts with a space, and the name ends with its contest "
+                             L"id), giving %u columns.",
+                             (joined_leaf != NULL) ? joined_leaf : L"(unknown)",
+                             joined,
+                             raw,
+                             out->ncols);
+            if (overflow > 0)
+            {
+                wchar_t more[300];
+                StringCchPrintfW(more,
+                                 ARRAYSIZE(more),
+                                 L"\n\nWarning: %u ballot rows have a value past the last "
+                                 L"rejoined column. Those values were not loaded.",
+                                 overflow);
+                StringCchCatW(note, cch, more);
+            }
+            out->load_note = note;
+        }
     }
     return EeLoadStatus_Ok;
 }

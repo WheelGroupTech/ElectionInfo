@@ -30,6 +30,62 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-12-03 — Compare: titles that fit alike pair by totals, then in order; titles with words inside pair by candidates
+- **What:** In Compare, races that one file names alike and the other tells apart now pair. Travis County's G26 CVR names Austin's Propositions C–J and its ESD propositions alike, once for each of two races. The results add " - Full Purpose" / " - Limited Purpose" and " (Existing)" / " (To Be Annexed)". Each results title fit both CVR races, and the CVR's precincts are redacted, so none paired. Now, when n contests of each side all fit each other, a contest pairs with the one whose choice totals all agree if only one does. The rest pair in file order, as repeated exact names already do, so a real difference shows as one. A contest whose titles differ inside ("Hidden Lakes MUD No. 1, Board of Directors" vs "... No. 1 of Travis County, Board of Directors") or by a plural ("Directors" / "Director") pairs when both have the same candidates and no other contest has them.
+- **Where:** `src/ee_results.c` `cmp_totals_equal`, `cmp_pair_alike`, `cmp_same_choices`, `cmp_count_same_choices`, `cmp_first_word_same` and `cmp_pair_by_choices` (new), called at the end of `EeResults_Compare`'s pairing. `test/smoke_load.c` `test_results_compare_groups` (tag `rescmpgroup`, a new block); `test/README.md`.
+- **Checked:**
+  - Windows Release x64 builds with no warnings, and the Windows smoke test passes.
+  - Travis G26 CVR vs `G26_detailxml.zip`: 471 match, 0 differ, none on one side only (was 428 / 0 / 64 / 97).
+  - Old vs new `data_check compare` over the 51 elections with CVRs in the 2026-11-17 backup crosscheck: 48 identical. In the other 3, the only changes are new correct pairings:
+    - Collin G20: "Councilmember, Place No. 3 CITY OF MURPHY" vs the CVR's misspelled "MURHY", 3 rows now match.
+    - Tarrant G22: "Benbrook Library Board of Trustees" vs "Benbrook Library District Board of Trustees", 4 match; Over Votes 1 vs 2 now shows as a difference.
+    - Tarrant G25: ESD No. 1 Proposition A's two contests vs the CVR's "(Against … #1)" / "(#2)", paired by totals, 6 match.
+- **Details:** [election-results-design.md, "Titles that fit alike, and titles with words inside"](docs/election-results-design.md).
+
+### 2026-12-03 — Results: ES&S precinct text export
+- **What:** File → Load Election Results now reads ES&S Electionware's fixed-width precinct text export: one 263-character line per contest, choice and precinct. Two files are known, Travis County's G26 `Precinct_Text_Groups6.txt` (open records) and Bexar County's G20 "by Precinct Text File"; neither loaded before. It gives every precinct by result group, with over and under votes. The file does not name its groups, so they show as "Group 1".."Group N", and it keeps 56 characters of a contest name. Notes in the Load Summary say both. Loaded with the county's Clarity files, the XML is shown and the text file is checked against it:
+  - a cut name, or one without the results' ending (" - Full Purpose", " (To Be Annexed)"), pairs with the full one;
+  - the groups match the vote types with the same vote totals, so the counts are compared precinct by precinct;
+  - its over/under votes fill in what the XML lacks.
+
+  Compare pairs a cut name with the CVR's.
+- **Where:**
+  - `src/ee_results.c`:
+    - `parse_ess_text`, `ess_txt_line_ok` and helpers (new).
+    - `sniff_format`, `format_label`, `parse_buffer` and `format_rank` (2).
+    - `FlatRow.cut`, `title_shortens`, `titles_pair` (new), used by `rows_match` and `check_precincts`.
+    - `precinct_contests_pair` and `map_groups_by_totals` (new).
+    - `cmp_title_fits` (Compare).
+  - `src/ee_results.h`: `EE_RES_FMT_ESS_TEXT`.
+  - `main.c` `k_ResHelpLoading`, and `src/ui/ee_ui_help_text.h` (from `help_sync.py`).
+  - `test/smoke_load.c`: `test_results_ess_text` (tag `restxt`, new); `test/README.md`.
+- **Checked:**
+  - Windows Release x64 builds with no warnings, and the Windows smoke test passes.
+  - **Travis G26, text alone:** 223 contests, 470 choices, 308 precincts, registered 955,362, ballots 554,229, over/under for all 223 contests; it loads in about 0.2 s.
+  - **Text with `G26_detailxml.zip`:**
+    - Load Summary issues fell from 105 to 29, with no precinct differences. A separate script had matched all 188,070 precinct × vote-type cells.
+    - Groups 1–5 matched Ballot by Mail, Early Voting, Election Day, EV Provisional and ED Provisional.
+    - The 2 contests left are named differently in the two files (Hidden Lakes "of Travis County"; W-T MUD "Director" / "Directors").
+  - **Compare with the G26 CVR (text as the results):** 823 match, 0 differ, none on one side only (17 each way before `cmp_title_fits` took cut names: Hidden Lakes). Against `G26_detailxml.zip` it is unchanged (428 / 0 / 64 / 97).
+  - **Bexar G20:** 117 contests, 766 precincts, 3 groups, registered 1,188,908, ballots 773,796. Its 59 precincts with no REGISTERED VOTERS line count as 0.
+  - A scan of 1,675 text and CSV files on hand found no other file the new sniff takes. The cross-check rules apply only when a text export is loaded.
+- **Details:** [election-results-design.md, "ES&S precinct text export"](docs/election-results-design.md).
+
+### 2026-12-03 — ES&S CVR: unquoted header rejoined; repeated title + id seats
+- **What:** Travis County's G26 CVR CSV (open records, 11/13/26) writes its header row without quotes. The 112 contest names with a comma were split into several columns, so every title after the first one sat left of its votes. For example, Brian Peña's Appraisal District votes showed under a piece of a judicial race's title. The loader now rejoins those pieces: 408 header cells become the 260 real columns, and a note after loading says so. That file also repeats a multi-seat contest's title and id once per seat (`Wells Branch … (54581)` ×3). A run like that is now one "vote for N" contest when some ballot fills two of its columns. When none does, the columns stay separate races, as in DeKalb County IL's 2022 primary (one per party). A repeated title without an id is still a separate race (L26 Bee Cave).
+- **Where:**
+  - `src/ee_cvr.c`: `cvr_rejoin_header`, `cvr_split_name_end`, `str_has_contest_id`, `str_is_split_piece`, `wstr_has_contest_id`, `cvr_settle_repeat_runs` (new).
+  - Also in `src/ee_cvr.c`: `cvr_build_titles` (new `repeat_id_seats`; `EeCvr_BuildBegin` passes FALSE), `establish_header` (flags the repeated-title continuations), `cvr_row_sink`, `append_data_row` (counts values past the rebuilt width), and `EeCvr_LoadFromFiles` (settles the runs, writes `load_note`).
+  - `test/smoke_load.c`: `test_cvr_multiselect` (tag `cvrmulti`; adds a seats run and a party run), `test_cvr_unquoted_header` (tag `cvrjoin`, new).
+- **Checked:**
+  - Windows Release x64 builds, and the Windows smoke test passes; `ee_cvr.c` has no warnings at /W4.
+  - G26: 568,711 rows, 260 columns, 554,229 ballots (U.S. Senator rows = ballots cast).
+  - All 223 contests tally exactly to the official `G26_summary.zip`.
+  - Compare with `G26_detailxml.zip`: 428 match and 0 differ. The rows left on one side are races whose titles differ (Austin Props "- Full / Limited Purpose", ESD "(Existing) / (To Be Annexed)", two MUD names).
+  - The CVR's over and under votes equal the county's ES&S `Precinct_Text_Groups6.txt` in all 217 contests with votes.
+  - A header scan of all 104 ES&S CVRs on hand found rejoins and repeated title + id runs only in G26 and DeKalb. DeKalb's 5 party pairs stay separate, and L26's grouping is unchanged.
+- **Details:** [cvr-design.md, "Multi-column contests" and "Unquoted header row"](docs/cvr-design.md).
+
 ### 2026-11-29 — Hart CVR: races that share a title get their own columns
 - **What:** The Hart ZIP loader now keeps each race apart by the XML's contest `<Id>`, not by its title. Tarrant G20 has 14 local titles that each cover 2-5 cities' or ISDs' races (`Mayor` is Euless, Richland Hills, River Oaks, Trophy Club and White Settlement). Tarrant G25 has two `Tarrant County Emergency Services District No. 1 Proposition A`s. These used to merge into one column, which paired with no results contest (G20) or the wrong one (G25). A title with one Id keeps its name. A shared title adds the race's first candidate in natural order, write-ins aside: `Mayor (Linda Martin …)`. Races alike in that too are numbered by Id: `… Proposition A (Against … #1)`, `#2`. Compare reads the suffix back, pairing each race with the results contest whose choices agree. When several still fit, it takes the one whose district shares the most precincts, if no other shares as many. A PDF CVR Report has no contest Id, so PDF-only loads are unchanged.
 - **Where:**

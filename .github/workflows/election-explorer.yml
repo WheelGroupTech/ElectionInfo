@@ -387,11 +387,11 @@ jobs:
         run: |
           python3 -I test/help_sync.py --check
           ../Build/linux-x64-release/ElectionExplorer/election-explorer --selftest-help > help.txt
-          grep -qxF "help menu (voter list): Loading Voter Lists | Options | Filters | Reports | Export | Compare | About Election Explorer" help.txt
-          grep -qxF "help menu (voter roster): Loading Voter Rosters | Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
-          grep -qxF "help menu (Cast Vote Records): Loading Cast Vote Records | Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
-          grep -qxF "help menu (Election Results): Loading Election Results | Views and Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
-          grep -qxF "help menu (Audit Log): Loading Audit Logs | Views and Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
+          grep -qxF "help menu (voter list): Loading Voter Lists | Options | Filters | Reports | Export | Compare | Managing Windows | About Election Explorer" help.txt
+          grep -qxF "help menu (voter roster): Loading Voter Rosters | Options | Filters | Reports | Compare | Export | Managing Windows | About Election Explorer" help.txt
+          grep -qxF "help menu (Cast Vote Records): Loading Cast Vote Records | Options | Filters | Reports | Compare | Export | Managing Windows | About Election Explorer" help.txt
+          grep -qxF "help menu (Election Results): Loading Election Results | Views and Options | Filters | Reports | Compare | Export | Managing Windows | About Election Explorer" help.txt
+          grep -qxF "help menu (Audit Log): Loading Audit Logs | Views and Options | Filters | Reports | Compare | Export | Managing Windows | About Election Explorer" help.txt
           grep -qxF "== voter list: Help — Loading Voter Lists (1931 characters)" help.txt
           grep -qxF "  | Open Voter List (File menu, or Ctrl+O) opens a county voter-registration export: comma- or tab-delimited text (.csv, .txt) or an Excel workbook (.xlsx or .xls — if it has several sheets you pick one). Large lists load in the background with a progress bar and can be canceled." help.txt
           grep -qxF "  mac | Open Voter List (File menu, or Cmd-O) opens a county voter-registration export: comma- or tab-delimited text (.csv, .txt) or an Excel workbook (.xlsx or .xls — if it has several sheets you pick one). Large lists load in the background with a progress bar and can be canceled." help.txt
@@ -399,6 +399,23 @@ jobs:
           grep -qxF "  mac | Election Explorer → Settings… sets the zoom (the size of the list text) and the words that make a Hart task a test task (LAT, L&A, Test, Training, Logic; \"Pre-LAT\", \"PLAT\" and \"LAT2a\" match)." help.txt
           grep -qxF "== Audit Log: Help — Export (1043 characters)" help.txt
           grep -qxF "words no longer found: 0" help.txt
+      - name: Window menu self-test (its texts, state, close sets and arrangements)
+        run: |
+          ../Build/linux-x64-release/ElectionExplorer/election-explorer --selftest-windows > win.txt
+          grep -qxF "kinds: Voter List (data) | Voter Roster (data) | Cast Vote Record (data) | Election Results (data) | Audit Logs (data) | Report | Comparison |" win.txt
+          grep -qxF "short title: Election Explorer — big_county.csv" win.txt
+          grep -qxF "short title (no path in it): Precinct Report" win.txt
+          grep -qxF "menu (self = 5 of 12): Windows… | - | 1: Window_1 — Election Results | 2: Window_2 — Report | 3: Window_3 — Voter List | 4: Window_4 — Cast Vote Record | 5: Window_5 — Voter List (checked) | 6: Window_6 — Comparison | 7: Window_7 — Audit Logs | 8: Window_8 — Voter Roster | 9: Window_9 — Report | 10: Window_10 — Election Results | (2 more — choose Windows…) | - | Cascade | Tile Horizontally | Tile Vertically | Minimize All | - | Close All Voter List Windows | Close All But This" win.txt
+          grep -qxF "GTK item 1: _1: A__B list" win.txt
+          grep -qxF "GTK item 10: 1_0: Ten" win.txt
+          grep -qxF "menu (one window): numbered 1, more 0, self item 0, Close All Election Results Windows, others grayed, arrange on" win.txt
+          grep -qxF "menu (none listed): (no other windows), Close All of This Type Windows (grayed)" win.txt
+          grep -qxF "close all Voter List windows: 3 5 11" win.txt
+          grep -qxF "close all but 5: 11 windows" win.txt
+          grep -qxF "question: Close 11 Election Explorer windows? | Their loaded files are not changed; reopening a window loads its file again." win.txt
+          grep -qxF "cascade 3: (56,56 900x600) (28,28 900x600) (0,0 900x600)" win.txt
+          grep -qxF "tile horizontally 4: (0,0 600x400) (600,0 600x400) (0,400 600x400) (600,400 600x400)" win.txt
+          grep -qxF "tile vertically 5: (0,0 400x800) (400,0 400x400) (400,400 400x400) (800,0 400x400) (800,400 400x400)" win.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -761,11 +778,11 @@ jobs:
         run: |
           python3 -I test/help_sync.py --check
           "../Build/mac-universal-release/ElectionExplorer/Election Explorer.app/Contents/MacOS/Election Explorer" --selftest-help > help.txt
-          grep -qxF "help menu (voter list): Loading Voter Lists | Options | Filters | Reports | Export | Compare | About Election Explorer" help.txt
-          grep -qxF "help menu (voter roster): Loading Voter Rosters | Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
-          grep -qxF "help menu (Cast Vote Records): Loading Cast Vote Records | Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
-          grep -qxF "help menu (Election Results): Loading Election Results | Views and Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
-          grep -qxF "help menu (Audit Log): Loading Audit Logs | Views and Options | Filters | Reports | Compare | Export | About Election Explorer" help.txt
+          grep -qxF "help menu (voter list): Loading Voter Lists | Options | Filters | Reports | Export | Compare | Managing Windows | About Election Explorer" help.txt
+          grep -qxF "help menu (voter roster): Loading Voter Rosters | Options | Filters | Reports | Compare | Export | Managing Windows | About Election Explorer" help.txt
+          grep -qxF "help menu (Cast Vote Records): Loading Cast Vote Records | Options | Filters | Reports | Compare | Export | Managing Windows | About Election Explorer" help.txt
+          grep -qxF "help menu (Election Results): Loading Election Results | Views and Options | Filters | Reports | Compare | Export | Managing Windows | About Election Explorer" help.txt
+          grep -qxF "help menu (Audit Log): Loading Audit Logs | Views and Options | Filters | Reports | Compare | Export | Managing Windows | About Election Explorer" help.txt
           grep -qxF "== voter list: Help — Loading Voter Lists (1931 characters)" help.txt
           grep -qxF "  | Open Voter List (File menu, or Ctrl+O) opens a county voter-registration export: comma- or tab-delimited text (.csv, .txt) or an Excel workbook (.xlsx or .xls — if it has several sheets you pick one). Large lists load in the background with a progress bar and can be canceled." help.txt
           grep -qxF "  mac | Open Voter List (File menu, or Cmd-O) opens a county voter-registration export: comma- or tab-delimited text (.csv, .txt) or an Excel workbook (.xlsx or .xls — if it has several sheets you pick one). Large lists load in the background with a progress bar and can be canceled." help.txt
@@ -773,3 +790,20 @@ jobs:
           grep -qxF "  mac | Election Explorer → Settings… sets the zoom (the size of the list text) and the words that make a Hart task a test task (LAT, L&A, Test, Training, Logic; \"Pre-LAT\", \"PLAT\" and \"LAT2a\" match)." help.txt
           grep -qxF "== Audit Log: Help — Export (1043 characters)" help.txt
           grep -qxF "words no longer found: 0" help.txt
+      - name: Window menu self-test (its texts, state, close sets and arrangements)
+        run: |
+          "../Build/mac-universal-release/ElectionExplorer/Election Explorer.app/Contents/MacOS/Election Explorer" --selftest-windows > win.txt
+          grep -qxF "kinds: Voter List (data) | Voter Roster (data) | Cast Vote Record (data) | Election Results (data) | Audit Logs (data) | Report | Comparison |" win.txt
+          grep -qxF "short title: Election Explorer — big_county.csv" win.txt
+          grep -qxF "short title (no path in it): Precinct Report" win.txt
+          grep -qxF "menu (self = 5 of 12): Windows… | - | 1: Window_1 — Election Results | 2: Window_2 — Report | 3: Window_3 — Voter List | 4: Window_4 — Cast Vote Record | 5: Window_5 — Voter List (checked) | 6: Window_6 — Comparison | 7: Window_7 — Audit Logs | 8: Window_8 — Voter Roster | 9: Window_9 — Report | 10: Window_10 — Election Results | (2 more — choose Windows…) | - | Cascade | Tile Horizontally | Tile Vertically | Minimize All | - | Close All Voter List Windows | Close All But This" win.txt
+          grep -qxF "GTK item 1: _1: A__B list" win.txt
+          grep -qxF "GTK item 10: 1_0: Ten" win.txt
+          grep -qxF "menu (one window): numbered 1, more 0, self item 0, Close All Election Results Windows, others grayed, arrange on" win.txt
+          grep -qxF "menu (none listed): (no other windows), Close All of This Type Windows (grayed)" win.txt
+          grep -qxF "close all Voter List windows: 3 5 11" win.txt
+          grep -qxF "close all but 5: 11 windows" win.txt
+          grep -qxF "question: Close 11 Election Explorer windows? | Their loaded files are not changed; reopening a window loads its file again." win.txt
+          grep -qxF "cascade 3: (56,56 900x600) (28,28 900x600) (0,0 900x600)" win.txt
+          grep -qxF "tile horizontally 4: (0,0 600x400) (600,0 600x400) (0,400 600x400) (600,400 600x400)" win.txt
+          grep -qxF "tile vertically 5: (0,0 400x800) (400,0 400x400) (400,400 400x400) (800,0 400x400) (800,400 400x400)" win.txt

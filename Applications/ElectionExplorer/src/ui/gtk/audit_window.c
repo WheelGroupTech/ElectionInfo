@@ -1243,6 +1243,19 @@ static void on_report_destroy(GtkWidget *widget, gpointer user)
 
 /* a report's window, taking @p rep over: Windows' size, the summary above the table (Ballot
  * Accounting's or Notable Events' tabs between), not kept above the audit window */
+/* the Window menu's facts (Windows' EeWin_Describe) */
+static int audit_report_facts(gpointer data, const char **path, int64_t *records)
+{
+    AuditReportWin *rw = (AuditReportWin *)data;
+    if (rw->closed)
+    {
+        return -1;
+    }
+    *path = EeUiAudit_Path(rw->aw->aud);
+    *records = (int64_t)EeUiAuditReport_Rows(rw->rep);
+    return EE_UI_WIN_REPORT;
+}
+
 static AuditReportWin *report_window_new(AuditWindow *aw, EeUiAuditReport *rep)
 {
     static const GActionEntry actions[] = {
@@ -1261,6 +1274,7 @@ static AuditReportWin *report_window_new(AuditWindow *aw, EeUiAuditReport *rep)
     rw->refs = 1;
     aw->refs++; /* (report_unref) */
     rw->win = GTK_WINDOW(gtk_window_new());
+    ee_gtk_win_register(aw->app, rw->win, audit_report_facts, rw);
     group = g_simple_action_group_new();
     g_action_map_add_action_entries(G_ACTION_MAP(group), actions, G_N_ELEMENTS(actions), rw);
     gtk_widget_insert_action_group(GTK_WIDGET(rw->win), "report", G_ACTION_GROUP(group));
@@ -2287,6 +2301,18 @@ static void fill_copy_menu(AuditWindow *aw)
 }
 
 /* a window for one election (Windows' App_CreateAuditWindow), taking @p aud over */
+static int audit_facts(gpointer data, const char **path, int64_t *records)
+{
+    AuditWindow *aw = (AuditWindow *)data;
+    if (aw->closed)
+    {
+        return -1;
+    }
+    *path = EeUiAudit_Path(aw->aud);
+    *records = (int64_t)EeUiAudit_Rows(aw->aud);
+    return EE_UI_WIN_AUDIT;
+}
+
 static AuditWindow *audit_window_new(GtkApplication *app,
                                      EeUiAudit *aud,
                                      const EeGtkAuditSnapshot *snap)
@@ -2372,6 +2398,7 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     }
     aw->window = GTK_WINDOW(gtk_application_window_new(app));
     g_object_set_data(G_OBJECT(aw->window), "ee-audit-window", aw);
+    ee_gtk_win_register(app, aw->window, audit_facts, aw);
     gtk_window_set_title(aw->window, EeUiAudit_WindowTitle(aud));
     gtk_window_set_default_size(aw->window, 1240, 660); /* (Windows' size) */
     g_action_map_add_action_entries(G_ACTION_MAP(aw->window), actions, G_N_ELEMENTS(actions), aw);
@@ -2440,6 +2467,7 @@ static AuditWindow *audit_window_new(GtkApplication *app,
     g_menu_append_section(menu, "Reports", G_MENU_MODEL(reports));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(select));       /* (Windows' separator) */
     g_menu_append_section(menu, "Compare", G_MENU_MODEL(compare)); /* (refresh_compare_menus) */
+    ee_gtk_window_menu(aw->window, GTK_MENU_BUTTON(menu_button), menu); /* (Window) */
     {
         GMenu *topics = ee_gtk_help_menu(EE_UI_HELP_AUDIT);
         g_menu_append_section(menu, "Help", G_MENU_MODEL(topics));

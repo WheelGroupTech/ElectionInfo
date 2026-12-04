@@ -162,6 +162,16 @@ a bullet each.
   - Counts behind the rule: grouped by their first 4 digits, the G24 CVR's ballots equal the results' ballots cast in all 844 precincts.
 - **Details:** [election-results-design.md, "Precinct + ballot style with no separator"](docs/election-results-design.md).
 
+### 2026-12-03 — macOS and Linux: Windows' Window menu (step 1)
+- **What:** every macOS and Linux data window now has Windows' Window menu: its windows numbered most recently used first (reports and comparisons too; a number brings that window forward), Minimize All, Close All <Type> Windows and Close All But This (asking first when closing several), and on the Mac Cascade, Tile Horizontally and Tile Vertically. On the Mac it replaces AppKit's own window list (the user's choice); Linux leaves out Cascade and the tiles, which GTK 4 cannot do. Every Help menu gains Managing Windows. The Windows… dialog comes next.
+- **Where:**
+  - `src/ui/ee_ui_windows.{h,c}` (new): Windows' kinds, short titles, the menu's texts and state, the close sets and question, the arrangements; `--selftest-windows`. `src/ui/ee_ui_results.{h,c}`: `EeUiResultsCompare_AllRows`. `src/ui/ee_ui_help.{h,c}`: Managing Windows and its port's words.
+  - `src/ui/gtk/window_menu.c` (new), `app_gtk.h`, `app_main.c`, `cvr_window.c`, `results_window.c`, `audit_window.c`: every listed window registers its facts; the Window section in each data window's menu; `--print-window-menu`.
+  - `src/ui/macos/app_mac.h`, `app_main.m`, `cvr_window.m`, `results_window.m`, `audit_window.m`: the windows' facts (`EeWindowFacts`), the menu bar's Window menu, Cascade and the tiles; `--print-window-menu`, `--window-command`.
+  - `CMakeLists.txt`; `.github/workflows/election-explorer.yml`: a Window menu step on both runners (14 lines), the Help step's menus.
+- **Checked:** Linux and Mac, Debug and Release, no warnings. The self-tests are the same on both, and `ctest`, the help sync check and every CI step pass on both. The menus printed from seven kinds of running window on both; on the Mac, Cascade and both tiles placed the windows as the bridge says.
+- **Details:** [cross-platform-design.md, "The Window menu"](docs/cross-platform-design.md#the-window-menu-2026-12-03).
+
 ### 2026-12-02 — macOS and Linux: Windows' Help topics in every window
 - **What:** every macOS and Linux window now has Windows' Help menu: its topics (Loading, Options or Views and Options, Filters, Reports, Compare and Export), each in a window of its own as Windows' Help dialog shows it. The text is Windows', copied from `main.c`, with the port's words where they differ: "Open" for the File menu's "Load", Tesseract or Apple Vision for Windows' OCR, and on the Mac Settings… and Cmd. Managing Windows waits for the Window menu.
 - **Where:**

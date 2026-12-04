@@ -1034,6 +1034,31 @@ static void on_report_destroy(GtkWidget *widget, gpointer user)
 
 /* a report's window, taking @p rep over (Windows' size, below and right of the CVR window's
  * corner, not kept above it) */
+/* the Window menu's facts (Windows' EeWin_Describe) */
+static int cvr_report_facts(gpointer data, const char **path, int64_t *records)
+{
+    CvrReportWin *rw = (CvrReportWin *)data;
+    if (rw->closed)
+    {
+        return -1;
+    }
+    *path = EeUiCvr_Path(rw->cw->cvr);
+    *records = (int64_t)EeUiCvrReport_Rows(rw->rep);
+    return EE_UI_WIN_REPORT;
+}
+
+static int cvr_facts(gpointer data, const char **path, int64_t *records)
+{
+    CvrWindow *cw = (CvrWindow *)data;
+    if (cw->closed)
+    {
+        return -1;
+    }
+    *path = EeUiCvr_Path(cw->cvr);
+    *records = (int64_t)EeUiCvr_AllRows(cw->cvr);
+    return EE_UI_WIN_CVR;
+}
+
 static CvrReportWin *report_window_new(CvrWindow *cw, EeUiCvrReport *rep)
 {
     static const GActionEntry actions[] = {
@@ -1052,6 +1077,7 @@ static CvrReportWin *report_window_new(CvrWindow *cw, EeUiCvrReport *rep)
     rw->refs = 1;
     cw->refs++; /* (report_unref) */
     rw->win = GTK_WINDOW(gtk_window_new());
+    ee_gtk_win_register(cw->app, rw->win, cvr_report_facts, rw);
     group = g_simple_action_group_new();
     g_action_map_add_action_entries(G_ACTION_MAP(group), actions, G_N_ELEMENTS(actions), rw);
     gtk_widget_insert_action_group(GTK_WIDGET(rw->win), "report", G_ACTION_GROUP(group));
@@ -1699,6 +1725,7 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     }
     cw->window = GTK_WINDOW(gtk_application_window_new(app));
     g_object_set_data(G_OBJECT(cw->window), "ee-cvr-window", cw);
+    ee_gtk_win_register(app, cw->window, cvr_facts, cw);
     gtk_window_set_title(cw->window, EeUiCvr_WindowTitle(cvr));
     gtk_window_set_default_size(cw->window, 900, 560); /* (Windows' size) */
     g_action_map_add_action_entries(G_ACTION_MAP(cw->window), actions, G_N_ELEMENTS(actions), cw);
@@ -1743,6 +1770,7 @@ static CvrWindow *cvr_window_new(GtkApplication *app, EeUiCvr *cvr, const EeGtkC
     g_menu_append_section(menu, "Reports", G_MENU_MODEL(reports));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(values));       /* (Windows' separator) */
     g_menu_append_section(menu, "Compare", G_MENU_MODEL(compare)); /* (refresh_compare_menus) */
+    ee_gtk_window_menu(cw->window, GTK_MENU_BUTTON(menu_button), menu); /* (Window) */
     {
         GMenu *topics = ee_gtk_help_menu(EE_UI_HELP_CVR);
         g_menu_append_section(menu, "Help", G_MENU_MODEL(topics));

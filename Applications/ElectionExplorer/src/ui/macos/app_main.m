@@ -113,6 +113,11 @@
  *   the sheet. `--check-counts results|cvr <file>` opens that file in a results or CVR window of
  *   its own, then does Compare > Check Ballot Counts with it: the PNG is of the Ballot
  *   Reconciliation, and `--export <file>` is its Export All....
+ * - `--selftest-windows` prints the Window menu's texts and state for a made-up list of windows,
+ *   which windows each Close All closes, and the arrangements (ee_ui_windows.h);
+ *   `--print-window-menu` (with --snapshot) prints the Window menu of the window in front when it
+ *   quits; `--window-command cascade|tile-h|tile-v` also does that command then and prints where
+ *   each window is.
  * - `--selftest-help` prints every window's Help menu and each topic's text (help_window.m,
  *   ee_ui_help.h); `--help-window voters|roster|cvr|results|audit <topic>` with --snapshot makes
  *   the PNG of that topic's window (the topic from 0, in the menu's order).
@@ -1081,6 +1086,22 @@ static int on_progress(void *user, unsigned percent, unsigned rows)
 
 @implementation EeReportWindow
 
+/* the Window menu's facts (Windows' EeWin_Describe) */
+- (int)eeWinKind
+{
+    return EE_UI_WIN_REPORT;
+}
+
+- (NSString *)eeWinPath
+{
+    return self.listPath;
+}
+
+- (long long)eeWinRecords
+{
+    return self.report != NULL ? (long long)EeUiReport_Rows(self.report) : -1;
+}
+
 - (instancetype)initWithOwner:(EeVoterWindow *)owner report:(EeUiReport *)report path:(NSString *)path
 {
     NSScrollView *scroll;
@@ -1483,6 +1504,22 @@ static int on_progress(void *user, unsigned percent, unsigned rows)
 @end
 
 @implementation EeTotalsWindow
+
+/* the Window menu's facts (Windows' EeWin_Describe) */
+- (int)eeWinKind
+{
+    return EE_UI_WIN_REPORT;
+}
+
+- (NSString *)eeWinPath
+{
+    return self.listPath;
+}
+
+- (long long)eeWinRecords
+{
+    return self.totals != NULL ? (long long)EeUiTotals_Rows(self.totals) : -1;
+}
 
 - (instancetype)initWithOwner:(EeVoterWindow *)owner totals:(EeUiTotals *)totals path:(NSString *)path
 {
@@ -2088,7 +2125,44 @@ static EeDiffWindow *g_diff; /* (the open one) */
 
 static EeCompareWindow *g_compare; /* (the open one) */
 
+/* the Window menu's facts of Show Differences: file A's (Windows' EeWin_Describe) */
+@implementation EeDiffWindow (EeWindowFacts)
+
+- (int)eeWinKind
+{
+    return EE_UI_WIN_COMPARISON;
+}
+
+- (NSString *)eeWinPath
+{
+    return g_compare.a.path;
+}
+
+- (long long)eeWinRecords
+{
+    return self.diff != NULL ? (long long)EeUiDiff_Rows(self.diff) : -1;
+}
+
+@end
+
 @implementation EeCompareWindow
+
+/* the Window menu's facts (Windows' EeWin_Describe) */
+- (int)eeWinKind
+{
+    return EE_UI_WIN_COMPARISON;
+}
+
+- (NSString *)eeWinPath
+{
+    return self.a.path;
+}
+
+- (long long)eeWinRecords
+{
+    return (self.a.voters != NULL ? (long long)EeUiVoters_TotalRows(self.a.voters) : 0) +
+           (self.b.voters != NULL ? (long long)EeUiVoters_TotalRows(self.b.voters) : 0) /* (both files') */;
+}
 
 - (instancetype)initWithA:(EeVoterWindow *)a b:(EeVoterWindow *)b compare:(EeUiCompare *)compare
 {
@@ -2419,6 +2493,22 @@ static void close_compare_of(EeVoterWindow *w)
 static void app_window_closed(EeVoterWindow *w);
 
 @implementation EeVoterWindow
+
+/* the Window menu's facts (Windows' EeWin_Describe) */
+- (int)eeWinKind
+{
+    return self.roster ? EE_UI_WIN_VOTER_ROSTER : EE_UI_WIN_VOTER_LIST;
+}
+
+- (NSString *)eeWinPath
+{
+    return self.path;
+}
+
+- (long long)eeWinRecords
+{
+    return self.voters != NULL ? (long long)EeUiVoters_TotalRows(self.voters) : 0;
+}
 
 - (instancetype)init
 {
@@ -3820,6 +3910,9 @@ static void app_window_closed(EeVoterWindow *w);
 @property(strong) EeVoterWindow *main;               /* the first window (the snapshot's) */
 @property(strong) NSMenu *compareMenu;               /* (menuNeedsUpdate: lists the windows) */
 @property(strong) NSMenu *helpMenu;                  /* (menuNeedsUpdate: the front window's topics) */
+@property(strong) NSMenu *windowMenu;                /* (menuNeedsUpdate: Windows' Window menu) */
+@property(assign) BOOL printWindowMenu;              /* --print-window-menu: printed when it quits */
+@property(assign) int windowCommand;                 /* --window-command cascade|tile-h|tile-v: EE_UI_WIN_*, or -1 */
 @property(assign) int snapshotHelpKind;              /* --help-window <kind> <topic>: EE_UI_HELP_*, or -1 */
 @property(assign) uint32_t snapshotHelpTopic;
 @property(assign) BOOL results;                      /* --results: open the files as election results */
@@ -4052,10 +4145,12 @@ static void app_window_closed(EeVoterWindow *w);
     self.compareMenu = compare;
     file.delegate = self; /* (menuNeedsUpdate: shows the items of the window in front) */
     reports.delegate = self;
-    [win addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+    win.delegate = self; /* (menuNeedsUpdate: Windows' Window menu, in place of AppKit's own list: the user's choice) */
+    win.autoenablesItems = NO;
     winItem.submenu = win;
+    self.windowMenu = win;
+    [self fillWindowMenu:win];
     NSApp.mainMenu = bar;
-    NSApp.windowsMenu = win;
     [NSNotificationCenter.defaultCenter addObserver:self
                                            selector:@selector(mainWindowChanged:)
                                                name:NSWindowDidBecomeMainNotification
@@ -4148,6 +4243,11 @@ static void app_window_closed(EeVoterWindow *w);
 {
     EeVoterWindow *w = [self currentWindow];
     char label[600];
+    if (menu == self.windowMenu)
+    {
+        [self fillWindowMenu:menu];
+        return;
+    }
     if (menu == self.helpMenu)
     {
         [EeHelpWindow fillHelpMenu:menu kind:[self helpKind] target:self action:@selector(showHelpTopic:)];
@@ -4225,6 +4325,319 @@ static void app_window_closed(EeVoterWindow *w);
         default:
             return [self currentWindow].roster ? EE_UI_HELP_ROSTER : EE_UI_HELP_VOTERS;
     }
+}
+
+/* ---- the Window menu (Windows' "Window list": EeWin_BuildWindowPopup, EeWin_OnCommand) ---- */
+
+#define WIN_MAX 256 /* (Windows' EE_WIN_MAX) */
+
+/* the listed windows, most recently used first (front to back, then the minimized ones), into
+ * @p out (at most WIN_MAX); @p handles keeps each NSWindow (the entries' handles point at them) */
+- (uint32_t)collectWindows:(EeUiWinInfo *)out handles:(NSMutableArray<NSWindow *> *)handles
+{
+    NSMutableArray<NSWindow *> *order = [NSMutableArray arrayWithArray:NSApp.orderedWindows];
+    uint32_t n = 0;
+    for (NSWindow *w in NSApp.windows)
+    {
+        if (w.miniaturized && ![order containsObject:w])
+        {
+            [order addObject:w]; /* (minimized windows sink to the end, as on Windows) */
+        }
+    }
+    for (NSWindow *w in order)
+    {
+        id d = w.delegate;
+        int kind;
+        if (n >= WIN_MAX || !(w.visible || w.miniaturized) || ![d respondsToSelector:@selector(eeWinKind)])
+        {
+            continue;
+        }
+        kind = [d eeWinKind];
+        if (kind < 0)
+        {
+            continue;
+        }
+        [handles addObject:w];
+        EeUiWin_Set(&out[n], (__bridge void *)w, kind, w.title.UTF8String ?: "", [d eeWinPath].UTF8String ?: "",
+                    [d eeWinRecords]);
+        n++;
+    }
+    return n;
+}
+
+/* the window the menu acts for: the main window, else the frontmost listed one (the app not active) */
+- (NSWindow *)windowMenuSelf
+{
+    NSWindow *w = NSApp.mainWindow ?: NSApp.keyWindow;
+    if (w != nil)
+    {
+        return w;
+    }
+    for (NSWindow *o in NSApp.orderedWindows)
+    {
+        if (o.visible && [o.delegate respondsToSelector:@selector(eeWinKind)])
+        {
+            return o;
+        }
+    }
+    return nil;
+}
+
+- (void)fillWindowMenu:(NSMenu *)menu
+{
+    EeUiWinInfo *wins = (EeUiWinInfo *)calloc(WIN_MAX, sizeof(EeUiWinInfo));
+    NSMutableArray<NSWindow *> *handles = [NSMutableArray array];
+    NSWindow *selfWin = [self windowMenuSelf];
+    uint32_t n = wins != NULL ? [self collectWindows:wins handles:handles] : 0, i;
+    EeUiWinMenu st;
+    char text[1600];
+    NSMenuItem *item;
+    EeUiWin_Menu(wins, n, (__bridge void *)selfWin, &st);
+    [menu removeAllItems];
+    /* Windows... (its dialog comes with step 2: grayed until then) */
+    [menu addItemWithTitle:ns_utf8(EeUiWin_ListText()) action:NULL keyEquivalent:@""].enabled = NO;
+    [menu addItem:[NSMenuItem separatorItem]];
+    for (i = 0; i < st.numbered; i++)
+    {
+        EeUiWin_ItemText(i + 1, wins[i].title, 0, text, sizeof(text));
+        item = [menu addItemWithTitle:ns_utf8(text) action:@selector(activateListedWindow:) keyEquivalent:@""];
+        item.target = self;
+        item.representedObject = handles[i];
+        item.state = (int)i == st.self_item ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    if (st.numbered == 0)
+    {
+        [menu addItemWithTitle:ns_utf8(EeUiWin_NoneText()) action:NULL keyEquivalent:@""].enabled = NO;
+    }
+    else if (st.more > 0)
+    {
+        EeUiWin_MoreText(st.more, text, sizeof(text));
+        [menu addItemWithTitle:ns_utf8(text) action:NULL keyEquivalent:@""].enabled = NO;
+    }
+    [menu addItem:[NSMenuItem separatorItem]];
+    item = [menu addItemWithTitle:ns_utf8(EeUiWin_CascadeText()) action:@selector(arrangeWindows:) keyEquivalent:@""];
+    item.tag = EE_UI_WIN_CASCADE;
+    item = [menu addItemWithTitle:ns_utf8(EeUiWin_TileHText()) action:@selector(arrangeWindows:) keyEquivalent:@""];
+    item.tag = EE_UI_WIN_TILE_H;
+    item = [menu addItemWithTitle:ns_utf8(EeUiWin_TileVText()) action:@selector(arrangeWindows:) keyEquivalent:@""];
+    item.tag = EE_UI_WIN_TILE_V;
+    [menu addItemWithTitle:ns_utf8(EeUiWin_MinimizeAllText()) action:@selector(minimizeAllWindows:) keyEquivalent:@""];
+    for (NSMenuItem *it in menu.itemArray)
+    {
+        if (it.action == @selector(arrangeWindows:) || it.action == @selector(minimizeAllWindows:))
+        {
+            it.target = self;
+            it.enabled = st.arrange_on;
+        }
+    }
+    [menu addItem:[NSMenuItem separatorItem]];
+    EeUiWin_CloseTypeText(st.self_kind, text, sizeof(text));
+    item = [menu addItemWithTitle:ns_utf8(text) action:@selector(closeAllOfType:) keyEquivalent:@""];
+    item.target = self;
+    item.enabled = st.close_type_on;
+    item = [menu addItemWithTitle:ns_utf8(EeUiWin_CloseOthersText()) action:@selector(closeAllButThis:)
+                    keyEquivalent:@""];
+    item.target = self;
+    item.enabled = st.others_on;
+    /* (the Mac's own Minimize, Cmd-M) */
+    [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+    free(wins);
+}
+
+/* a numbered window: to the front, restored when minimized (Windows' EeWin_Activate) */
+- (void)activateListedWindow:(NSMenuItem *)item
+{
+    NSWindow *w = item.representedObject;
+    if (w != nil && [NSApp.windows containsObject:w])
+    {
+        if (w.miniaturized)
+        {
+            [w deminiaturize:nil];
+        }
+        [w makeKeyAndOrderFront:nil];
+    }
+}
+
+/* Cascade, Tile Horizontally, Tile Vertically over the visible part of the screen of the window in
+ * front (Windows' EeWin_Arrange); a minimized window stays minimized */
+- (void)arrangeWindows:(NSMenuItem *)item
+{
+    EeUiWinInfo *wins = (EeUiWinInfo *)calloc(WIN_MAX, sizeof(EeUiWinInfo));
+    EeUiWinRect *rects = (EeUiWinRect *)calloc(WIN_MAX, sizeof(EeUiWinRect));
+    NSMutableArray<NSWindow *> *handles = [NSMutableArray array], *shown = [NSMutableArray array];
+    NSScreen *screen = [self windowMenuSelf].screen ?: NSScreen.mainScreen;
+    NSRect area = screen.visibleFrame;
+    uint32_t n = wins != NULL && rects != NULL ? [self collectWindows:wins handles:handles] : 0, i;
+    for (i = 0; i < n; i++)
+    {
+        if (!handles[i].miniaturized)
+        {
+            [shown addObject:handles[i]];
+        }
+    }
+    if (shown.count > 0)
+    {
+        EeUiWin_Arrange((int)item.tag, (uint32_t)shown.count, NSWidth(area), NSHeight(area), 28, rects);
+        for (i = 0; i < shown.count; i++)
+        {
+            /* (the bridge measures from the top left; AppKit from the bottom left) */
+            NSRect f = NSMakeRect(NSMinX(area) + rects[i].x, NSMaxY(area) - rects[i].y - rects[i].h, rects[i].w,
+                                  rects[i].h);
+            [shown[i] setFrame:f display:YES];
+        }
+        /* (back to front, so the window that was in front stays there, on top of a cascade) */
+        for (i = (uint32_t)shown.count; i-- > 1;)
+        {
+            [shown[i] orderFront:nil];
+        }
+        [shown[0] makeKeyAndOrderFront:nil];
+    }
+    free(wins);
+    free(rects);
+}
+
+- (void)minimizeAllWindows:(id)sender
+{
+    EeUiWinInfo *wins = (EeUiWinInfo *)calloc(WIN_MAX, sizeof(EeUiWinInfo));
+    NSMutableArray<NSWindow *> *handles = [NSMutableArray array];
+    uint32_t n = wins != NULL ? [self collectWindows:wins handles:handles] : 0, i;
+    for (i = 0; i < n; i++)
+    {
+        if (!handles[i].miniaturized)
+        {
+            [handles[i] miniaturize:nil];
+        }
+    }
+    free(wins);
+}
+
+/* close these windows, asking first when there is more than one (Windows' EeWin_CloseSet) */
+- (void)closeWindows:(NSArray<NSWindow *> *)wins over:(NSWindow *)over
+{
+    void (^close)(void) = ^{
+      for (NSWindow *w in wins)
+      {
+          if ([NSApp.windows containsObject:w])
+          {
+              [w performClose:nil];
+          }
+      }
+    };
+    char text[200];
+    const char *detail = NULL;
+    NSAlert *a;
+    if (wins.count == 0)
+    {
+        return;
+    }
+    if (wins.count == 1)
+    {
+        close();
+        return;
+    }
+    EeUiWin_CloseQuestion((uint32_t)wins.count, text, sizeof(text), &detail);
+    a = [[NSAlert alloc] init];
+    a.messageText = ns_utf8(text);
+    a.informativeText = ns_utf8(detail);
+    [a addButtonWithTitle:@"Yes"]; /* (Windows' Yes and No; Yes first) */
+    [a addButtonWithTitle:@"No"].keyEquivalent = @"\033";
+    if (over != nil && over.attachedSheet == nil)
+    {
+        [a beginSheetModalForWindow:over
+                  completionHandler:^(NSModalResponse r) {
+                    if (r == NSAlertFirstButtonReturn)
+                    {
+                        dispatch_async(dispatch_get_main_queue(), close);
+                    }
+                  }];
+    }
+    else if ([a runModal] == NSAlertFirstButtonReturn)
+    {
+        close();
+    }
+}
+
+- (void)closeAllOfType:(id)sender
+{
+    EeUiWinInfo *wins = (EeUiWinInfo *)calloc(WIN_MAX, sizeof(EeUiWinInfo));
+    uint32_t *set = (uint32_t *)calloc(WIN_MAX, sizeof(uint32_t));
+    NSMutableArray<NSWindow *> *handles = [NSMutableArray array], *chosen = [NSMutableArray array];
+    NSWindow *selfWin = [self windowMenuSelf];
+    uint32_t n = wins != NULL && set != NULL ? [self collectWindows:wins handles:handles] : 0, k = 0, i;
+    EeUiWinMenu st;
+    EeUiWin_Menu(wins, n, (__bridge void *)selfWin, &st);
+    k = st.self_kind >= 0 ? EeUiWin_KindSet(wins, n, st.self_kind, set) : 0;
+    for (i = 0; i < k; i++)
+    {
+        [chosen addObject:handles[set[i]]];
+    }
+    [self closeWindows:chosen over:selfWin];
+    free(wins);
+    free(set);
+}
+
+- (void)closeAllButThis:(id)sender
+{
+    EeUiWinInfo *wins = (EeUiWinInfo *)calloc(WIN_MAX, sizeof(EeUiWinInfo));
+    uint32_t *set = (uint32_t *)calloc(WIN_MAX, sizeof(uint32_t));
+    NSMutableArray<NSWindow *> *handles = [NSMutableArray array], *chosen = [NSMutableArray array];
+    NSWindow *selfWin = [self windowMenuSelf];
+    uint32_t n = wins != NULL && set != NULL ? [self collectWindows:wins handles:handles] : 0, k, i;
+    k = EeUiWin_OthersSet(wins, n, (__bridge void *)selfWin, set);
+    for (i = 0; i < k; i++)
+    {
+        [chosen addObject:handles[set[i]]];
+    }
+    [self closeWindows:chosen over:selfWin];
+    free(wins);
+    free(set);
+}
+
+/* --print-window-menu: the Window menu as the window in front has it, when the app quits */
+- (void)applicationWillTerminate:(NSNotification *)note
+{
+    NSMenu *menu;
+    BOOL first = YES;
+    if (!self.printWindowMenu)
+    {
+        return;
+    }
+    menu = [[NSMenu alloc] initWithTitle:@"Window"];
+    menu.autoenablesItems = NO;
+    [self fillWindowMenu:menu];
+    printf("window menu (%s): ", [self windowMenuSelf].title.UTF8String ?: "");
+    for (NSMenuItem *it in menu.itemArray)
+    {
+        printf("%s%s%s%s", first ? "" : " | ", it.separatorItem ? "-" : it.title.UTF8String,
+               !it.separatorItem && !it.enabled ? " (grayed)" : "",
+               it.state == NSControlStateValueOn ? " (checked)" : "");
+        first = NO;
+    }
+    printf("\n");
+    if (self.windowCommand >= 0)
+    {
+        /* --window-command: Cascade or a tile, then where each window is (from the visible area's top left) */
+        NSMenuItem *it = [[NSMenuItem alloc] init];
+        NSRect area = ([self windowMenuSelf].screen ?: NSScreen.mainScreen).visibleFrame;
+        it.tag = self.windowCommand;
+        [self arrangeWindows:it];
+        printf("arranged (%s, area %.0fx%.0f):", self.windowCommand == EE_UI_WIN_CASCADE ? "cascade"
+                                                  : self.windowCommand == EE_UI_WIN_TILE_H ? "tile horizontally"
+                                                                                           : "tile vertically",
+               NSWidth(area), NSHeight(area));
+        for (NSWindow *w in NSApp.orderedWindows)
+        {
+            if (w.visible && [w.delegate respondsToSelector:@selector(eeWinKind)])
+            {
+                NSRect f = w.frame;
+                printf(" | %s (%.0f,%.0f %.0fx%.0f)", w.title.UTF8String, NSMinX(f) - NSMinX(area),
+                       NSMaxY(area) - NSMaxY(f), NSWidth(f), NSHeight(f));
+            }
+        }
+        printf("\n");
+    }
+    fflush(stdout);
 }
 
 /* Help > <topic> (Windows' App_ShowHelpTopicOn) */
@@ -4721,6 +5134,10 @@ int main(int argc, const char **argv)
             {
                 return EeUiHelp_SelfTest(); /* (it names no file: the loop below stops before the last word) */
             }
+            if (strcmp(argv[i], "--selftest-windows") == 0)
+            {
+                return EeUiWin_SelfTest();
+            }
         }
         for (i = 1; i + 1 < argc; i++)
         {
@@ -4771,6 +5188,7 @@ int main(int argc, const char **argv)
         delegate = [[EeAppDelegate alloc] init];
         delegate.snapshotSort = -1;
         delegate.snapshotHelpKind = -1;
+        delegate.windowCommand = -1;
         delegate.snapshotReport = -1;
         delegate.cvrReport = -1;
         delegate.cvrMergeWriteins = -1;
@@ -4852,6 +5270,18 @@ int main(int argc, const char **argv)
             else if (strcmp(argv[i], "--export-reloadable") == 0 && i + 1 < argc)
             {
                 delegate.auditSnapshot.exportReload = ns_utf8(argv[++i]);
+            }
+            else if (strcmp(argv[i], "--print-window-menu") == 0)
+            {
+                delegate.printWindowMenu = YES;
+            }
+            else if (strcmp(argv[i], "--window-command") == 0 && i + 1 < argc)
+            {
+                i++;
+                delegate.printWindowMenu = YES;
+                delegate.windowCommand = strcmp(argv[i], "cascade") == 0  ? EE_UI_WIN_CASCADE
+                                         : strcmp(argv[i], "tile-h") == 0 ? EE_UI_WIN_TILE_H
+                                                                          : EE_UI_WIN_TILE_V;
             }
             else if (strcmp(argv[i], "--help-window") == 0 && i + 2 < argc)
             {

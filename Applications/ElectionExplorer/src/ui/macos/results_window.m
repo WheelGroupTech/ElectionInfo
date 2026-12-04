@@ -221,6 +221,22 @@ static NSMutableArray<EeResultsWindow *> *g_results; /* every open results windo
 
 @implementation EeTurnoutWindow
 
+/* the Window menu's facts (Windows' EeWin_Describe) */
+- (int)eeWinKind
+{
+    return EE_UI_WIN_REPORT;
+}
+
+- (NSString *)eeWinPath
+{
+    return self.owner != nil ? ns_utf8(EeUiResults_Path(self.owner.res)) : nil;
+}
+
+- (long long)eeWinRecords
+{
+    return self.owner != nil ? (long long)EeUiResults_TurnoutRows(self.owner.res) : -1;
+}
+
 - (instancetype)initWithOwner:(EeResultsWindow *)owner
 {
     NSScrollView *scroll;
@@ -639,6 +655,22 @@ static NSMutableArray<EeResCompareWindow *> *g_rescmps; /* every open Compare wi
 
 @implementation EeResCompareWindow
 
+/* the Window menu's facts (Windows' EeWin_Describe) */
+- (int)eeWinKind
+{
+    return EE_UI_WIN_COMPARISON;
+}
+
+- (NSString *)eeWinPath
+{
+    return nil /* (Windows': none) */;
+}
+
+- (long long)eeWinRecords
+{
+    return (long long)EeUiResultsCompare_AllRows(self.compare);
+}
+
 /* the Compare window (Windows' App_CreateResCompareWindow), taking @p compare over: Windows'
  * columns and size, at the results list's zoom */
 - (instancetype)initWithCompare:(EeUiResultsCompare *)compare from:(EeResultsWindow *)from
@@ -913,6 +945,22 @@ static NSMutableArray<EeResCompareWindow *> *g_rescmps; /* every open Compare wi
 /* -------------------------------------------------------------------------- */
 
 @implementation EeResultsWindow
+
+/* the Window menu's facts (Windows' EeWin_Describe) */
+- (int)eeWinKind
+{
+    return EE_UI_WIN_RESULTS;
+}
+
+- (NSString *)eeWinPath
+{
+    return ns_utf8(EeUiResults_Path(self.res));
+}
+
+- (long long)eeWinRecords
+{
+    return (long long)EeUiResults_Rows(self.res);
+}
 
 - (NSFont *)listFont
 {

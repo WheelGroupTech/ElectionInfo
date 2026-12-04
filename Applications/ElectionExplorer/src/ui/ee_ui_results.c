@@ -3204,6 +3204,11 @@ uint32_t EeUiResultsCompare_Rows(const EeUiResultsCompare *c)
     return c != NULL ? c->nrows : 0;
 }
 
+uint32_t EeUiResultsCompare_AllRows(const EeUiResultsCompare *c)
+{
+    return c != NULL ? c->nd : 0;
+}
+
 static const char *compare_status_text(uint8_t st)
 {
     switch (st)

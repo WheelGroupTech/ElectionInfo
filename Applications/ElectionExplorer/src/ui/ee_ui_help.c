@@ -20,7 +20,7 @@ typedef struct HelpTopic
     const char *text;  /* Windows' text */
 } HelpTopic;
 
-#define HELP_MAX_TOPICS 6
+#define HELP_MAX_TOPICS 7
 
 /* each kind's Help menu, Windows' order (main.c: the help_menu of each window) */
 static const HelpTopic k_topics[EE_UI_HELP_KINDS][HELP_MAX_TOPICS] = {
@@ -30,35 +30,40 @@ static const HelpTopic k_topics[EE_UI_HELP_KINDS][HELP_MAX_TOPICS] = {
      {"Filters", "Help " DASH " Filters", k_HelpFilters},
      {"Reports", "Help " DASH " Reports", k_HelpReports},
      {"Export", "Help " DASH " Export", k_HelpExport},
-     {"Compare", "Help " DASH " Compare", k_HelpCompare}},
+     {"Compare", "Help " DASH " Compare", k_HelpCompare},
+     {"Managing Windows", "Managing Windows", k_HelpWindows}},
     /* the voter roster window */
     {{"Loading Voter Rosters", "Help " DASH " Loading Voter Rosters", k_HelpRosterLoading},
      {"Options", "Help " DASH " Options", k_RosterHelpOptions},
      {"Filters", "Help " DASH " Filters", k_RosterHelpFilters},
      {"Reports", "Help " DASH " Reports", k_RosterHelpReports},
      {"Compare", "Help " DASH " Compare", k_RosterHelpCompare},
-     {"Export", "Help " DASH " Export", k_RosterHelpExport}},
+     {"Export", "Help " DASH " Export", k_RosterHelpExport},
+     {"Managing Windows", "Managing Windows", k_HelpWindows}},
     /* the Cast Vote Records window (its Compare is the results window's topic) */
     {{"Loading Cast Vote Records", "Help " DASH " Loading Cast Vote Records", k_CvrHelpLoading},
      {"Options", "Help " DASH " Options", k_CvrHelpOptions},
      {"Filters", "Help " DASH " Filters", k_CvrHelpFilters},
      {"Reports", "Help " DASH " Reports", k_CvrHelpReports},
      {"Compare", "Help " DASH " Compare", k_ResHelpCompare},
-     {"Export", "Help " DASH " Export", k_CvrHelpExport}},
+     {"Export", "Help " DASH " Export", k_CvrHelpExport},
+     {"Managing Windows", "Managing Windows", k_HelpWindows}},
     /* the Election Results window */
     {{"Loading Election Results", "Help " DASH " Loading Election Results", k_ResHelpLoading},
      {"Views and Options", "Help " DASH " Views and Options", k_ResHelpOptions},
      {"Filters", "Help " DASH " Filters", k_ResHelpFilters},
      {"Reports", "Help " DASH " Reports", k_ResHelpReports},
      {"Compare", "Help " DASH " Compare", k_ResHelpCompare},
-     {"Export", "Help " DASH " Export", k_ResHelpExport}},
+     {"Export", "Help " DASH " Export", k_ResHelpExport},
+     {"Managing Windows", "Managing Windows", k_HelpWindows}},
     /* the Audit Log window */
     {{"Loading Audit Logs", "Help " DASH " Loading Audit Logs", k_AudHelpLoading},
      {"Views and Options", "Help " DASH " Views and Options", k_AudHelpOptions},
      {"Filters", "Help " DASH " Filters", k_AudHelpFilters},
      {"Reports", "Help " DASH " Reports", k_AudHelpReports},
      {"Compare", "Help " DASH " Compare", k_AudHelpCompare},
-     {"Export", "Help " DASH " Export", k_AudHelpExport}},
+     {"Export", "Help " DASH " Export", k_AudHelpExport},
+     {"Managing Windows", "Managing Windows", k_HelpWindows}},
 };
 
 /* The port's words for Windows', in order (NULL: Windows' words stay on that platform). */
@@ -90,6 +95,14 @@ static const HelpWords k_words[] = {
     {"Edit \xE2\x86\x92 Options" DOTS, NULL, "Election Explorer \xE2\x86\x92 Settings" DOTS},
     {"Edit \xE2\x86\x92 Options", NULL, "Election Explorer \xE2\x86\x92 Settings" DOTS},
     {"Ctrl+", NULL, "Cmd-"},
+    /* Managing Windows: no Alt mnemonics, and GTK cannot place windows */
+    {" (or press Alt+W then the digit)", "", ""},
+    {"Cascade, Tile Horizontally and Tile Vertically arrange the open windows over the monitor "
+     "holding this window; a window you minimized stays minimized. Minimize All puts them all "
+     "away.",
+     "Minimize All puts the open windows away. (GTK cannot place windows, so Linux has no "
+     "Cascade or Tile.)",
+     NULL},
 };
 
 #define NWORDS (sizeof(k_words) / sizeof(k_words[0]))
@@ -292,7 +305,5 @@ int EeUiHelp_SelfTest(void)
         }
     }
     printf("words no longer found: %d\n", unused);
-    printf("not in a menu yet: Managing Windows (%u characters; with the Window menu)\n",
-           utf8_chars(k_HelpWindows));
     return unused > 0 ? 1 : 0;
 }

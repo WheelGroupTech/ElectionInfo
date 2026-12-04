@@ -75,6 +75,22 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
 
 @implementation EeCvrReportWindow
 
+/* the Window menu's facts (Windows' EeWin_Describe) */
+- (int)eeWinKind
+{
+    return EE_UI_WIN_REPORT;
+}
+
+- (NSString *)eeWinPath
+{
+    return self.owner != nil ? ns_utf8(EeUiCvr_Path(self.owner.cvr)) : nil;
+}
+
+- (long long)eeWinRecords
+{
+    return self.rep != NULL ? (long long)EeUiCvrReport_Rows(self.rep) : -1;
+}
+
 /* a report's window, taking @p rep over (Windows' size, below and right of the CVR window's
  * corner, not kept above it) */
 - (instancetype)initWithOwner:(EeCvrWindow *)owner report:(EeUiCvrReport *)rep
@@ -541,6 +557,22 @@ static NSMutableArray<EeCvrWindow *> *g_cvrs; /* every open CVR window */
 
 
 @implementation EeCvrWindow
+
+/* the Window menu's facts (Windows' EeWin_Describe) */
+- (int)eeWinKind
+{
+    return EE_UI_WIN_CVR;
+}
+
+- (NSString *)eeWinPath
+{
+    return ns_utf8(EeUiCvr_Path(self.cvr));
+}
+
+- (long long)eeWinRecords
+{
+    return (long long)EeUiCvr_AllRows(self.cvr);
+}
 
 /* every column of the files at Windows' widths (a key column wider when its heading needs it; a
  * contest's long heading is cut short, as on Windows) */

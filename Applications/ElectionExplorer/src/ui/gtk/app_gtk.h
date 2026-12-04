@@ -10,8 +10,9 @@
 
 #include <stdint.h>
 
-#include "ee_ui_help.h"   /* EE_UI_HELP_* */
-#include "ee_ui_voters.h" /* EeUiRule */
+#include "ee_ui_help.h"    /* EE_UI_HELP_* */
+#include "ee_ui_windows.h" /* EE_UI_WIN_* */
+#include "ee_ui_voters.h"  /* EeUiRule */
 
 /* A list model that makes a small row object only for the rows on screen (app_main.c): a
  * window's table shows rows 0 .. count - 1 of its bridge, in the bridge's order. */
@@ -55,6 +56,23 @@ char export_delim(const char *path);
 
 /* the Save dialog's file types, as on Windows (g_object_unref() it) */
 GListModel *export_filters(void);
+
+/* The Window menu (window_menu.c, Windows' "Window list"). A listed window registers what it
+ * holds: @p facts gives its kind (EE_UI_WIN_*; -1 while it is closing), its first file (UTF-8, or
+ * "") and its records (-1: none), from @p data; the window joins @p app's list, which GTK keeps
+ * most recently focused first. */
+typedef int (*EeGtkWinFacts)(gpointer data, const char **path, int64_t *records);
+void ee_gtk_win_register(GtkApplication *app, GtkWindow *w, EeGtkWinFacts facts, gpointer data);
+
+/* the listed windows of @p app, most recently used first (at most @p max) */
+uint32_t ee_gtk_win_collect(GtkApplication *app, EeUiWinInfo *out, uint32_t max);
+
+/* the "Window" section of @p w's menu (@p menu, shown by @p button), filled each time it opens */
+void ee_gtk_window_menu(GtkWindow *w, GtkMenuButton *button, GMenu *menu);
+
+/* --print-window-menu: print @p self's Window menu (stdout) before a --snapshot */
+extern gboolean ee_gtk_print_window_menus;
+void ee_gtk_print_window_menu(GtkWindow *self);
 
 /* The Help menu (help_window.c, Windows' help_menu): the topics of @p kind (EE_UI_HELP_*) as
  * items of the action "win.help" with the topic's number (each window adds that action and the

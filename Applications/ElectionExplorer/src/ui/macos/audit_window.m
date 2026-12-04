@@ -89,6 +89,22 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
 
 @implementation EeAuditReportWindow
 
+/* the Window menu's facts (Windows' EeWin_Describe) */
+- (int)eeWinKind
+{
+    return EE_UI_WIN_REPORT;
+}
+
+- (NSString *)eeWinPath
+{
+    return self.owner != nil ? ns_utf8(EeUiAudit_Path(self.owner.aud)) : nil;
+}
+
+- (long long)eeWinRecords
+{
+    return self.rep != NULL ? (long long)EeUiAuditReport_Rows(self.rep) : -1;
+}
+
 /* a report's window, taking @p rep over: Windows' size, the summary above the table (Ballot
  * Accounting's or Notable Events' tabs between), below and right of the audit window's corner */
 - (instancetype)initWithOwner:(EeAuditWindow *)owner report:(EeUiAuditReport *)rep
@@ -625,6 +641,22 @@ static NSMutableArray<EeAuditWindow *> *g_audits; /* every open Audit Log window
 @end
 
 @implementation EeAuditWindow
+
+/* the Window menu's facts (Windows' EeWin_Describe) */
+- (int)eeWinKind
+{
+    return EE_UI_WIN_AUDIT;
+}
+
+- (NSString *)eeWinPath
+{
+    return ns_utf8(EeUiAudit_Path(self.aud));
+}
+
+- (long long)eeWinRecords
+{
+    return (long long)EeUiAudit_Rows(self.aud);
+}
 
 - (NSFont *)listFont
 {

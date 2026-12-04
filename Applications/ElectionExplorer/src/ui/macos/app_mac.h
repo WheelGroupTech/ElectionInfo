@@ -6,7 +6,8 @@
  */
 #import <Cocoa/Cocoa.h>
 
-#include "ee_ui_voters.h" /* EeUiRule */
+#include "ee_ui_voters.h"  /* EeUiRule */
+#include "ee_ui_windows.h" /* EE_UI_WIN_* */
 
 @class EeCvrWindow;
 struct EeUiCvr;
@@ -246,6 +247,14 @@ enum
                                          * then Compare > Check Ballot Counts with it; the PNG is of the
                                          * Ballot Reconciliation and --export is its Export All... */
 @property(assign) BOOL checkCvr;        /* (the file is Cast Vote Records) */
+@end
+
+/* What a listed window holds (the Window menu, Windows' EeWin_Describe): the methods of each listed
+ * window's delegate (the voter, CVR, results and audit windows, their reports and comparisons) */
+@protocol EeWindowFacts
+- (int)eeWinKind;          /* EE_UI_WIN_* */
+- (NSString *)eeWinPath;   /* its first file (a report's, its window's), or nil */
+- (long long)eeWinRecords; /* the records it holds, -1 when it has none to report */
 @end
 
 /* a Help topic's window, Windows' "Help — <topic>" (help_window.m) */

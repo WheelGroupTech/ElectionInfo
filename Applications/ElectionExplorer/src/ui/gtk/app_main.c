@@ -119,6 +119,9 @@
  *   the reloadable layout, without the dialogs. `--check-counts results|cvr <file>` opens that
  *   file in a results or CVR window of its own, then does Compare > Check Ballot Counts with it:
  *   the PNG is of the Ballot Reconciliation, and `--export <file>` is its Export All....
+ * - `--selftest-windows` prints the Window menu's texts and state for a made-up list of windows,
+ *   which windows each Close All closes, and the Mac's arrangements (ee_ui_windows.h);
+ *   `--print-window-menu` (with --snapshot) prints the Window menu of the window snapshotted.
  * - `--selftest-help` prints every window's Help menu and each topic's text (help_window.c,
  *   ee_ui_help.h); `--help-window voters|roster|cvr|results|audit <topic>` with --snapshot makes
  *   the PNG of that topic's window (the topic from 0, in the menu's order).
@@ -2280,6 +2283,19 @@ struct ReportWindow
     gboolean rebuilding;
 };
 
+/* the Window menu's facts (Windows' EeWin_Describe) */
+static int report_facts(gpointer data, const char **path, int64_t *records)
+{
+    ReportWindow *rw = (ReportWindow *)data;
+    if (rw->closed)
+    {
+        return -1;
+    }
+    *path = rw->list_path != NULL ? rw->list_path : "";
+    *records = rw->report != NULL ? (int64_t)EeUiReport_Rows(rw->report) : -1;
+    return EE_UI_WIN_REPORT;
+}
+
 static void report_unref(ReportWindow *rw)
 {
     if (--rw->refs == 0)
@@ -2725,6 +2741,7 @@ static void show_report(VoterWindow *w, int kind)
     /* (as on Windows: a window of its own, not kept above the voter list) */
     rw->win = GTK_WINDOW(gtk_window_new());
     EeUiReport_WindowTitle(report, w->path, text, sizeof(text));
+    ee_gtk_win_register(w->app, rw->win, report_facts, rw);
     gtk_window_set_title(rw->win, text);
     gtk_window_set_default_size(rw->win, kind == EE_UI_REPORT_ADDRESS ? 560 : 400, 600);
     group = g_simple_action_group_new();
@@ -2817,6 +2834,18 @@ struct TotalsWindow
     EeRows *rows;
     char *list_path;
 };
+
+static int totals_facts(gpointer data, const char **path, int64_t *records)
+{
+    TotalsWindow *tw = (TotalsWindow *)data;
+    if (tw->closed)
+    {
+        return -1;
+    }
+    *path = tw->list_path != NULL ? tw->list_path : "";
+    *records = tw->totals != NULL ? (int64_t)EeUiTotals_Rows(tw->totals) : -1;
+    return EE_UI_WIN_REPORT;
+}
 
 static void totals_unref(TotalsWindow *tw)
 {
@@ -3113,6 +3142,7 @@ static void show_totals(VoterWindow *w)
     w->totals = tw;
 
     tw->win = GTK_WINDOW(gtk_window_new());
+    ee_gtk_win_register(w->app, tw->win, totals_facts, tw);
     EeUiTotals_WindowTitle(totals, w->path, text, sizeof(text));
     gtk_window_set_title(tw->win, text);
     group = g_simple_action_group_new();
@@ -3207,9 +3237,22 @@ struct DiffWindow
     GtkWidget *menu;
     EeUiDiff *diff;
     EeRows *rows;
+    char *path; /* file A's (the Window menu's) */
 };
 
 static DiffWindow *g_diff;
+
+static int diff_facts(gpointer data, const char **path, int64_t *records)
+{
+    DiffWindow *dw = (DiffWindow *)data;
+    if (dw->closed)
+    {
+        return -1;
+    }
+    *path = dw->path != NULL ? dw->path : "";
+    *records = (int64_t)EeUiDiff_Rows(dw->diff);
+    return EE_UI_WIN_COMPARISON;
+}
 
 static void diff_unref(DiffWindow *dw)
 {
@@ -3217,6 +3260,7 @@ static void diff_unref(DiffWindow *dw)
     {
         EeUiDiff_Free(dw->diff);
         g_clear_object(&dw->rows);
+        g_free(dw->path);
         g_free(dw);
     }
 }
@@ -3535,7 +3579,9 @@ static void show_differences(VoterWindow *a, VoterWindow *b, const EeUiCompare *
     dw->rows = ee_rows_new(EeUiDiff_Rows(diff));
     g_diff = dw;
 
+    dw->path = g_strdup(a->path);
     dw->win = GTK_WINDOW(gtk_window_new());
+    ee_gtk_win_register(a->app, dw->win, diff_facts, dw);
     EeUiDiff_WindowTitle(diff, text, sizeof(text));
     gtk_window_set_title(dw->win, text);
     group = g_simple_action_group_new();
@@ -3935,6 +3981,20 @@ static void on_compare_button(GtkButton *button, gpointer user)
 }
 
 /* the Compare window (Windows' App_ShowCompareWindow): replaces the one open; takes @p c */
+static int compare_facts(gpointer data, const char **path, int64_t *records)
+{
+    CompareWindow *cw = (CompareWindow *)data;
+    if (cw->closed)
+    {
+        return -1;
+    }
+    *path = cw->a->path != NULL ? cw->a->path : "";
+    /* (Windows': both files' records) */
+    *records = (cw->a->voters != NULL ? (int64_t)EeUiVoters_TotalRows(cw->a->voters) : 0) +
+               (cw->b->voters != NULL ? (int64_t)EeUiVoters_TotalRows(cw->b->voters) : 0);
+    return EE_UI_WIN_COMPARISON;
+}
+
 static void show_compare_window(VoterWindow *a, VoterWindow *b, EeUiCompare *c)
 {
     static const GActionEntry actions[] = {
@@ -3966,6 +4026,7 @@ static void show_compare_window(VoterWindow *a, VoterWindow *b, EeUiCompare *c)
     g_compare = cw;
 
     cw->win = GTK_WINDOW(gtk_window_new());
+    ee_gtk_win_register(a->app, cw->win, compare_facts, cw);
     EeUiCompare_WindowTitle(c, text, sizeof(text));
     gtk_window_set_title(cw->win, text);
     group = g_simple_action_group_new();
@@ -4772,6 +4833,11 @@ static gboolean take_snapshot(gpointer user)
 int ee_gtk_window_png(GtkWindow *target, const char *png)
 {
     GtkWidget *content = gtk_window_get_child(target);
+    if (ee_gtk_print_window_menus)
+    {
+        ee_gtk_print_window_menu(target); /* (--print-window-menu) */
+        ee_gtk_print_window_menus = FALSE;
+    }
     int width = gtk_widget_get_width(content), height = gtk_widget_get_height(content);
     GdkPaintable *paint = gtk_widget_paintable_new(content);
     GtkSnapshot *snap = gtk_snapshot_new();
@@ -5575,6 +5641,14 @@ static gboolean on_close_request(GtkWindow *window, gpointer user)
     return ((VoterWindow *)user)->comparing;
 }
 
+static int voter_facts(gpointer data, const char **path, int64_t *records)
+{
+    VoterWindow *w = (VoterWindow *)data;
+    *path = w->path != NULL ? w->path : "";
+    *records = w->voters != NULL ? (int64_t)EeUiVoters_TotalRows(w->voters) : 0;
+    return w->roster ? EE_UI_WIN_VOTER_ROSTER : EE_UI_WIN_VOTER_LIST;
+}
+
 static VoterWindow *voter_window_new(GtkApplication *app, gboolean roster)
 {
     VoterWindow *w = g_new0(VoterWindow, 1);
@@ -5639,6 +5713,7 @@ static VoterWindow *voter_window_new(GtkApplication *app, gboolean roster)
     w->window = GTK_WINDOW(gtk_application_window_new(app));
     /* (open_rosters finds the window's list through it) */
     g_object_set_data(G_OBJECT(w->window), "ee-voter-window", w);
+    ee_gtk_win_register(app, w->window, voter_facts, w);
     gtk_window_set_title(w->window, roster ? "Voter Roster" : "Election Explorer");
     gtk_window_set_default_size(w->window, 1100, 700);
 
@@ -5692,6 +5767,7 @@ static VoterWindow *voter_window_new(GtkApplication *app, gboolean roster)
     g_menu_append_section(menu, NULL, G_MENU_MODEL(dups));
     g_menu_append_section(menu, "Reports", G_MENU_MODEL(reports));
     g_menu_append_section(menu, "Compare", G_MENU_MODEL(compare)); /* (refresh_compare_menus) */
+    ee_gtk_window_menu(w->window, GTK_MENU_BUTTON(menu_button), menu); /* (Window) */
     {
         GMenu *topics = ee_gtk_help_menu(roster ? EE_UI_HELP_ROSTER : EE_UI_HELP_VOTERS);
         g_menu_append_section(menu, "Help", G_MENU_MODEL(topics));
@@ -6086,6 +6162,14 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--selftest-help") == 0)
         {
             return EeUiHelp_SelfTest();
+        }
+        else if (strcmp(argv[i], "--selftest-windows") == 0)
+        {
+            return EeUiWin_SelfTest();
+        }
+        else if (strcmp(argv[i], "--print-window-menu") == 0)
+        {
+            ee_gtk_print_window_menus = TRUE;
         }
         else if (strcmp(argv[i], "--selftest-check-counts") == 0 && i + 1 < argc)
         {

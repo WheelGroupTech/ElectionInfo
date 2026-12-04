@@ -150,12 +150,12 @@ target_link_libraries(data_check PRIVATE ee_engine)
 
 # The window, a prototype: the voter list in AppKit on macOS and GTK 4 on Linux, over the
 # plain C bridges src/ui/ee_ui_voters.h, src/ui/ee_ui_results.h, src/ui/ee_ui_cvr.h,
-# src/ui/ee_ui_audit.h and src/ui/ee_ui_help.h.
+# src/ui/ee_ui_audit.h, src/ui/ee_ui_help.h and src/ui/ee_ui_windows.h.
 if(APPLE)
     add_executable(ee_app MACOSX_BUNDLE src/ui/macos/app_main.m src/ui/macos/results_window.m
         src/ui/macos/cvr_window.m src/ui/macos/audit_window.m src/ui/macos/help_window.m
         src/ui/ee_ui_voters.c src/ui/ee_ui_results.c src/ui/ee_ui_cvr.c src/ui/ee_ui_audit.c
-        src/ui/ee_ui_help.c)
+        src/ui/ee_ui_help.c src/ui/ee_ui_windows.c)
     set_source_files_properties(src/ui/macos/app_main.m src/ui/macos/results_window.m
         src/ui/macos/cvr_window.m src/ui/macos/audit_window.m src/ui/macos/help_window.m
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -177,8 +177,8 @@ else()
         message(STATUS "Window: GTK ${EE_GTK_VERSION}")
         add_executable(ee_app src/ui/gtk/app_main.c src/ui/gtk/results_window.c
             src/ui/gtk/cvr_window.c src/ui/gtk/audit_window.c src/ui/gtk/help_window.c
-            src/ui/ee_ui_voters.c src/ui/ee_ui_results.c src/ui/ee_ui_cvr.c src/ui/ee_ui_audit.c
-            src/ui/ee_ui_help.c)
+            src/ui/gtk/window_menu.c src/ui/ee_ui_voters.c src/ui/ee_ui_results.c
+            src/ui/ee_ui_cvr.c src/ui/ee_ui_audit.c src/ui/ee_ui_help.c src/ui/ee_ui_windows.c)
         target_include_directories(ee_app PRIVATE ${EE_SRC}/ui ${EE_GTK_INCLUDE_DIRS})
         target_link_libraries(ee_app PRIVATE ee_engine ${EE_GTK_LINK_LIBRARIES})
         set_target_properties(ee_app PROPERTIES OUTPUT_NAME "election-explorer")

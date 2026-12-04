@@ -447,6 +447,9 @@ extern "C"
 
     /** The rows shown: every figure, or the differences only (View > Show Differences Only). */
     uint32_t EeUiResultsCompare_Rows(const EeUiResultsCompare *c);
+
+    /** Every figure compared (the Window menu's records: Windows' nd). */
+    uint32_t EeUiResultsCompare_AllRows(const EeUiResultsCompare *c);
     const char *EeUiResultsCompare_Cell(const EeUiResultsCompare *c,
                                         uint32_t row,
                                         int col,

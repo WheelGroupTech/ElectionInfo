@@ -29,14 +29,15 @@ extern "C"
     };
 
     /** The topics of @p kind's Help menu, in Windows' order (Loading, Options, Filters, Reports,
-     * then Export and Compare in that window's order). Windows' Managing Windows comes with the
-     * port's Window menu. 0 for an unknown kind. */
+     * then Export and Compare in that window's order, then Managing Windows). 0 for an unknown
+     * kind. */
     uint32_t EeUiHelp_Topics(int kind);
 
     /** A topic's menu item ("Loading Voter Lists", "Views and Options", ...), or "". */
     const char *EeUiHelp_MenuText(int kind, uint32_t topic);
 
-    /** A topic's window title, Windows' "Help — Loading Voter Lists", or "". */
+    /** A topic's window title, Windows' "Help — Loading Voter Lists" ("Managing Windows"), or
+     * "". */
     const char *EeUiHelp_Title(int kind, uint32_t topic);
 
     /** A topic's text for this platform: paragraphs with "\n\n" between them, or "". */

@@ -1465,6 +1465,19 @@ static void on_turnout_destroy(GtkWidget *widget, gpointer user)
 
 /* Reports > Display Turnout Report...: a window of its own (the open one brought forward), as
  * on Windows; it closes with the results window */
+/* the Window menu's facts (Windows' EeWin_Describe) */
+static int turnout_facts(gpointer data, const char **path, int64_t *records)
+{
+    TurnoutWindow *tw = (TurnoutWindow *)data;
+    if (tw->closed)
+    {
+        return -1;
+    }
+    *path = EeUiResults_Path(tw->rw->res);
+    *records = (int64_t)EeUiResults_TurnoutRows(tw->rw->res);
+    return EE_UI_WIN_REPORT;
+}
+
 static void show_turnout(ResultsWindow *rw)
 {
     static const GActionEntry actions[] = {
@@ -1495,6 +1508,7 @@ static void show_turnout(ResultsWindow *rw)
     rw->refs++; /* (turnout_unref) */
     rw->turnout = tw;
     tw->win = GTK_WINDOW(gtk_window_new());
+    ee_gtk_win_register(rw->app, tw->win, turnout_facts, tw);
     gtk_window_set_title(tw->win, EeUiResults_TurnoutTitle(rw->res));
     group = g_simple_action_group_new();
     g_action_map_add_action_entries(G_ACTION_MAP(group), actions, G_N_ELEMENTS(actions), tw);
@@ -1850,6 +1864,18 @@ static void on_rescmp_destroy(GtkWidget *widget, gpointer user)
 /* the Compare window (Windows' App_CreateResCompareWindow), taking @p c over: File (Export
  * Compare..., Close Compare), Edit (Copy), View (Show Differences Only), the colored rows and
  * the status line; at @p zoom, as the results lists */
+static int rescmp_facts(gpointer data, const char **path, int64_t *records)
+{
+    ResCmpWindow *cw = (ResCmpWindow *)data;
+    if (cw->closed)
+    {
+        return -1;
+    }
+    *path = ""; /* (Windows': none) */
+    *records = (int64_t)EeUiResultsCompare_AllRows(cw->c);
+    return EE_UI_WIN_COMPARISON;
+}
+
 static ResCmpWindow *show_rescmp(GtkApplication *app, EeUiResultsCompare *c, int zoom)
 {
     static const GActionEntry actions[] = {
@@ -1868,6 +1894,7 @@ static ResCmpWindow *show_rescmp(GtkApplication *app, EeUiResultsCompare *c, int
     cw->refs = 1;
     cw->win = GTK_WINDOW(gtk_window_new());
     gtk_window_set_application(cw->win, app); /* (it keeps the application, as on Windows) */
+    ee_gtk_win_register(app, cw->win, rescmp_facts, cw);
     gtk_window_set_title(cw->win, EeUiResultsCompare_Title(c));
     group = g_simple_action_group_new();
     g_action_map_add_action_entries(G_ACTION_MAP(group), actions, G_N_ELEMENTS(actions), cw);
@@ -1889,6 +1916,7 @@ static ResCmpWindow *show_rescmp(GtkApplication *app, EeUiResultsCompare *c, int
     g_menu_append_section(menu, NULL, G_MENU_MODEL(file));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(edit));
     g_menu_append_section(menu, "View", G_MENU_MODEL(view));
+    ee_gtk_window_menu(cw->win, GTK_MENU_BUTTON(menu_button), menu); /* (Window, last) */
     gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu_button), G_MENU_MODEL(menu));
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
     gtk_header_bar_pack_end(GTK_HEADER_BAR(header), menu_button);
@@ -2623,6 +2651,18 @@ static gboolean snapshot_png(gpointer user)
 }
 
 /* a window for one election (Windows' App_CreateResultsWindow), taking @p res over */
+static int results_facts(gpointer data, const char **path, int64_t *records)
+{
+    ResultsWindow *rw = (ResultsWindow *)data;
+    if (rw->closed)
+    {
+        return -1;
+    }
+    *path = EeUiResults_Path(rw->res);
+    *records = (int64_t)EeUiResults_Rows(rw->res);
+    return EE_UI_WIN_RESULTS;
+}
+
 static ResultsWindow *results_window_new(GtkApplication *app,
                                          EeUiResults *res,
                                          const EeGtkResultsSnapshot *snap)
@@ -2680,6 +2720,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     }
     rw->window = GTK_WINDOW(gtk_application_window_new(app));
     g_object_set_data(G_OBJECT(rw->window), "ee-results-window", rw);
+    ee_gtk_win_register(app, rw->window, results_facts, rw);
     gtk_window_set_title(rw->window, EeUiResults_WindowTitle(res));
     gtk_window_set_default_size(rw->window, 1000, 600); /* (Windows' size) */
     g_action_map_add_action_entries(G_ACTION_MAP(rw->window), actions, G_N_ELEMENTS(actions), rw);
@@ -2723,6 +2764,7 @@ static ResultsWindow *results_window_new(GtkApplication *app,
     g_menu_append_section(menu, "Reports", G_MENU_MODEL(reports));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(summary));      /* (Windows' separator) */
     g_menu_append_section(menu, "Compare", G_MENU_MODEL(compare)); /* (refresh_compare_menus) */
+    ee_gtk_window_menu(rw->window, GTK_MENU_BUTTON(menu_button), menu); /* (Window) */
     {
         GMenu *topics = ee_gtk_help_menu(EE_UI_HELP_RESULTS);
         g_menu_append_section(menu, "Help", G_MENU_MODEL(topics));

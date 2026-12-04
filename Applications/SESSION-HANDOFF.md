@@ -330,9 +330,9 @@ Listing; all committed, lint 10/10. Run with `python -I`.
   56-char cut / suffix-less names and matches groups to vote types by totals. Smoke `restxt`;
   CHANGELOG, election-results-design.md "ES&S precinct text export", help updated. Validated:
   text+XML 105 -> 29 issues (only Hidden Lakes / W-T MUD names left), CVR vs text 823 match,
-  0 differ, 0 one-sided. Not checked in the GUI: the CVR load note's message box and the text
-  export in the Results window. (Committed 20ac5bf.)
-- **ES&S precinct reports with number-named precincts (2026-12-03, uncommitted):**
+  0 differ, 0 one-sided. Tested in the GUI by the user. (Committed 20ac5bf.)
+- **ES&S precinct reports with number-named precincts (2026-12-03, committed 47dbfb7; tested in
+  the GUI by the user):**
   `rp_plain_digits` in ee_results_pdf.c takes a bare "1001" as the precinct line. Bexar G20's
   by-precinct PDF now loads as 117 contests × 766 precincts (was 19,368 summary contests); 44
   reports from 7 counties changed, all now agreeing with their summaries where one is on hand.
@@ -341,6 +341,13 @@ Listing; all committed, lint 10/10. Run with `python -I`.
   Smoke `respdf`, `restxtrep`. Known data quirks (not reader bugs): Bexar G20 PDF doubles
   Write-In Totals in precincts 2061/2112/2143/3002; Travis `G26_Precinct_Final.pdf` files
   precinct 193's Austin Props under Full Purpose (one title for Full and Limited).
+- **20ac5bf and 47dbfb7 on macOS and Linux (checked 2026-12-03):** Debug and Release build with no
+  warnings on both; ctest (cvrjoin, restxt, restxtrep, cvrmulti, respdf), the help sync check and
+  all 327 CI commands pass on both. data_check's JSON (timings aside) equals Windows' on Linux for
+  Travis G26 text / +XML / +PDF, Bexar G20 text / PDF / both, Bexar G21 precinct PDF, the Travis
+  G26 CVR and CVR vs text + XML, and on the Mac for the seven results sets. The port's Compare: CVR
+  vs text 823 match, vs XML 471, 0 differ. The windows show the text export, its Load Summary,
+  Bexar's number-named precincts and the CVR's rejoined-header note on both.
 - **Compare pairing, titles that fit alike (2026-12-03, committed 20ac5bf):** `cmp_pair_alike` pairs
   contests where several on each side fit the same title (Austin Props Full/Limited, ESD
   Existing/To Be Annexed): those with unique equal totals first, then in order.

@@ -117,7 +117,8 @@
  *   which windows each Close All closes, and the arrangements (ee_ui_windows.h);
  *   `--print-window-menu` (with --snapshot) prints the Window menu of the window in front when it
  *   quits; `--window-command cascade|tile-h|tile-v` also does that command then and prints where
- *   each window is.
+ *   each window is; `--window-list` opens Window > Windows... then, prints its rows, and its PNG
+ *   takes the --snapshot's place.
  * - `--selftest-help` prints every window's Help menu and each topic's text (help_window.m,
  *   ee_ui_help.h); `--help-window voters|roster|cvr|results|audit <topic>` with --snapshot makes
  *   the PNG of that topic's window (the topic from 0, in the menu's order).
@@ -3912,6 +3913,7 @@ static void app_window_closed(EeVoterWindow *w);
 @property(strong) NSMenu *helpMenu;                  /* (menuNeedsUpdate: the front window's topics) */
 @property(strong) NSMenu *windowMenu;                /* (menuNeedsUpdate: Windows' Window menu) */
 @property(assign) BOOL printWindowMenu;              /* --print-window-menu: printed when it quits */
+@property(assign) BOOL windowListSnapshot;           /* --window-list: the PNG is of Windows... */
 @property(assign) int windowCommand;                 /* --window-command cascade|tile-h|tile-v: EE_UI_WIN_*, or -1 */
 @property(assign) int snapshotHelpKind;              /* --help-window <kind> <topic>: EE_UI_HELP_*, or -1 */
 @property(assign) uint32_t snapshotHelpTopic;
@@ -4331,38 +4333,10 @@ static void app_window_closed(EeVoterWindow *w);
 
 #define WIN_MAX 256 /* (Windows' EE_WIN_MAX) */
 
-/* the listed windows, most recently used first (front to back, then the minimized ones), into
- * @p out (at most WIN_MAX); @p handles keeps each NSWindow (the entries' handles point at them) */
+/* the listed windows, most recently used first (ee_mac_collect_windows, window_list.m) */
 - (uint32_t)collectWindows:(EeUiWinInfo *)out handles:(NSMutableArray<NSWindow *> *)handles
 {
-    NSMutableArray<NSWindow *> *order = [NSMutableArray arrayWithArray:NSApp.orderedWindows];
-    uint32_t n = 0;
-    for (NSWindow *w in NSApp.windows)
-    {
-        if (w.miniaturized && ![order containsObject:w])
-        {
-            [order addObject:w]; /* (minimized windows sink to the end, as on Windows) */
-        }
-    }
-    for (NSWindow *w in order)
-    {
-        id d = w.delegate;
-        int kind;
-        if (n >= WIN_MAX || !(w.visible || w.miniaturized) || ![d respondsToSelector:@selector(eeWinKind)])
-        {
-            continue;
-        }
-        kind = [d eeWinKind];
-        if (kind < 0)
-        {
-            continue;
-        }
-        [handles addObject:w];
-        EeUiWin_Set(&out[n], (__bridge void *)w, kind, w.title.UTF8String ?: "", [d eeWinPath].UTF8String ?: "",
-                    [d eeWinRecords]);
-        n++;
-    }
-    return n;
+    return ee_mac_collect_windows(out, handles);
 }
 
 /* the window the menu acts for: the main window, else the frontmost listed one (the app not active) */
@@ -4394,8 +4368,9 @@ static void app_window_closed(EeVoterWindow *w);
     NSMenuItem *item;
     EeUiWin_Menu(wins, n, (__bridge void *)selfWin, &st);
     [menu removeAllItems];
-    /* Windows... (its dialog comes with step 2: grayed until then) */
-    [menu addItemWithTitle:ns_utf8(EeUiWin_ListText()) action:NULL keyEquivalent:@""].enabled = NO;
+    item = [menu addItemWithTitle:ns_utf8(EeUiWin_ListText()) action:@selector(showWindowList:) keyEquivalent:@""];
+    item.target = self;
+    item.enabled = YES;
     [menu addItem:[NSMenuItem separatorItem]];
     for (i = 0; i < st.numbered; i++)
     {
@@ -4443,6 +4418,12 @@ static void app_window_closed(EeVoterWindow *w);
     [menu addItem:[NSMenuItem separatorItem]];
     [menu addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
     free(wins);
+}
+
+/* Windows...: the dialog over the window in front (Windows' EeWin_ShowDialog) */
+- (void)showWindowList:(id)sender
+{
+    [EeWindowList showOver:[self windowMenuSelf]];
 }
 
 /* a numbered window: to the front, restored when minimized (Windows' EeWin_Activate) */
@@ -4515,47 +4496,7 @@ static void app_window_closed(EeVoterWindow *w);
 /* close these windows, asking first when there is more than one (Windows' EeWin_CloseSet) */
 - (void)closeWindows:(NSArray<NSWindow *> *)wins over:(NSWindow *)over
 {
-    void (^close)(void) = ^{
-      for (NSWindow *w in wins)
-      {
-          if ([NSApp.windows containsObject:w])
-          {
-              [w performClose:nil];
-          }
-      }
-    };
-    char text[200];
-    const char *detail = NULL;
-    NSAlert *a;
-    if (wins.count == 0)
-    {
-        return;
-    }
-    if (wins.count == 1)
-    {
-        close();
-        return;
-    }
-    EeUiWin_CloseQuestion((uint32_t)wins.count, text, sizeof(text), &detail);
-    a = [[NSAlert alloc] init];
-    a.messageText = ns_utf8(text);
-    a.informativeText = ns_utf8(detail);
-    [a addButtonWithTitle:@"Yes"]; /* (Windows' Yes and No; Yes first) */
-    [a addButtonWithTitle:@"No"].keyEquivalent = @"\033";
-    if (over != nil && over.attachedSheet == nil)
-    {
-        [a beginSheetModalForWindow:over
-                  completionHandler:^(NSModalResponse r) {
-                    if (r == NSAlertFirstButtonReturn)
-                    {
-                        dispatch_async(dispatch_get_main_queue(), close);
-                    }
-                  }];
-    }
-    else if ([a runModal] == NSAlertFirstButtonReturn)
-    {
-        close();
-    }
+    ee_mac_close_windows(wins, over);
 }
 
 - (void)closeAllOfType:(id)sender
@@ -4594,11 +4535,25 @@ static void app_window_closed(EeVoterWindow *w);
     free(set);
 }
 
-/* --print-window-menu: the Window menu as the window in front has it, when the app quits */
+/* --print-window-menu: the Window menu as the window in front has it, when the app quits; --window-list:
+ * Windows... over it, its rows printed and its PNG in place of the --snapshot's */
 - (void)applicationWillTerminate:(NSNotification *)note
 {
     NSMenu *menu;
     BOOL first = YES;
+    if (self.windowListSnapshot && self.snapshot != nil)
+    {
+        EeWindowList *d = [EeWindowList showOver:[self windowMenuSelf]];
+        NSView *v = d.window.contentView.superview ?: d.window.contentView;
+        NSBitmapImageRep *rep;
+        [d.window layoutIfNeeded];
+        [v displayIfNeeded];
+        rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
+        [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
+        [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:self.snapshot
+                                                                                 atomically:YES];
+        [d printRows];
+    }
     if (!self.printWindowMenu)
     {
         return;
@@ -5274,6 +5229,10 @@ int main(int argc, const char **argv)
             else if (strcmp(argv[i], "--print-window-menu") == 0)
             {
                 delegate.printWindowMenu = YES;
+            }
+            else if (strcmp(argv[i], "--window-list") == 0)
+            {
+                delegate.windowListSnapshot = YES;
             }
             else if (strcmp(argv[i], "--window-command") == 0 && i + 1 < argc)
             {

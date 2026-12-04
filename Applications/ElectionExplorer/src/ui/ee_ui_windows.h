@@ -1,12 +1,14 @@
 /**
  * @file ee_ui_windows.h
- * @brief The Window menu of the macOS and Linux windows, as Windows' (main.c, "Window list":
- *        EeWin_*): every window the user can switch to (the data windows, their reports and
- *        comparisons), numbered most recently used first, and the commands that act on them
- *        (Minimize All, Close All <Type> Windows, Close All But This; Cascade and the tiles on
- *        the Mac). The hosts list their windows (EeUiWinInfo) in most-recently-used order; this
- *        file gives the menu's texts and state, which windows a command closes, Windows'
- *        question before closing several, and where Cascade and the tiles put each window.
+ * @brief The Window menu and the Windows... dialog of the macOS and Linux windows, as Windows'
+ *        (main.c, "Window list": EeWin_*, WinList_*): every window the user can switch to (the
+ *        data windows, their reports and comparisons), numbered most recently used first, the
+ *        commands that act on them (Minimize All, Close All <Type> Windows, Close All But This;
+ *        Cascade and the tiles on the Mac), and the dialog that lists them with their files. The
+ *        hosts list their windows (EeUiWinInfo) in most-recently-used order; this file gives the
+ *        menu's texts and state, which windows a command closes, Windows' question before
+ *        closing several, where Cascade and the tiles put each window, and the dialog's rows
+ *        (Find, sorting, cells) and saved layout.
  */
 #ifndef EE_UI_WINDOWS_H
 #define EE_UI_WINDOWS_H
@@ -47,6 +49,9 @@ extern "C"
         char title[768]; /* the title, its own file's full path shortened to the file's name */
         char path[1024]; /* its first (or only) file, "" when it has none (UTF-8) */
         int64_t records; /* the records it holds, -1 when it has none to report */
+        int have_file;   /* @p path names a file that could be read (EeUiWin_ReadFile) */
+        int64_t size;    /* that file's size in bytes (have_file only) */
+        int64_t mtime;   /* its last change, seconds since 1970 (have_file only) */
     } EeUiWinInfo;
 
     /** "Voter List", "Voter Roster", "Cast Vote Record", "Election Results", "Audit Logs",
@@ -57,7 +62,8 @@ extern "C"
     int EeUiWin_IsDataKind(int kind);
 
     /** Fill @p w: @p title with @p path, when the title holds it whole, shortened to the file's
-     * name (Windows' EeWin_ShortTitle; ignoring case). */
+     * name (Windows' EeWin_ShortTitle; ignoring case). Its file is not read (the menu needs no
+     * file facts): EeUiWin_ReadFile does that for the dialog. */
     void EeUiWin_Set(EeUiWinInfo *w,
                      void *handle,
                      int kind,
@@ -69,7 +75,7 @@ extern "C"
     /* The Window menu (Windows' EeWin_BuildWindowPopup)                       */
     /* ---------------------------------------------------------------------- */
 
-    /** "Windows…": the menu's first item (the dialog comes with its own step). */
+    /** "Windows…": the menu's first item, which opens the dialog. */
     const char *EeUiWin_ListText(void);
 
     /** Numbered item @p number (from 1) for @p title: "1: <title>" ... "10: <title>"; with
@@ -150,8 +156,99 @@ extern "C"
      * columns of about the square root of @p n. */
     void EeUiWin_Arrange(int how, uint32_t n, double w, double h, double step, EeUiWinRect *out);
 
+    /* ---------------------------------------------------------------------- */
+    /* The Windows... dialog (Windows' WinList_*)                              */
+    /* ---------------------------------------------------------------------- */
+
+    /** The columns (Windows' WL_COL_*). */
+    enum
+    {
+        EE_UI_WINLIST_NAME = 0,
+        EE_UI_WINLIST_PATH,
+        EE_UI_WINLIST_TYPE,
+        EE_UI_WINLIST_SIZE,
+        EE_UI_WINLIST_RECORDS,
+        EE_UI_WINLIST_MODIFIED,
+        EE_UI_WINLIST_COLUMNS /* (settings.h's EE_WINLIST_NCOLS: 6) */
+    };
+
+    /** "Name", "Path", "Type", "Size", "Records", "Modified"; Windows' widths at 96 dpi (230,
+     * 230, 110, 80, 80, 125); Size and Records right-aligned. */
+    const char *EeUiWin_ColumnTitle(int col);
+    int EeUiWin_ColumnWidth(int col);
+    int EeUiWin_ColumnRight(int col);
+
+    /** The widest text a column shows, which the platform's font must fit ("Election Results",
+     * "2026-12-31 23:59"; Windows' widths fit them in its font), or NULL. */
+    const char *EeUiWin_ColumnFit(int col);
+
+    /** The dialog's texts: "Windows" (its title), "Find:", "Activate", "Close window(s)", "OK",
+     * "Copy Path"; its size at first (880 x 460) and smallest (560 x 260). */
+    const char *EeUiWin_DialogTitle(void);
+    const char *EeUiWin_FindText(void);
+    const char *EeUiWin_ActivateText(void);
+    const char *EeUiWin_CloseText(void);
+    const char *EeUiWin_OkText(void);
+    const char *EeUiWin_CopyPathText(void);
+    void EeUiWin_DialogSize(int *w, int *h, int *min_w, int *min_h);
+
+    /** @p w's file: its size and last change (Windows' GetFileAttributesExW in EeWin_Describe). */
+    void EeUiWin_ReadFile(EeUiWinInfo *w);
+
+    /** The folder holding @p path, without a trailing slash ("/" kept for the root); "" when
+     * @p path has no folder (Windows' EeWin_DirOf). */
+    void EeUiWin_DirOf(const char *path, char *out, size_t cap);
+
+    /** "512 bytes", "843 KB", "12.4 MB", "1.25 GB" (Windows' EeWin_FormatSize); "2026-11-18 14:05"
+     * in local time (EeWin_FormatTime). */
+    void EeUiWin_FormatSize(int64_t bytes, char *out, size_t cap);
+    void EeUiWin_FormatTime(int64_t t, char *out, size_t cap);
+
+    /** The dialog's rows: the windows (most recently used first), those Find leaves, sorted. */
+    typedef struct EeUiWinList EeUiWinList;
+    EeUiWinList *EeUiWinList_New(void);
+    void EeUiWinList_Free(EeUiWinList *l);
+
+    /** The windows open now (copied; their files read first by the host: EeUiWin_ReadFile); Find
+     * and the sort are kept. */
+    void EeUiWinList_SetWindows(EeUiWinList *l, const EeUiWinInfo *wins, uint32_t n);
+
+    /** 1 when @p handles (the windows open now, most recently used first) are the ones listed, in
+     * that order: the dialog's once-a-second check, which reads no file (Windows'
+     * EeWin_CollectHandles). */
+    int EeUiWinList_Same(const EeUiWinList *l, void *const *handles, uint32_t n);
+
+    /** Find: the rows whose name, folder or type holds @p text, ignoring case ("": all). */
+    void EeUiWinList_SetFind(EeUiWinList *l, const char *text);
+
+    /** A heading clicked: sorted by it, then the other way (Windows' LVN_COLUMNCLICK); the sort
+     * column, or -1 in most-recently-used order. */
+    void EeUiWinList_ClickHeading(EeUiWinList *l, int col);
+    int EeUiWinList_SortColumn(const EeUiWinList *l, int *ascending);
+
+    /** The rows shown, and every window listed. */
+    uint32_t EeUiWinList_Rows(const EeUiWinList *l);
+    uint32_t EeUiWinList_Count(const EeUiWinList *l);
+
+    /** A shown row's cell (Windows' WinList_CellText), window, kind and file. */
+    void EeUiWinList_Cell(const EeUiWinList *l, uint32_t row, int col, char *out, size_t cap);
+    void *EeUiWinList_Handle(const EeUiWinList *l, uint32_t row);
+    int EeUiWinList_Kind(const EeUiWinList *l, uint32_t row);
+    const char *EeUiWinList_Path(const EeUiWinList *l, uint32_t row);
+
+    /** The dialog's saved place, size and column widths (Windows' WindowListX... values; 0: not
+     * saved). Save keeps the other settings. */
+    typedef struct EeUiWinLayout
+    {
+        int x, y, w, h;
+        int cols[EE_UI_WINLIST_COLUMNS];
+    } EeUiWinLayout;
+    void EeUiWin_LoadLayout(EeUiWinLayout *out);
+    int EeUiWin_SaveLayout(const EeUiWinLayout *in);
+
     /** `--selftest-windows`: print the kinds, a short title, the menu's texts and state for a
-     * made-up list, the close sets, the question, and the arrangements. Returns 0. */
+     * made-up list, the close sets, the question, the arrangements, and the dialog's rows (Find,
+     * sorts, cells, file facts) and layout. Returns 0. */
     int EeUiWin_SelfTest(void);
 
 #ifdef __cplusplus

@@ -95,13 +95,13 @@ static const HelpWords k_words[] = {
     {"Edit \xE2\x86\x92 Options" DOTS, NULL, "Election Explorer \xE2\x86\x92 Settings" DOTS},
     {"Edit \xE2\x86\x92 Options", NULL, "Election Explorer \xE2\x86\x92 Settings" DOTS},
     {"Ctrl+", NULL, "Cmd-"},
-    /* Managing Windows: no Alt mnemonics, and GTK cannot place windows */
+    /* Managing Windows: no Alt mnemonics; Linux's menu has no Cascade or tiles (the help says only
+     * what its menu has) */
     {" (or press Alt+W then the digit)", "", ""},
     {"Cascade, Tile Horizontally and Tile Vertically arrange the open windows over the monitor "
      "holding this window; a window you minimized stays minimized. Minimize All puts them all "
      "away.",
-     "Minimize All puts the open windows away. (GTK cannot place windows, so Linux has no "
-     "Cascade or Tile.)",
+     "Minimize All puts the open windows away.",
      NULL},
 };
 

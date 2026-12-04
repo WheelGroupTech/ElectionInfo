@@ -162,6 +162,16 @@ a bullet each.
   - Counts behind the rule: grouped by their first 4 digits, the G24 CVR's ballots equal the results' ballots cast in all 844 precincts.
 - **Details:** [election-results-design.md, "Precinct + ballot style with no separator"](docs/election-results-design.md).
 
+### 2026-12-03 — macOS and Linux: the Windows… dialog (Window menu step 2)
+- **What:** Window > Windows… in every macOS and Linux data window opens Windows' dialog: the open windows with their Path, Type, Size, Records and Modified, a Find box, sorting by a heading, Activate, Close window(s) (asking first for several; the window it was opened from closes last, and the dialog with it), OK, and a right-click menu (Close All <Type> Windows, Close All But This, Copy Path). It follows windows opening and closing, and keeps its size and column widths (on the Mac also its place) for the next run. Also: on Linux, Help > Managing Windows no longer adds a note on why Cascade and Tile are missing (the user's request).
+- **Where:**
+  - `src/ui/ee_ui_windows.{h,c}`: the dialog's rows (`EeUiWinList`), file facts, columns, texts and saved layout (Windows' settings); its self-test. `src/ui/ee_ui_help.c`: the Linux wording.
+  - `src/ui/gtk/window_menu.c`: the dialog (`ee_gtk_show_window_list`); `app_gtk.h`, `app_main.c`: `--window-list`.
+  - `src/ui/macos/window_list.m` (new): the dialog, and the window collecting and closing the menu now shares; `app_mac.h`, `app_main.m`: Windows… on, `--window-list`.
+  - `CMakeLists.txt`; `.github/workflows/election-explorer.yml`: 18 more lines in the Window menu step.
+- **Checked:** Linux and Mac, Debug and Release, no warnings. The self-test is the same on both, and `ctest`, the help sync check and every CI step pass on both. Snapshots of the dialog on both.
+- **Details:** [cross-platform-design.md, "Step 2: the Windows… dialog"](docs/cross-platform-design.md#step-2-the-windows-dialog-2026-12-03).
+
 ### 2026-12-03 — macOS and Linux: Windows' Window menu (step 1)
 - **What:** every macOS and Linux data window now has Windows' Window menu: its windows numbered most recently used first (reports and comparisons too; a number brings that window forward), Minimize All, Close All <Type> Windows and Close All But This (asking first when closing several), and on the Mac Cascade, Tile Horizontally and Tile Vertically. On the Mac it replaces AppKit's own window list (the user's choice); Linux leaves out Cascade and the tiles, which GTK 4 cannot do. Every Help menu gains Managing Windows. The Windows… dialog comes next.
 - **Where:**

@@ -74,6 +74,16 @@ void ee_gtk_window_menu(GtkWindow *w, GtkMenuButton *button, GMenu *menu);
 extern gboolean ee_gtk_print_window_menus;
 void ee_gtk_print_window_menu(GtkWindow *self);
 
+/* Window > Windows... (Windows' EeWin_ShowDialog): the dialog over @p opener (closed with it),
+ * or the open one brought forward */
+GtkWindow *ee_gtk_show_window_list(GtkWindow *opener);
+
+/* --window-list: the --snapshot is of the dialog, its rows printed (stdout); the open dialog, or
+ * NULL */
+extern gboolean ee_gtk_window_list_snapshot;
+GtkWindow *ee_gtk_window_list_window(void);
+void ee_gtk_print_window_list(void);
+
 /* The Help menu (help_window.c, Windows' help_menu): the topics of @p kind (EE_UI_HELP_*) as
  * items of the action "win.help" with the topic's number (each window adds that action and the
  * section, then About) */

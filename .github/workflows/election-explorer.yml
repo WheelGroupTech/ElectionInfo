@@ -416,6 +416,24 @@ jobs:
           grep -qxF "cascade 3: (56,56 900x600) (28,28 900x600) (0,0 900x600)" win.txt
           grep -qxF "tile horizontally 4: (0,0 600x400) (600,0 600x400) (0,400 600x400) (600,400 600x400)" win.txt
           grep -qxF "tile vertically 5: (0,0 400x800) (400,0 400x400) (400,400 400x400) (800,0 400x400) (800,400 400x400)" win.txt
+          grep -qxF "dialog: \"Windows\", Find: | Activate | Close window(s) | OK; 880x460, at least 560x260; right-click adds Copy Path" win.txt
+          grep -qxF "columns: Name (230) Path (230) Type (110, fit Election Results) Size (80, right) Records (80, right) Modified (125, fit 2026-12-31 23:59)" win.txt
+          grep -qxF "folder of \"C:\\y.csv\": \"C:\\\"" win.txt
+          grep -qxF "sizes: 0 bytes | 512 bytes | 843 KB | 12.4 MB | 1.25 GB |" win.txt
+          grep -qxF "time: 2026-11-03 14:05" win.txt
+          grep -qxF "windows (most recently used first): 6 of 6 rows" win.txt
+          grep -qxF "  Election Explorer — voters.csv | <tmp>/lists | Voter List | 144 KB | 1,526 | 2026-11-03 14:05 |" win.txt
+          grep -qxF "  Compare: G26 — G26 export |  | Comparison |  | 940 |  |" win.txt
+          grep -qxF "the same windows: 1; one gone: 0; in another order: 0" win.txt
+          grep -qxF "find \"VOTER\": 3 of 6 rows" win.txt
+          grep -qxF "find \"zzz\": 0 of 6 rows" win.txt
+          grep -qxF "sort by Size (descending): Sample County — Audit Logs | G26 — Election Results | Precinct Report - voters.csv | Election Explorer — voters.csv | Election Explorer | Compare: G26 — G26 export |" win.txt
+          grep -qxF "sort by Modified (ascending): Compare: G26 — G26 export | Election Explorer | Sample County — Audit Logs | Election Explorer — voters.csv | Precinct Report - voters.csv | G26 — Election Results |" win.txt
+          grep -qxF "sort by Type (ascending): Election Explorer | Election Explorer — voters.csv | G26 — Election Results | Sample County — Audit Logs | Precinct Report - voters.csv | Compare: G26 — G26 export |" win.txt
+          grep -qxF "row 0: kind Comparison, file (none); row 2: kind Audit Logs, file <tmp>/audit/log.pdf" win.txt
+          grep -qxF "layout at first: 0,0 0x0, columns 0 0 0 0 0 0" win.txt
+          grep -qxF "layout saved: 1" win.txt
+          grep -qxF "layout loaded: 40,60 900x500, columns 100 110 120 130 140 150" win.txt
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
@@ -807,3 +825,21 @@ jobs:
           grep -qxF "cascade 3: (56,56 900x600) (28,28 900x600) (0,0 900x600)" win.txt
           grep -qxF "tile horizontally 4: (0,0 600x400) (600,0 600x400) (0,400 600x400) (600,400 600x400)" win.txt
           grep -qxF "tile vertically 5: (0,0 400x800) (400,0 400x400) (400,400 400x400) (800,0 400x400) (800,400 400x400)" win.txt
+          grep -qxF "dialog: \"Windows\", Find: | Activate | Close window(s) | OK; 880x460, at least 560x260; right-click adds Copy Path" win.txt
+          grep -qxF "columns: Name (230) Path (230) Type (110, fit Election Results) Size (80, right) Records (80, right) Modified (125, fit 2026-12-31 23:59)" win.txt
+          grep -qxF "folder of \"C:\\y.csv\": \"C:\\\"" win.txt
+          grep -qxF "sizes: 0 bytes | 512 bytes | 843 KB | 12.4 MB | 1.25 GB |" win.txt
+          grep -qxF "time: 2026-11-03 14:05" win.txt
+          grep -qxF "windows (most recently used first): 6 of 6 rows" win.txt
+          grep -qxF "  Election Explorer — voters.csv | <tmp>/lists | Voter List | 144 KB | 1,526 | 2026-11-03 14:05 |" win.txt
+          grep -qxF "  Compare: G26 — G26 export |  | Comparison |  | 940 |  |" win.txt
+          grep -qxF "the same windows: 1; one gone: 0; in another order: 0" win.txt
+          grep -qxF "find \"VOTER\": 3 of 6 rows" win.txt
+          grep -qxF "find \"zzz\": 0 of 6 rows" win.txt
+          grep -qxF "sort by Size (descending): Sample County — Audit Logs | G26 — Election Results | Precinct Report - voters.csv | Election Explorer — voters.csv | Election Explorer | Compare: G26 — G26 export |" win.txt
+          grep -qxF "sort by Modified (ascending): Compare: G26 — G26 export | Election Explorer | Sample County — Audit Logs | Election Explorer — voters.csv | Precinct Report - voters.csv | G26 — Election Results |" win.txt
+          grep -qxF "sort by Type (ascending): Election Explorer | Election Explorer — voters.csv | G26 — Election Results | Sample County — Audit Logs | Precinct Report - voters.csv | Compare: G26 — G26 export |" win.txt
+          grep -qxF "row 0: kind Comparison, file (none); row 2: kind Audit Logs, file <tmp>/audit/log.pdf" win.txt
+          grep -qxF "layout at first: 0,0 0x0, columns 0 0 0 0 0 0" win.txt
+          grep -qxF "layout saved: 1" win.txt
+          grep -qxF "layout loaded: 40,60 900x500, columns 100 110 120 130 140 150" win.txt

@@ -121,7 +121,9 @@
  *   the PNG is of the Ballot Reconciliation, and `--export <file>` is its Export All....
  * - `--selftest-windows` prints the Window menu's texts and state for a made-up list of windows,
  *   which windows each Close All closes, and the Mac's arrangements (ee_ui_windows.h);
- *   `--print-window-menu` (with --snapshot) prints the Window menu of the window snapshotted.
+ *   `--print-window-menu` (with --snapshot) prints the Window menu of the window snapshotted;
+ *   `--window-list` opens Window > Windows... over it, prints the dialog's rows, and the PNG is
+ *   of the dialog.
  * - `--selftest-help` prints every window's Help menu and each topic's text (help_window.c,
  *   ee_ui_help.h); `--help-window voters|roster|cvr|results|audit <topic>` with --snapshot makes
  *   the PNG of that topic's window (the topic from 0, in the menu's order).
@@ -4830,19 +4832,49 @@ static gboolean take_snapshot(gpointer user)
     return G_SOURCE_REMOVE;
 }
 
-int ee_gtk_window_png(GtkWindow *target, const char *png)
+/* the window a --snapshot is of: @p target, after --print-window-menu prints its Window menu;
+ * with --window-list the Windows... dialog opened over it (NULL until then: asked again) */
+static GtkWindow *snapshot_target(GtkWindow *target)
 {
-    GtkWidget *content = gtk_window_get_child(target);
+    static gboolean printed;
     if (ee_gtk_print_window_menus)
     {
-        ee_gtk_print_window_menu(target); /* (--print-window-menu) */
+        ee_gtk_print_window_menu(target);
         ee_gtk_print_window_menus = FALSE;
     }
-    int width = gtk_widget_get_width(content), height = gtk_widget_get_height(content);
-    GdkPaintable *paint = gtk_widget_paintable_new(content);
-    GtkSnapshot *snap = gtk_snapshot_new();
+    if (!ee_gtk_window_list_snapshot)
+    {
+        return target;
+    }
+    if (ee_gtk_window_list_window() == NULL)
+    {
+        ee_gtk_show_window_list(target);
+        return NULL;
+    }
+    if (!printed)
+    {
+        ee_gtk_print_window_list();
+        printed = TRUE;
+    }
+    return ee_gtk_window_list_window();
+}
+
+int ee_gtk_window_png(GtkWindow *window, const char *png)
+{
+    GtkWindow *target = snapshot_target(window);
+    GtkWidget *content = target != NULL ? gtk_window_get_child(target) : NULL;
+    int width = content != NULL ? gtk_widget_get_width(content) : 0;
+    int height = content != NULL ? gtk_widget_get_height(content) : 0;
+    GdkPaintable *paint;
+    GtkSnapshot *snap;
     GskRenderNode *node;
     int wrote = 0;
+    if (content == NULL)
+    {
+        return 0; /* (not drawn yet: asked again) */
+    }
+    paint = gtk_widget_paintable_new(content);
+    snap = gtk_snapshot_new();
     gdk_paintable_snapshot(paint, GDK_SNAPSHOT(snap), width, height);
     node = gtk_snapshot_free_to_node(snap);
     if (node != NULL)
@@ -6170,6 +6202,10 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--print-window-menu") == 0)
         {
             ee_gtk_print_window_menus = TRUE;
+        }
+        else if (strcmp(argv[i], "--window-list") == 0)
+        {
+            ee_gtk_window_list_snapshot = TRUE;
         }
         else if (strcmp(argv[i], "--selftest-check-counts") == 0 && i + 1 < argc)
         {

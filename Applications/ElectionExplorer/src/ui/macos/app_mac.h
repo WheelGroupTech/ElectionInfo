@@ -257,6 +257,21 @@ enum
 - (long long)eeWinRecords; /* the records it holds, -1 when it has none to report */
 @end
 
+/* the windows the Window menu and the Windows... dialog list, most recently used first (front to
+ * back, then the minimized ones), at most 256, with their NSWindows in @p handles (window_list.m) */
+uint32_t ee_mac_collect_windows(EeUiWinInfo *out, NSMutableArray<NSWindow *> *handles);
+
+/* close @p wins (as their close buttons do), asking first over @p over when there are several */
+void ee_mac_close_windows(NSArray<NSWindow *> *wins, NSWindow *over);
+
+/* Window > Windows... (window_list.m, Windows' WinList_*): one at a time, closed with its opener */
+@interface EeWindowList : NSObject
+@property(strong) NSWindow *window;
++ (EeWindowList *)showOver:(NSWindow *)opener; /* (the open one brought forward) */
++ (EeWindowList *)current;                     /* the open dialog, or nil */
+- (void)printRows;                             /* (--window-list) */
+@end
+
 /* a Help topic's window, Windows' "Help — <topic>" (help_window.m) */
 @interface EeHelpWindow : NSObject
 @property(strong) NSWindow *window;

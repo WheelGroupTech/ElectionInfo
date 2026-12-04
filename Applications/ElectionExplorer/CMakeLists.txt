@@ -154,11 +154,11 @@ target_link_libraries(data_check PRIVATE ee_engine)
 if(APPLE)
     add_executable(ee_app MACOSX_BUNDLE src/ui/macos/app_main.m src/ui/macos/results_window.m
         src/ui/macos/cvr_window.m src/ui/macos/audit_window.m src/ui/macos/help_window.m
-        src/ui/ee_ui_voters.c src/ui/ee_ui_results.c src/ui/ee_ui_cvr.c src/ui/ee_ui_audit.c
+        src/ui/macos/window_list.m src/ui/ee_ui_voters.c src/ui/ee_ui_results.c src/ui/ee_ui_cvr.c src/ui/ee_ui_audit.c
         src/ui/ee_ui_help.c src/ui/ee_ui_windows.c)
     set_source_files_properties(src/ui/macos/app_main.m src/ui/macos/results_window.m
         src/ui/macos/cvr_window.m src/ui/macos/audit_window.m src/ui/macos/help_window.m
-        PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        src/ui/macos/window_list.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_include_directories(ee_app PRIVATE ${EE_SRC}/ui)
     target_link_libraries(ee_app PRIVATE ee_engine "-framework Cocoa")
     set_target_properties(ee_app PROPERTIES

@@ -16,6 +16,9 @@
  *   few pixels each side, which merges rows and moves numbers out of their columns.
  * - Lines turned sideways are left out: Windows OCR does not read them, and the readers turn a
  *   sideways page until it reads well.
+ * - A count standing alone in its column (a "1" or "4" in the last column of a results report)
+ *   is left out. The ink the page's reading left unread (ocr_unread.c) is copied, spot by spot,
+ *   onto a strip and read again (reread_unread).
  */
 
 #import <CoreGraphics/CoreGraphics.h>
@@ -27,6 +30,7 @@
 #include <string.h>
 
 #include "ocr_engine.h"
+#include "ocr_unread.h"
 
 static void set_err(char *err, size_t cap, const char *msg)
 {
@@ -288,6 +292,199 @@ static CGImageRef image_of_pixels(const uint8_t *px, uint32_t w, uint32_t h, uin
     return img;
 }
 
+/* A text request as every reading here makes it: accurate, no language correction, en-US,
+ * revision 2. */
+static VNRecognizeTextRequest *new_request(void) API_AVAILABLE(macos(10.15))
+{
+    VNRecognizeTextRequest *req = [[VNRecognizeTextRequest alloc] init];
+    req.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+    req.usesLanguageCorrection = NO;
+    req.recognitionLanguages = @[ @"en-US" ];
+    req.minimumTextHeight = 0.004f; /* about 9 pixels of a 2,200-pixel page */
+    if (@available(macOS 11.0, *))
+    {
+        /* revision 3 (macOS 13's default) drops letters at the ends of lines and invents
+         * words on some scans (Henderson's 2021 canvass report: "ROPOSITION 1 (HJR 14",
+         * "CONOUCT OHAR FOBEE"); revision 2 reads them */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations" /* (deprecated in macOS 15, still supported) */
+        if ([[VNRecognizeTextRequest supportedRevisions] containsIndex:VNRecognizeTextRequestRevision2])
+        {
+            req.revision = VNRecognizeTextRequestRevision2;
+        }
+#pragma clang diagnostic pop
+    }
+    return req;
+}
+
+/* Called for each word read: its text and box in pixels of the image read, origin top-left. */
+typedef int (^EeVisWordFn)(const char *u8, int first, float x0, float y0, float x1, float y1);
+
+/* Each word of a request's results (the runs of characters between spaces) to @p cb, boxed in
+ * pixels of the @p iw x @p ih image read. Returns 0 when @p cb stops. */
+static int each_word(NSArray *results, uint32_t iw, uint32_t ih, EeVisWordFn cb) API_AVAILABLE(macos(10.15))
+{
+    int ok = 1;
+    for (VNRecognizedTextObservation *obs in results)
+    {
+        VNRecognizedText *cand = [obs topCandidates:1].firstObject;
+        NSString *s = cand.string;
+        NSUInteger n = s.length, i = 0;
+        int first = 1;
+        /* a line turned sideways (its box much taller than wide): Windows OCR reads only
+         * upright text, and the readers count on that to turn a page scanned sideways
+         * (Midland's) until it reads well, so leave it out */
+        if (n >= 4 && obs.boundingBox.size.height * ih > 1.5 * obs.boundingBox.size.width * iw)
+        {
+            continue;
+        }
+        while (ok && i < n)
+        {
+            NSUInteger j;
+            NSRange r;
+            VNRectangleObservation *box;
+            CGRect bb;
+            const char *u8;
+            while (i < n && [[NSCharacterSet whitespaceCharacterSet] characterIsMember:[s characterAtIndex:i]])
+            {
+                i++;
+            }
+            if (i >= n)
+            {
+                break;
+            }
+            j = i;
+            while (j < n && ![[NSCharacterSet whitespaceCharacterSet] characterIsMember:[s characterAtIndex:j]])
+            {
+                j++;
+            }
+            r = NSMakeRange(i, j - i);
+            box = [cand boundingBoxForRange:r error:nil];
+            bb = box != nil ? box.boundingBox : obs.boundingBox;
+            u8 = [s substringWithRange:r].UTF8String;
+            if (u8 != NULL)
+            {
+                ok = cb(u8, first, (float)(bb.origin.x * iw), (float)((1.0 - bb.origin.y - bb.size.height) * ih),
+                        (float)((bb.origin.x + bb.size.width) * iw), (float)((1.0 - bb.origin.y) * ih));
+                first = 0;
+            }
+            i = j;
+        }
+    }
+    return ok;
+}
+
+/* Read again the spots of ink the page's reading (the words in @p seen) left unread: a count
+ * standing alone in its column, which Vision leaves out. The spots are copied side by side, in
+ * rows, onto a strip of white the page's width (a request a spot found fewer and took twice as
+ * long), and each word read there is put back at its spot. Returns 0 when @p fn stops or out of
+ * memory. */
+static int reread_unread(const uint8_t *gray, uint32_t tw, uint32_t th, const EeOcrBox *seen, int nseen,
+                         EeOcrEngineWordFn fn, void *user) API_AVAILABLE(macos(10.15))
+{
+    EeOcrBox *spot = NULL;
+    int hmed = 0, n = EeOcr_UnreadSpots(gray, (int)tw, (int)th, (int)tw, seen, nseen, &spot, &hmed), ok = 1, k;
+    int pad, gapx, gapy, sw = (int)tw, x, y, rowh = 0, sh;
+    int *sx;
+    uint8_t *strip = NULL;
+    CGImageRef img = NULL;
+    if (n <= 0)
+    {
+        return n == 0;
+    }
+    /* each spot with half a word's height of white around it, three words' heights apart */
+    pad = hmed / 2;
+    gapx = 3 * hmed;
+    gapy = 2 * hmed;
+    x = gapx;
+    y = gapy;
+    sx = (int *)malloc(sizeof(int) * (size_t)n * 2);
+    if (sx == NULL)
+    {
+        free(spot);
+        return 0;
+    }
+    for (k = 0; k < n; k++)
+    {
+        int ww = spot[k].x1 - spot[k].x0 + 2 * pad, hh = spot[k].y1 - spot[k].y0 + 2 * pad;
+        if (x + ww + gapx > sw && x > gapx)
+        {
+            x = gapx;
+            y += rowh + gapy;
+            rowh = 0;
+        }
+        sx[2 * k] = x;
+        sx[2 * k + 1] = y;
+        x += ww + gapx;
+        rowh = hh > rowh ? hh : rowh;
+    }
+    sh = y + rowh + gapy;
+    strip = (uint8_t *)malloc((size_t)sw * (size_t)sh);
+    if (strip == NULL)
+    {
+        free(sx);
+        free(spot);
+        return 0;
+    }
+    memset(strip, 255, (size_t)sw * (size_t)sh);
+    for (k = 0; k < n; k++)
+    {
+        int ww = spot[k].x1 - spot[k].x0 + 2 * pad, hh = spot[k].y1 - spot[k].y0 + 2 * pad, xx, yy;
+        for (yy = 0; yy < hh; yy++)
+        {
+            int gy = spot[k].y0 - pad + yy;
+            for (xx = 0; xx < ww && sx[2 * k] + xx < sw; xx++)
+            {
+                int gx = spot[k].x0 - pad + xx;
+                if (gx >= 0 && gy >= 0 && gx < (int)tw && gy < (int)th)
+                {
+                    strip[(size_t)(sx[2 * k + 1] + yy) * (size_t)sw + (size_t)(sx[2 * k] + xx)] =
+                        gray[(size_t)gy * tw + (size_t)gx];
+                }
+            }
+        }
+    }
+    img = image_of_pixels(strip, (uint32_t)sw, (uint32_t)sh, (uint32_t)sw, 1);
+    if (img != NULL)
+    {
+        VNRecognizeTextRequest *req = new_request();
+        VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:img options:@{}];
+        req.minimumTextHeight = 0.0f;
+        if ([handler performRequests:@[ req ] error:nil])
+        {
+            ok = each_word(req.results, (uint32_t)sw, (uint32_t)sh,
+                           ^int(const char *u8, int first, float a0, float b0, float a1, float b1) {
+                             float cx = (a0 + a1) / 2, cy = (b0 + b1) / 2;
+                             int q;
+                             (void)first;
+                             tighten(strip, (uint32_t)sw, (uint32_t)sh, &a0, &b0, &a1, &b1);
+                             for (q = 0; q < n; q++)
+                             {
+                                 int qx = sx[2 * q], qy = sx[2 * q + 1];
+                                 int ww = spot[q].x1 - spot[q].x0 + 2 * pad, hh = spot[q].y1 - spot[q].y0 + 2 * pad;
+                                 float dx = (float)(spot[q].x0 - pad - qx), dy = (float)(spot[q].y0 - pad - qy);
+                                 if (cx < qx || cx >= qx + ww || cy < qy || cy >= qy + hh)
+                                 {
+                                     continue;
+                                 }
+                                 /* (a word across two spots is not put back) */
+                                 if (a0 < qx - pad || a1 > qx + ww + pad)
+                                 {
+                                     return 1;
+                                 }
+                                 return fn(user, 1, u8, strlen(u8), a0 + dx, b0 + dy, a1 + dx, b1 + dy);
+                             }
+                             return 1;
+                           });
+        }
+        CGImageRelease(img);
+    }
+    free(strip);
+    free(sx);
+    free(spot);
+    return ok;
+}
+
 int EeOcrEngine_Recognize(void *engine,
                           const void *data,
                           size_t len,
@@ -405,81 +602,44 @@ int EeOcrEngine_Recognize(void *engine,
         if (@available(macOS 10.15, *))
         {
             NSError *e = nil;
-            VNRecognizeTextRequest *req = [[VNRecognizeTextRequest alloc] init];
+            VNRecognizeTextRequest *req = new_request();
             VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:img options:@{}];
-            req.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
-            req.usesLanguageCorrection = NO;
-            req.recognitionLanguages = @[ @"en-US" ];
-            req.minimumTextHeight = 0.004f; /* about 9 pixels of a 2,200-pixel page */
-            if (@available(macOS 11.0, *))
-            {
-                /* revision 3 (macOS 13's default) drops letters at the ends of lines and invents
-                 * words on some scans (Henderson's 2021 canvass report: "ROPOSITION 1 (HJR 14",
-                 * "CONOUCT OHAR FOBEE"); revision 2 reads them */
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations" /* (deprecated in macOS 15, still supported) */
-                if ([[VNRecognizeTextRequest supportedRevisions] containsIndex:VNRecognizeTextRequestRevision2])
-                {
-                    req.revision = VNRecognizeTextRequestRevision2;
-                }
-#pragma clang diagnostic pop
-            }
             if (![handler performRequests:@[ req ] error:&e])
             {
-                set_err(err, errcap, e != nil ? e.localizedDescription.UTF8String : "Apple Vision text recognition failed");
+                set_err(err, errcap,
+                        e != nil ? e.localizedDescription.UTF8String : "Apple Vision text recognition failed");
             }
             else
             {
-                ok = 1;
-                for (VNRecognizedTextObservation *obs in req.results)
+                /* the page's words, then the ink they left unread */
+                __block EeOcrBox *seen = NULL;
+                __block int nseen = 0, capseen = 0;
+                EeVisWordFn keep = ^int(const char *u8, int first, float x0, float y0, float x1, float y1) {
+                  tighten(gray, tw, th, &x0, &y0, &x1, &y1);
+                  if (nseen == capseen)
+                  {
+                      int nc = capseen > 0 ? capseen * 2 : 256;
+                      EeOcrBox *ns = (EeOcrBox *)realloc(seen, sizeof(EeOcrBox) * (size_t)nc);
+                      if (ns == NULL)
+                      {
+                          return 0;
+                      }
+                      seen = ns;
+                      capseen = nc;
+                  }
+                  seen[nseen].x0 = (int)x0;
+                  seen[nseen].y0 = (int)y0;
+                  seen[nseen].x1 = (int)(x1 + 0.5f);
+                  seen[nseen].y1 = (int)(y1 + 0.5f);
+                  nseen++;
+                  return fn(user, first, u8, strlen(u8), x0, y0, x1, y1);
+                };
+                ok = each_word(req.results, tw, th, keep);
+                if (ok)
                 {
-                    VNRecognizedText *cand = [obs topCandidates:1].firstObject;
-                    NSString *s = cand.string;
-                    NSUInteger n = s.length, i = 0;
-                    int first = 1;
-                    /* a line turned sideways (its box much taller than wide): Windows OCR reads
-                     * only upright text, and the readers count on that to turn a page scanned
-                     * sideways (Midland's) until it reads well, so leave it out */
-                    if (n >= 4 && obs.boundingBox.size.height * th > 1.5 * obs.boundingBox.size.width * tw)
-                    {
-                        continue;
-                    }
-                    while (ok && i < n)
-                    {
-                        NSUInteger j;
-                        NSRange r;
-                        VNRectangleObservation *box;
-                        CGRect bb;
-                        const char *u8;
-                        while (i < n && [[NSCharacterSet whitespaceCharacterSet] characterIsMember:[s characterAtIndex:i]])
-                        {
-                            i++;
-                        }
-                        if (i >= n)
-                        {
-                            break;
-                        }
-                        j = i;
-                        while (j < n && ![[NSCharacterSet whitespaceCharacterSet] characterIsMember:[s characterAtIndex:j]])
-                        {
-                            j++;
-                        }
-                        r = NSMakeRange(i, j - i);
-                        box = [cand boundingBoxForRange:r error:nil];
-                        bb = box != nil ? box.boundingBox : obs.boundingBox;
-                        u8 = [s substringWithRange:r].UTF8String;
-                        if (u8 != NULL)
-                        {
-                            float x0 = (float)(bb.origin.x * tw), x1 = (float)((bb.origin.x + bb.size.width) * tw);
-                            float y0 = (float)((1.0 - bb.origin.y - bb.size.height) * th);
-                            float y1 = (float)((1.0 - bb.origin.y) * th);
-                            tighten(gray, tw, th, &x0, &y0, &x1, &y1);
-                            ok = fn(user, first, u8, strlen(u8), x0, y0, x1, y1);
-                            first = 0;
-                        }
-                        i = j;
-                    }
+                    ok = reread_unread(gray, tw, th, seen, nseen, fn, user);
                 }
+                free(seen);
                 if (!ok)
                 {
                     set_err(err, errcap, "Out of memory reading the OCR result.");

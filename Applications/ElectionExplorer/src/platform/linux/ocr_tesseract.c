@@ -17,6 +17,13 @@
  *   (Guadalupe's 2026 Electionware reports). A picture block shaped like a band, in which the
  *   page's reading found no words, is read again on its own, blurred and thresholded so the dots
  *   turn white (picture_bands, read_band). Doing that to the whole page loses more elsewhere.
+ * - It leaves out a count standing alone in its column (a "1" or "4" in the last column of a
+ *   results report). Ink the page's reading left unread (ocr_unread.c) is read again, a spot at a
+ *   time, as one line (reread_unread).
+ * - It reads a row of leader dots ("Mayra Flores . . . . 6,426") as words ("$m", "oe", "2."),
+ *   which join the choice's name or pass for counts. Such a word is low (a dot's height) and
+ *   Tesseract is unsure of it: a word under 40% of the page's median word height with a
+ *   confidence under EE_TESS_JUNK_CONF is left out.
  *
  * Tesseract's OpenMP threads slow badly when several processes read at once on a machine's
  * cores (a batch of data_check runs): set OMP_THREAD_LIMIT=1 for those.
@@ -30,6 +37,7 @@
 #include <string.h>
 
 #include "ocr_engine.h"
+#include "ocr_unread.h"
 
 typedef struct TessEngine
 {
@@ -88,12 +96,99 @@ void EeOcrEngine_Close(void *engine)
     }
 }
 
-#define EE_TESS_MAX_BANDS 16
+#define EE_TESS_MAX_BANDS   16
+#define EE_TESS_JUNK_CONF   60.0f /* a low word less sure than this is leader dots */
+#define EE_TESS_REREAD_CONF 50.0f /* a word read again is kept from this sure */
+
+/* The boxes of the words a reading found (pixels of the image read), and their text when short
+ * ("" when 8 bytes or more). */
+typedef struct TessBoxes
+{
+    EeOcrBox *b;
+    char (*t)[8];
+    int n, cap;
+} TessBoxes;
+
+static int boxes_add(TessBoxes *s, int x0, int y0, int x1, int y1, const char *text)
+{
+    if (s->n == s->cap)
+    {
+        int nc = s->cap > 0 ? s->cap * 2 : 256;
+        EeOcrBox *nb = (EeOcrBox *)realloc(s->b, sizeof(EeOcrBox) * (size_t)nc);
+        char (*nt)[8];
+        if (nb == NULL)
+        {
+            return 0;
+        }
+        s->b = nb;
+        nt = (char (*)[8])realloc(s->t, sizeof(s->t[0]) * (size_t)nc);
+        if (nt == NULL)
+        {
+            return 0;
+        }
+        s->t = nt;
+        s->cap = nc;
+    }
+    s->b[s->n].x0 = x0;
+    s->b[s->n].y0 = y0;
+    s->b[s->n].x1 = x1;
+    s->b[s->n].y1 = y1;
+    s->t[s->n][0] = '\0';
+    if (strlen(text) < sizeof(s->t[0]))
+    {
+        memcpy(s->t[s->n], text, strlen(text) + 1);
+    }
+    s->n++;
+    return 1;
+}
+
+static int int_cmp(const void *a, const void *b)
+{
+    int x = *(const int *)a, y = *(const int *)b;
+    return x < y ? -1 : x > y;
+}
+
+/* The median height of the words Tesseract is sure of in its last recognition (0 when none);
+ * the iterator is put back at its first word. */
+static int median_height(TessResultIterator *ri, TessPageIterator *pi)
+{
+    int *hs = NULL, n = 0, cap = 0, med = 0;
+    do
+    {
+        int l, t, r, b;
+        if (TessResultIteratorConfidence(ri, RIL_WORD) >= EE_TESS_JUNK_CONF &&
+            TessPageIteratorBoundingBox(pi, RIL_WORD, &l, &t, &r, &b) && b > t)
+        {
+            if (n == cap)
+            {
+                int nc = cap > 0 ? cap * 2 : 256;
+                int *nh = (int *)realloc(hs, sizeof(int) * (size_t)nc);
+                if (nh == NULL)
+                {
+                    break;
+                }
+                hs = nh;
+                cap = nc;
+            }
+            hs[n++] = b - t;
+        }
+    } while (TessPageIteratorNext(pi, RIL_WORD));
+    TessPageIteratorBegin(pi);
+    if (n > 0)
+    {
+        qsort(hs, (size_t)n, sizeof(int), int_cmp);
+        med = hs[n / 2];
+    }
+    free(hs);
+    return med;
+}
 
 /* The words of Tesseract's last recognition, moved by (@p dx, @p dy), to @p fn. A "word" of
  * spaces only (a printed rule) is left out, and so is a word turned sideways (its box much
  * taller than wide): Windows OCR does not read it, and the readers turn a page scanned sideways
- * until it reads well. Returns 0 when @p fn stops. */
+ * until it reads well. So is a low word Tesseract is unsure of (leader dots).
+ * The boxes of the words given go to @p seen (when not NULL). Returns 0 when @p fn stops or
+ * out of memory. */
 static int emit_words(TessBaseAPI *api,
                       EeOcrEngineWordFn fn,
                       void *user,
@@ -102,14 +197,15 @@ static int emit_words(TessBaseAPI *api,
                       int up,
                       const BOX *bands,
                       int nbands,
-                      int *inside)
+                      int *inside,
+                      TessBoxes *seen)
 {
     TessResultIterator *ri = TessBaseAPIGetIterator(api);
     int ok = 1;
     if (ri != NULL)
     {
         TessPageIterator *pi = TessResultIteratorGetPageIterator(ri);
-        int line_start = 1;
+        int line_start = 1, med = median_height(ri, pi);
         do
         {
             char *word = TessResultIteratorGetUTF8Text(ri, RIL_WORD);
@@ -117,7 +213,9 @@ static int emit_words(TessBaseAPI *api,
             line_start = line_start || TessPageIteratorIsAtBeginningOf(pi, RIL_TEXTLINE);
             if (word != NULL && word[strspn(word, " \t\r\n")] != '\0' &&
                 TessPageIteratorBoundingBox(pi, RIL_WORD, &l, &t, &r, &b) &&
-                !(strlen(word) >= 3 && (double)(b - t) > 1.5 * (double)(r - l)))
+                !(strlen(word) >= 3 && (double)(b - t) > 1.5 * (double)(r - l)) &&
+                !((b - t) * 5 < med * 2 &&
+                  TessResultIteratorConfidence(ri, RIL_WORD) < EE_TESS_JUNK_CONF))
             {
                 int k, cx = (l + r) / 2 + dx, cy = (t + b) / 2 + dy;
                 ok = fn(user,
@@ -129,6 +227,10 @@ static int emit_words(TessBaseAPI *api,
                         (float)(r + dx) / up,
                         (float)(b + dy) / up);
                 line_start = 0;
+                if (ok && seen != NULL)
+                {
+                    ok = boxes_add(seen, l, t, r, b, word);
+                }
                 for (k = 0; k < nbands; k++)
                 {
                     /* (a word the page's own reading found in a picture band) */
@@ -197,7 +299,7 @@ static int read_band(TessBaseAPI *api,
         TessBaseAPISetPageSegMode(api, PSM_SINGLE_BLOCK);
         if (TessBaseAPIRecognize(api, NULL) == 0)
         {
-            ok = emit_words(api, fn, user, band->x, band->y, up, NULL, 0, NULL);
+            ok = emit_words(api, fn, user, band->x, band->y, up, NULL, 0, NULL, NULL);
         }
         TessBaseAPISetPageSegMode(api, PSM_AUTO);
     }
@@ -205,6 +307,117 @@ static int read_band(TessBaseAPI *api,
     pixDestroy(&blur);
     pixDestroy(&clip);
     boxDestroy(&box);
+    return ok;
+}
+
+/* Whether the word @p text read again in a box is beside the same word read on its row (closer
+ * than @p gap): the page's reading read it but boxed it off its ink (Tesseract boxed the "6" of
+ * Angelina's "PROPOSITION 6" a pixel wide, left of its ink). A different word beside it is kept:
+ * the reading left out a number's first digit ("1,151" read for "11,151"). */
+static int same_beside(const TessBoxes *seen, const char *text, int l, int t, int r, int b, int gap)
+{
+    int k;
+    for (k = 0; k < seen->n; k++)
+    {
+        const EeOcrBox *s = &seen->b[k];
+        int dx = l > s->x1 ? l - s->x1 : (s->x0 > r ? s->x0 - r : 0);
+        if ((s->y1 < b ? s->y1 : b) > (s->y0 > t ? s->y0 : t) && dx < gap &&
+            strcmp(seen->t[k], text) == 0)
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Read again, one at a time as a line of text, the spots of ink the page's reading (the words in
+ * @p seen) left unread: a count standing alone in its column, which Tesseract's page layout
+ * drops. Words it is sure of go to @p fn. Returns 0 when @p fn stops or out of memory. */
+static int reread_unread(TessBaseAPI *api,
+                         PIX *pix,
+                         const TessBoxes *seen,
+                         int up,
+                         EeOcrEngineWordFn fn,
+                         void *user)
+{
+    l_int32 pw = pixGetWidth(pix), ph = pixGetHeight(pix), wpl = pixGetWpl(pix), x, y;
+    l_uint32 *data = pixGetData(pix);
+    TessPageSegMode was = TessBaseAPIGetPageSegMode(api);
+    EeOcrBox *spot = NULL;
+    uint8_t *g;
+    int n, k, hmed, ok = 1;
+    if (pixGetDepth(pix) != 8)
+    {
+        return 1;
+    }
+    g = (uint8_t *)malloc((size_t)pw * (size_t)ph);
+    if (g == NULL)
+    {
+        return 0;
+    }
+    for (y = 0; y < ph; y++)
+    {
+        const l_uint32 *line = data + (size_t)y * (size_t)wpl;
+        for (x = 0; x < pw; x++)
+        {
+            g[(size_t)y * (size_t)pw + (size_t)x] = (uint8_t)GET_DATA_BYTE(line, x);
+        }
+    }
+    n = EeOcr_UnreadSpots(g, pw, ph, pw, seen->b, seen->n, &spot, &hmed);
+    free(g);
+    if (n <= 0)
+    {
+        return n == 0;
+    }
+    TessBaseAPISetPageSegMode(api, PSM_SINGLE_LINE);
+    for (k = 0; k < n && ok; k++)
+    {
+        int pad = hmed / 2;
+        l_int32 x0 = spot[k].x0 - pad, y0 = spot[k].y0 - pad, x1 = spot[k].x1 + pad,
+                y1 = spot[k].y1 + pad;
+        TessResultIterator *ri;
+        TessPageIterator *pi;
+        int first = 1;
+        x0 = x0 < 0 ? 0 : x0;
+        y0 = y0 < 0 ? 0 : y0;
+        x1 = x1 > pw ? pw : x1;
+        y1 = y1 > ph ? ph : y1;
+        TessBaseAPISetRectangle(api, x0, y0, x1 - x0, y1 - y0);
+        if (TessBaseAPIRecognize(api, NULL) != 0 || (ri = TessBaseAPIGetIterator(api)) == NULL)
+        {
+            continue;
+        }
+        pi = TessResultIteratorGetPageIterator(ri);
+        do
+        {
+            char *word = TessResultIteratorGetUTF8Text(ri, RIL_WORD);
+            int l, t, r, b;
+            /* (boxes are of the whole image, the rectangle's place added) */
+            if (word != NULL && TessResultIteratorConfidence(ri, RIL_WORD) >= EE_TESS_REREAD_CONF &&
+                strpbrk(word, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") !=
+                    NULL &&
+                TessPageIteratorBoundingBox(pi, RIL_WORD, &l, &t, &r, &b) &&
+                !same_beside(seen, word, l, t, r, b, hmed * 4 / 5))
+            {
+                ok = fn(user,
+                        first,
+                        word,
+                        strlen(word),
+                        (float)l / up,
+                        (float)t / up,
+                        (float)r / up,
+                        (float)b / up);
+                first = 0;
+            }
+            if (word != NULL)
+            {
+                TessDeleteText(word);
+            }
+        } while (ok && TessPageIteratorNext(pi, RIL_WORD));
+        TessResultIteratorDelete(ri);
+    }
+    TessBaseAPISetPageSegMode(api, was);
+    free(spot);
     return ok;
 }
 
@@ -376,7 +589,16 @@ int EeOcrEngine_Recognize(void *engine,
         return 0;
     }
     memset(inside, 0, sizeof(inside));
-    ok = emit_words(e->api, fn, user, 0, 0, up, bands, nbands, inside);
+    {
+        TessBoxes seen = {NULL, NULL, 0, 0};
+        ok = emit_words(e->api, fn, user, 0, 0, up, bands, nbands, inside, &seen);
+        if (ok)
+        {
+            ok = reread_unread(e->api, pix, &seen, up, fn, user);
+        }
+        free(seen.b);
+        free(seen.t);
+    }
     for (k = 0; k < nbands && ok; k++)
     {
         if (inside[k] == 0) /* (a band the page's reading already reads is not read twice) */

@@ -88,6 +88,8 @@ typedef struct RoHead
     float tot; /* < 0 when TOTAL was not read */
     float tot_x0;
     BOOL vote_pct; /* Electionware's "VOTE %" (a contest table, not statistics) */
+    /* the "%" heading's right edge, < 0 when not read (read as a letter) */
+    float pct;
     int nvt;
     float x0[RO_MAX_VT], x1[RO_MAX_VT];
     wchar_t name[RO_MAX_VT][40];
@@ -1688,6 +1690,7 @@ static BOOL ro_head_parse(RoCx *cx, const RoLine *ln, RoHead *hd)
     BOOL total = FALSE;
     ZeroMemory(hd, sizeof(*hd));
     hd->tot = -1.0f;
+    hd->pct = -1.0f;
     for (k = ln->w0; k < ln->w0 + ln->nw; k++)
     {
         const RoWord *w = &pg->w[k];
@@ -1744,6 +1747,17 @@ static BOOL ro_head_parse(RoCx *cx, const RoLine *ln, RoHead *hd)
             if (ro_word_is(w->t, L"VOTE") || wcschr(w->t, L'%') != NULL)
             {
                 hd->vote_pct = TRUE;
+            }
+            continue;
+        }
+        /* one letter is no vote type's name: the "%" heading misread ("a" Tesseract, "x" Windows
+         * OCR), the percentage column when it follows TOTAL */
+        if (w->t[1] == L'\0')
+        {
+            if (hd->tot >= 0.0f && hd->nvt == 0 &&
+                (k + 1 >= ln->w0 + ln->nw || pg->w[k + 1].x0 - w->x1 > 2.0f * pg->h))
+            {
+                hd->pct = w->x1; /* (not a word's first letter split off: "V TEO/O") */
             }
             continue;
         }
@@ -2092,6 +2106,10 @@ static void ro_cols_from_head(RoCx *cx, const RoHead *hd)
             c.pct = c.tot + tp->pct_rel;
         }
     }
+    if (hd->pct >= 0.0f)
+    {
+        c.pct = hd->pct;
+    }
     ro_cols_sort(&c);
     /* remember the layout: new, or with the columns it lacked */
     if (best < 0 && cx->ntmpl < RO_MAX_TMPL && hd->tot >= 0.0f && (cx->learning || c.nvt >= 2))
@@ -2099,7 +2117,7 @@ static void ro_cols_from_head(RoCx *cx, const RoHead *hd)
         RoTmpl *tp = &cx->tmpl[cx->ntmpl];
         ZeroMemory(tp, sizeof(*tp));
         tp->vote_pct = hd->vote_pct;
-        tp->pct_rel = -1000.0f;
+        tp->pct_rel = hd->pct >= 0.0f ? hd->pct - c.tot : -1000.0f;
         for (i = 0; i < c.nvt; i++)
         {
             tp->rel[i] = c.vt[i] - c.tot;
@@ -2259,6 +2277,10 @@ static int ro_col_of(const RoCx *cx, const RoCell *c, float shift)
     if (tol > 4.0f * cx->pg.h)
     {
         tol = 4.0f * cx->pg.h;
+    }
+    if (bi == 0 && cl->pct > cl->tot && 0.45f * (cl->pct - cl->tot) < tol)
+    {
+        tol = 0.45f * (cl->pct - cl->tot); /* (the percentage column is next to TOTAL) */
     }
     return best <= tol ? bi : -1;
 }

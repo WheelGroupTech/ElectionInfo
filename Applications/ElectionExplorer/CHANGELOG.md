@@ -30,6 +30,25 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-12-07 — macOS and Linux OCR on poor scans: counts standing alone, leader dots; the "%" heading read as a letter
+- **What:** Apple Vision and Tesseract read Cameron's poor ERM scans much as Windows OCR does.
+  - Both left out a count standing alone in its column. The ink no word covers is now read again: Vision's spots together on a white strip, Tesseract's one at a time as a line.
+  - Tesseract read leader dots as words. Low words it is unsure of are now left out.
+  - On every platform, a one-letter heading after TOTAL ("x" from Windows OCR, "a" from Tesseract) is taken as the "%" heading it is. It no longer becomes a vote type, and percentages no longer run into TOTAL.
+- **Where:**
+  - `src/platform/posix/ocr_unread.{h,c}` (new): `EeOcr_UnreadSpots`, the ink no word covers.
+  - `src/platform/linux/ocr_tesseract.c`: `reread_unread`, `same_beside`, `boxes_add`, `median_height`, `emit_words` (the leader-dot rule), `EE_TESS_JUNK_CONF`, `EE_TESS_REREAD_CONF`.
+  - `src/platform/macos/ocr_vision.m`: `new_request`, `each_word`, `reread_unread`.
+  - `src/ee_results_ocr.c`: `RoHead.pct`, set in `ro_head_parse`'s one-letter branch; `ro_cols_from_head` (and the template's `pct_rel`); `ro_col_of` (TOTAL's reach stops short of the percentage column).
+  - `CMakeLists.txt`: `ocr_unread.c` on macOS and Linux.
+- **Checked:**
+  - On 20 Cameron ERM files, the rows not adding up: Vision 967 of 3,263 → 91 of 5,341 (1.7%); Tesseract 1,731 → 188 of 5,443 (3.5%); Windows OCR has 130 of 5,308 (2.4%).
+  - Totals equal to Windows': Vision 634 → 798 (69 differ); Tesseract 434 → 849 (66 differ).
+  - On the 48 sample files: Vision 1,578 → 1,616 equal (27 → 31 differ); Tesseract loads 48 (47) with 1,465 → 1,586 equal (50 → 40 differ).
+  - Windows, all 327 Cameron scans: 1,807 more rows of counts and 12 totals right (Cameron's State Representative District 37 and 38). The fake "X" vote type is gone, no other total changed, and the 48 sample files are unchanged. The smoke suite passes.
+  - Linux and Mac, Debug and Release, no warnings; `ctest`, the help sync check and every CI step pass on both.
+- **Details:** [cross-platform-design.md, "OCR on poor scans"](docs/cross-platform-design.md#ocr-on-poor-scans-2026-12-07).
+
 ### 2026-12-03 — Results: precinct reports that name precincts by number; text export cross-check
 - **What:** An ES&S precinct report (PDF) whose precinct line is a bare number ("1001") now reads that line as the precinct. Before, it took only names with words ("1001 BS 1"). When every precinct was a number, each page read as a countywide summary: Bexar G20's by-precinct PDF gave 19,368 one-page contests. When some were, those pages were added to the precinct before. Bexar G21 read 658 of 735 precincts. 44 reports from Bexar, Bowie, Cameron, Collin, Guadalupe, Henderson and Smith now read their precincts. Loading Bexar G20's PDF with its text export also improved the cross-check:
   - repeated cut names ("..., Place No" for five NEISD places) pair by candidates when the files list contests in another order;

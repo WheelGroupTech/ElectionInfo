@@ -4,7 +4,7 @@
 > Update this at the end of each session; read it at the start of the next.
 > Keep it short and current — git history is the permanent record.
 
-**Last updated:** 2026-12-03. **The Windows… dialog (Window menu step 2) is in the macOS/Linux port (uncommitted until the user commits it); with it the Window menu is complete.**
+**Last updated:** 2026-12-07. **OCR on poor scans: Apple Vision and Tesseract re-read the counts they leave out, Tesseract drops leader-dot junk, and the shared reader takes a one-letter "%" heading as the percentage column (uncommitted until the user commits it).**
 - **UI decision (user, 2026-11-22):** AppKit (Objective-C) on macOS and GTK 4 (C) on Linux, not
   wxWidgets. Recorded as X7 in `ElectionExplorer/docs/cross-platform-design.md`.
 - **Voter list window prototype** (`src/ui/`, CMake target `ee_app`):
@@ -189,15 +189,26 @@
   OK, right-click (Close All <Type>, Close All But This, Copy Path), refresh on activation and a
   1 s check, saved size and column widths (Mac: also place). `EeUiWinList` in
   `ee_ui_windows.{h,c}`; GTK `ee_gtk_show_window_list` (window_menu.c); Mac `window_list.m`
-  (`EeWindowList`); `--window-list`. **Not yet tried by hand.**
+  (`EeWindowList`); `--window-list`. Tried by the user.
+- **OCR on poor scans (2026-12-07):** `src/platform/posix/ocr_unread.{h,c}` (new) finds ink no
+  word covers; Tesseract re-reads each spot as a line (`reread_unread`, `same_beside`) and drops
+  low unsure words (leader dots); Vision re-reads the spots pasted on a white strip. The shared
+  reader (`ee_results_ocr.c`, `RoHead.pct`) takes a one-letter heading after TOTAL as the "%"
+  heading, and TOTAL's reach stops short of it. Cameron set20 rows not adding up: Vision 1.7%,
+  Tesseract 3.5%, Windows 2.4% (were 29.6% / 32.8%). Windows: 12 Cameron totals right, reg48
+  unchanged. Linux and Mac: ctest + 360 CI commands pass. Details and the rejected tries:
+  cross-platform-design.md "OCR on poor scans"; scratch scripts `ocr_sweep.py`, `ocr_cmp.py`,
+  `sample_cmp.py`, `reg_pair.py` (not in the repo).
 - **CI:** builds and runs `ctest` plus the window's `--selftest` on Ubuntu 24.04 and `macos-14`;
   it now also checks the duplicates, report, options, saved-filter and link lines on
   `sample_duplicates.csv`, and the link count on `sample_links.csv`.
 - **Next steps:**
-  - tuning for poor scans (Cameron ERM).
+  - try the new OCR in the GUI on a Cameron ERM scan on Linux and the Mac;
+  - optional: Cameron's L21 Brownsville precinct report pairs poorly by name with Windows (titles
+    OCR'd differently page to page); Henderson's S21 canvass report (below).
 - **The Mac:** `ssh macmini 'zsh -l -c "..."'`. The clone is `~/dev/WheelGroupTech/ElectionInfo`,
   and `~/ee_check` holds my scripts and a source copy.
-- **Recent commits:** Windows' Window menu (step 1); Windows' Help topics in every window; the Audit Log window's Check Ballot Counts (step 6), Options and Export (step 5), L&A Testing Timeline and Notable Events (step 4), first reports (step 3), Filter (step 2) and window (step 1); Tarrant Hart CVR / results matching fixes; the CVR window's Compare (step 6), Export (step 5), ranked-choice rounds (step 4), Reports (step 3), Filter (step 2) and window (step 1), the Election Results Compare (step 5), Export (step 4), Turnout Report (step 3), Filter (step 2) and window (step 1), Show Differences, Compare (menu and window), Show Duplicate Voters Voting, roster Voting Totals and the Voter Roster window (all tried on Linux and the Mac); Open link (tried on Linux and the Mac); Export Filter / Load Filter (tried in the VM and on the Mac); digits of one width (tried on the Mac); Options (tried in the VM and on the Mac); the Precinct and Address reports (tried in the VM and on the Mac); Remove in the Filter window (fixed, tried in the VM); Copy, Export and duplicates; filters and background sorting (d9d1cb7); GTK window checked on Linux;
+- **Recent commits:** the Windows… dialog (Window menu step 2); Windows' Window menu (step 1); Windows' Help topics in every window; the Audit Log window's Check Ballot Counts (step 6), Options and Export (step 5), L&A Testing Timeline and Notable Events (step 4), first reports (step 3), Filter (step 2) and window (step 1); Tarrant Hart CVR / results matching fixes; the CVR window's Compare (step 6), Export (step 5), ranked-choice rounds (step 4), Reports (step 3), Filter (step 2) and window (step 1), the Election Results Compare (step 5), Export (step 4), Turnout Report (step 3), Filter (step 2) and window (step 1), Show Differences, Compare (menu and window), Show Duplicate Voters Voting, roster Voting Totals and the Voter Roster window (all tried on Linux and the Mac); Open link (tried on Linux and the Mac); Export Filter / Load Filter (tried in the VM and on the Mac); digits of one width (tried on the Mac); Options (tried in the VM and on the Mac); the Precinct and Address reports (tried in the VM and on the Mac); Remove in the Filter window (fixed, tried in the VM); Copy, Export and duplicates; filters and background sorting (d9d1cb7); GTK window checked on Linux;
   voter list window + CI.
 - **Open item:** Henderson's `S21_0928_Canvass Report (PDF)_1.pdf` is still refused. It is a
   court order followed by scanned ES&S reports with an OCR text layer.

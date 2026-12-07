@@ -708,13 +708,60 @@ Windows' Window menu and Windows… dialog (`main.c`, "Window list"; [window-man
   - `--window-list` (with `--snapshot`) opens Windows… over the window, prints its rows, and the PNG is of the dialog.
   - CI checks 18 more lines of the Window menu step on both runners.
 - **Checked (2026-12-03):** Linux and the Mac, Debug and Release, no warnings. The self-test is the same on both, and `ctest`, the help sync check and every CI step as written pass on both (360 commands). Snapshots of the dialog on both: a results window with its Turnout Report, an audit window with its Ballot Accounting.
-- **Not yet tried by hand:** the dialog from each kind of window: Find, a heading click (twice), selecting several, Activate (also a double-click and Return, and a minimized window), Close window(s) on one and on several (the question), on the window it was opened from (the dialog closes with it), the right-click menu's items (Copy Path pasted), a window opened or closed elsewhere while it is open, Esc, and its size and column widths (and on the Mac its place) kept for the next time.
+- **Tried by hand (step 2):** the user tried the dialog. The list to try it by: from each kind of window, Find, a heading click (twice), selecting several, Activate (also a double-click and Return, and a minimized window), Close window(s) on one and on several (the question), on the window it was opened from (the dialog closes with it), the right-click menu's items (Copy Path pasted), a window opened or closed elsewhere while it is open, Esc, and its size and column widths (and on the Mac its place) kept for the next time.
+
+## OCR on poor scans (2026-12-07)
+
+Cameron's ERM reports of 2020–23 are poor monospaced scans with leader dots ("Mayra Flores . . . . 6,426"). Apple Vision and Tesseract disagreed with Windows OCR most there (above). Measured on 20 of them (set20) and on the 48 sample files above (reg48), `data_check` with every choice's total.
+
+- **What the engines did:**
+  - **A count standing alone in its column** (a "1" or "4" in a report's last column): both Vision and Tesseract leave it out, and Windows OCR reads it. The rows then do not add up, or the reader repairs them from their totals.
+  - **Leader dots:** Tesseract reads them as words ("$m", "oe", "2."). These join the choice's name or pass for counts.
+  - **The "%" heading:** Windows OCR reads it as "x" on some pages, Tesseract as "a". The reader then made the letter a vote type ("X" in Cameron's P20 Republican summary), or its percentages ran into the TOTAL column.
+- **The ink no word covers, `src/platform/posix/ocr_unread.{h,c}`** (new, shared by Vision and Tesseract): `EeOcr_UnreadSpots` finds the spots of dark marks that no word the engine gave covers. A spot is half to 1.6 times the page's median word height, not much wider, and a word's height or more from the page's edges.
+  - The edge margin matters: a scan's dark edge read as "i" (Cameron's L21 Rio Hondo summary), which gave a "Column 5".
+  - More than 200 spots means the reading missed most of the page (a page turned the wrong way while a reader tries its turns): then none are read again.
+- **Tesseract** (`ocr_tesseract.c`):
+  - **Read again** (`reread_unread`): each spot on its own, as one line (`SetRectangle`, `PSM_SINGLE_LINE`). A word is kept when Tesseract's confidence is 50 or more (`EE_TESS_REREAD_CONF`) and it has a letter or digit.
+  - **Not when it is already there** (`same_beside`): the same text beside it on its row, within 4/5 of a word's height, means Tesseract boxed that word a pixel off its ink. Reading the ink again gave a second copy ("PROPOSITION 6 6" on Angelina's Secretary of State form). A different word beside it is kept: "1" read beside "1,151" makes "11,151" again.
+  - **Leader dots** (`emit_words`): a word under 40% of the page's median word height with confidence under 60 (`EE_TESS_JUNK_CONF`) is left out.
+- **Apple Vision** (`ocr_vision.m`, `reread_unread`): the spots are copied side by side, in rows, onto a white strip the page's width (half a word's height of white around each, three heights apart) and read in one request. Each word is put back at its spot; a word across two spots is not. A request a spot found fewer and took twice as long.
+- **The reader** (`ee_results_ocr.c`, shared with Windows):
+  - A one-letter heading after TOTAL, before any vote type, with nothing within two line heights after it is the "%" heading misread. It is taken as the percentage column (`RoHead.pct`), and a page's template keeps it.
+  - It is not a word's first letter split off: Guadalupe's PR26 heading reads "V TEO/O" for "VOTE %", and taking that "V" merged the Democratic contest into the Republican one.
+  - The TOTAL column's reach (`ro_col_of`) stops at 0.45 of the way to the percentage column, so a percentage is not read as a total. Only TOTAL: doing it for every column moved G20's Sheriff total 52 further from the truth.
+- **Results:**
+
+| | Windows OCR | Apple Vision before | after | Tesseract before | after |
+|---|---|---|---|---|---|
+| set20: rows not adding up | 130 of 5,308 (2.4%) | 967 of 3,263 (29.6%) | 91 of 5,341 (1.7%) | 1,731 (32.8%) | 188 of 5,443 (3.5%) |
+| set20: totals equal / different against Windows | | 634 / 74 | 798 / 69 | 434 / 180 | 849 / 66 |
+| reg48: files loaded | 48 | 48 | 48 | 47 | 48 |
+| reg48: totals equal / different against Windows | | 1,578 / 27 | 1,616 / 31 | 1,465 / 50 | 1,586 / 40 |
+
+- **Windows OCR,** with the reader's change, on all 327 of Cameron's scanned files: 154,140 rows of counts read (152,333 before); 10,438 do not add up (10,436).
+  - 14 files read 1 to 6 more contests.
+  - 12 totals came right: the State Representative District 37 and 38 contests of P20 Republican, P22 Democratic and P22 Democratic unofficial precinct reports (Erasmo Castro 572 → 2,300, Ruben Cortez 286 → 3,191).
+  - The made-up "X" vote type is gone from P20 Republican summary and L23 PI-SB-NAV. No other total changed.
+  - reg48: every total as before. The smoke suite passes.
+- **Still worse than before, file by file** (against Windows' totals):
+  - Mac, Cameron's L21 City of Brownsville precinct report: 8 equal and 15 different before, 0 and 23 now. Windows OCR reads its contest titles differently from page to page ("At* Large" and others for "At-Large"), so the engines' totals pair poorly by name. Vision now reads 65 contests (57 before, Windows 71), and 70 of its 930 rows need repair (Windows: 67 of 929).
+  - Mac: Angelina's G24 official summary (20 equal → 19) and Cameron's G26 unofficial results of 11.3 (11 → 9).
+  - Linux: Midland's G20 official results (47 equal → 46: one Court of Appeals total).
+- **Tried and rejected:**
+  - **Leader dots by confidence alone** (a word under 60 unless it looks like a count): set20 123 rows not adding up, but reg48 1,555 / 48.
+  - **Blends of height and confidence:** no better on reg48.
+  - **Keeping unsure words and reading their spots again:** 409 rows, reg48 1,472 / 102.
+  - **Tesseract's spot reading** as one word (PSM 8) reads "38" but "0" as "oO": 292 rows. Digits only: 192. Both: 296.
+  - **Leaving out a re-read word beside any word:** lost the first digits the re-reading supplies (Cameron's P20 Democratic).
+  - **The percentage column's reach set from the heading alone:** lost P20's District 38 contest again.
+- **Checked (2026-12-07):** Linux and the Mac, Debug and Release, no warnings; `ctest`, the help sync check and every CI step (360 commands) pass on both. Windows: the sweeps above and the smoke suite.
 
 ## Known gaps and next steps
 
 1. **macOS build:** done on an Intel Mac (above). The arm64 half is tested by CI's Apple Silicon runner (4).
 2. **OCR:** macOS has Apple Vision and Linux has Tesseract (above), and glyph outlines are drawn without GDI. Still to do:
-   - **Poor scans:** tune the readers for Vision's and Tesseract's output, where both still disagree with Windows OCR (mostly Cameron's ERM scans).
+   - **Poor scans:** tuned for Cameron's ERM scans (2026-12-07, "OCR on poor scans" above). On its sample, Vision now leaves 1.7% of rows not adding up and Tesseract 3.5% (Windows OCR 2.4%). Where the engines read titles differently from page to page, totals still pair poorly by name (Cameron's L21 Brownsville precinct report).
 3. **UI:** AppKit and GTK 4 (X7). The voter list window prototype, with filters and saved filters, Copy, Export, duplicates, the Precinct and Address reports and Options, is above, and so is the Voter Roster window (2026-11-25) with its Voting Totals, Show Duplicate Voters Voting and Compare with Show Differences (2026-11-27): the voter list and roster windows are complete. The Election Results window's first step, its Filter (2026-11-27) and its Turnout report, Export and Compare (2026-11-28), over `ee_ui_results.h`, are above, and so are the CVR window's first step (2026-11-28, `ee_ui_cvr.h`), its Filter, Reports, ranked-choice rounds, Export and Compare (2026-11-29), and the Audit Log window's first step, its Filter (2026-11-29, `ee_ui_audit.h`), its reports (2026-11-30) and its Options and Export and its Compare, Check Ballot Counts (2026-12-01): every step of Windows' Audit Log window is ported. Every window has Windows' Help topics (2026-12-02) and Window menu with its Windows… dialog (2026-12-03).
 4. **CI (added 2026-11-22):** `.github/workflows/election-explorer.yml` runs on pushes and pull requests that touch `Applications/ElectionExplorer/` (and by hand).
    - **Linux** (`ubuntu-24.04`): installs CMake, Ninja, Tesseract, GTK 4 and Liberation fonts, then builds `linux-x64-release`, runs `ctest` with `OMP_THREAD_LIMIT=1` and the window's `--selftest`.

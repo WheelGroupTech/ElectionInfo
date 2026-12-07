@@ -4,8 +4,13 @@
 # Windows is built locally with Applications.sln: it needs the VS 18 (v145) toolset, which
 # GitHub's hosted Windows runners do not have yet.
 #
-# The macOS job runs on Apple Silicon (macos-14), so it tests the arm64 half of the universal
-# build; the developers' Intel Mac tests the x86_64 half.
+# The macOS job runs on Apple Silicon (macos-15; GitHub retired macos-14 in November 2026), so it
+# tests the arm64 half of the universal build; the developers' Intel Mac tests the x86_64 half.
+# macOS 15 still has Apple Vision's revision 2, which ocr_vision.m asks for.
+#
+# The Linux job installs GTK 4 (libgtk-4-dev): without it CMake builds only the engine and its
+# tests, and the window's self-test steps have no program to run. The self-tests open no
+# window, so the runner needs no display.
 name: Election Explorer
 
 on:
@@ -32,12 +37,12 @@ jobs:
     env:
       OMP_THREAD_LIMIT: "1" # Tesseract's threads (see test/README.md)
     steps:
-      - uses: actions/checkout@v4
-      - name: Install build tools, Tesseract and fonts
+      - uses: actions/checkout@v5
+      - name: Install build tools, Tesseract, GTK 4 and fonts
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config \
-            libtesseract-dev libleptonica-dev tesseract-ocr-eng fonts-liberation
+            libtesseract-dev libleptonica-dev tesseract-ocr-eng libgtk-4-dev fonts-liberation
       - name: Configure
         run: cmake --preset linux-x64-release
       - name: Build
@@ -437,12 +442,12 @@ jobs:
 
   macos:
     name: macOS (Apple Silicon, Apple Vision)
-    runs-on: macos-14
+    runs-on: macos-15
     defaults:
       run:
         working-directory: Applications/ElectionExplorer
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Ninja
         run: brew install ninja
       - name: Configure

@@ -199,8 +199,11 @@
   unchanged. Linux and Mac: ctest + 360 CI commands pass. Details and the rejected tries:
   cross-platform-design.md "OCR on poor scans"; scratch scripts `ocr_sweep.py`, `ocr_cmp.py`,
   `sample_cmp.py`, `reg_pair.py` (not in the repo).
-- **CI:** builds and runs `ctest` plus the window's `--selftest` on Ubuntu 24.04 and `macos-14`;
-  it now also checks the duplicates, report, options, saved-filter and link lines on
+- **CI:** builds and runs `ctest` plus the window's `--selftest` on Ubuntu 24.04 and `macos-15`.
+  **It had never passed** (2026-12-07): Linux never installed `libgtk-4-dev` (no window built),
+  and `macos-14` was retired. Both fixed in the workflow, with `actions/checkout@v5`; check the
+  first run after the push (`gh run list --workflow election-explorer.yml`).
+  It also checks the duplicates, report, options, saved-filter and link lines on
   `sample_duplicates.csv`, and the link count on `sample_links.csv`.
 - **Next steps:**
   - try the new OCR in the GUI on a Cameron ERM scan on Linux and the Mac;

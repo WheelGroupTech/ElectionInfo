@@ -30,6 +30,15 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-12-07 — CI: GTK 4 on Linux, macOS 15 (the workflow had never passed)
+- **What:** the Election Explorer workflow had failed on every push since it was added (2026-11-22).
+  - **Linux:** the job did not install GTK 4, so CMake built only the engine and its tests ("Window: none"), and the first window self-test step found no program (exit 127).
+  - **macOS:** GitHub retired the `macos-14` image ("The configuration 'macos-14-arm64-us-default' is not supported"). The job now runs on `macos-15`, Apple Silicon, which still has Apple Vision's revision 2.
+  - `actions/checkout` v4 → v5: v4 runs on Node.js 20, which GitHub has deprecated.
+- **Where:** `.github/workflows/election-explorer.yml` (`libgtk-4-dev`, `runs-on: macos-15`, `actions/checkout@v5`, the header comment).
+- **Checked:** every Linux step after the smoke suite (360 commands) passes in WSL Ubuntu 24.04 with no display (`DISPLAY`, `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` unset), as on the runner. The workflow file parses as YAML. The macOS job is first seen when the commit is pushed.
+- **Details:** [cross-platform-design.md, "Known gaps and next steps" item 4](docs/cross-platform-design.md#known-gaps-and-next-steps).
+
 ### 2026-12-07 — macOS and Linux OCR on poor scans: counts standing alone, leader dots; the "%" heading read as a letter
 - **What:** Apple Vision and Tesseract read Cameron's poor ERM scans much as Windows OCR does.
   - Both left out a count standing alone in its column. The ink no word covers is now read again: Vision's spots together on a white strip, Tesseract's one at a time as a line.

@@ -130,6 +130,7 @@
  * - `--selftest-check-counts <audit files...> [results <file>]... [cvr <file>]...` loads them
  *   without a window and prints the Compare menus' items and the Ballot Reconciliation of each
  *   Check Ballot Counts.
+ * - `--version` prints "Election Explorer <version>" (the Windows Store app's, ee_version.h).
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -145,6 +146,7 @@
 #include <string.h>
 
 #include "app_gtk.h"
+#include "ee_ui_about.h"
 #include "ee_ui_audit.h"
 #include "ee_ui_cvr.h"
 #include "ee_ui_results.h"
@@ -5607,16 +5609,28 @@ static void action_help(GSimpleAction *action, GVariant *param, gpointer user)
     ee_gtk_show_help(w->window, w->roster ? EE_UI_HELP_ROSTER : EE_UI_HELP_VOTERS, g_variant_get_uint32(param));
 }
 
+/* Windows' About box (main.c AboutDlgProc): the version, what the app is, and the links to its
+ * source and its privacy policy (under Credits) */
 void ee_gtk_show_about(GtkWindow *parent)
 {
-    gtk_show_about_dialog(parent,
-                          "program-name",
-                          "Election Explorer",
-                          "version",
-                          "0.1 (prototype)",
-                          "comments",
-                          "Voter lists, rosters, results and cast vote records.",
-                          NULL);
+    const char *privacy[] = {"Privacy Policy " EE_ABOUT_PRIVACY_URL, NULL};
+    GtkAboutDialog *ad = GTK_ABOUT_DIALOG(gtk_about_dialog_new());
+    GtkIconTheme *theme = gtk_icon_theme_get_for_display(gtk_widget_get_display(GTK_WIDGET(ad)));
+    gtk_about_dialog_set_program_name(ad, "Election Explorer");
+    gtk_about_dialog_set_version(ad, EE_VERSION_STRING);
+    gtk_about_dialog_set_comments(ad, EE_ABOUT_DESCRIPTION);
+    gtk_about_dialog_set_website(ad, EE_ABOUT_REPO_URL);
+    gtk_about_dialog_set_website_label(ad, "Election Explorer is Open Source");
+    gtk_about_dialog_add_credit_section(ad, "Privacy Policy", privacy);
+    /* (the icon once installed: the Flatpak, cmake --install) */
+    if (gtk_icon_theme_has_icon(theme, EE_APP_ID))
+    {
+        gtk_about_dialog_set_logo_icon_name(ad, EE_APP_ID);
+    }
+    gtk_window_set_transient_for(GTK_WINDOW(ad), parent);
+    gtk_window_set_modal(GTK_WINDOW(ad), TRUE);
+    gtk_window_set_destroy_with_parent(GTK_WINDOW(ad), TRUE);
+    gtk_window_present(GTK_WINDOW(ad));
 }
 
 /* the window closed: stop a load or sort in progress (its result is dropped) and free the list */
@@ -6199,6 +6213,11 @@ int main(int argc, char **argv)
         {
             return EeUiWin_SelfTest();
         }
+        else if (strcmp(argv[i], "--version") == 0)
+        {
+            printf("Election Explorer %s\n", EE_VERSION_STRING);
+            return 0;
+        }
         else if (strcmp(argv[i], "--print-window-menu") == 0)
         {
             ee_gtk_print_window_menus = TRUE;
@@ -6443,7 +6462,8 @@ int main(int argc, char **argv)
         }
     }
     /* (NON_UNIQUE: each start is its own window and process, as on Windows) */
-    app = gtk_application_new("com.wheelgrouptech.electionexplorer", G_APPLICATION_NON_UNIQUE);
+    app = gtk_application_new(EE_APP_ID, G_APPLICATION_NON_UNIQUE);
+    gtk_window_set_default_icon_name(EE_APP_ID); /* (the desktop entry's icon) */
     g_signal_connect(app, "activate", G_CALLBACK(on_activate), &args);
     status = g_application_run(G_APPLICATION(app), 1, argv); /* (our arguments are handled above) */
     g_object_unref(app);

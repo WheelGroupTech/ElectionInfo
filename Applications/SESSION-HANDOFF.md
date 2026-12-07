@@ -205,7 +205,19 @@
   first run after the push (`gh run list --workflow election-explorer.yml`).
   It also checks the duplicates, report, options, saved-filter and link lines on
   `sample_duplicates.csv`, and the link count on `sample_links.csv`.
+- **Packaging (started 2026-12-07; `ElectionExplorer/docs/packaging-design.md`):** the user
+  chose the Mac App Store and a notarized DMG, Flathub, app ID
+  `com.wheelgrouptech.ElectionExplorer` (they own wheelgrouptech.com), macOS 13+, the Windows
+  Store version and the Windows icon. Step 1 (version from the `.rc`, icons, About, Info.plist,
+  desktop entry, AppStream data, install rules, `--version`, ctest `metainfo_version`) is done
+  and checked on Linux, the Mac and Windows. The Mac has Xcode 26.3 but no signing identities yet
+  (the user installs them and runs all signing).
 - **Next steps:**
+  - try the About box and the Mac's icon by hand;
+  - packaging step 2: the Mac's App Sandbox (entitlements, privacy manifest, each file access
+    tried sandboxed on the Intel Mac);
+  - CI: the macOS job of run 47907924207 was re-queued for about 11:30 PM 12/07 (GitHub had no
+    arm64 runner free); Linux passed;
   - try the new OCR in the GUI on a Cameron ERM scan on Linux and the Mac;
   - optional: Cameron's L21 Brownsville precinct report pairs poorly by name with Windows (titles
     OCR'd differently page to page); Henderson's S21 canvass report (below).

@@ -125,6 +125,7 @@
  * - `--selftest-check-counts <audit files...> [results <file>]... [cvr <file>]...` loads them
  *   without a window and prints the Compare menus' items and the Ballot Reconciliation of each
  *   Check Ballot Counts.
+ * - `--version` prints "Election Explorer <version>" (the Windows Store app's, ee_version.h).
  *
  * The menu bar is shared by every window, as AppKit has it: an item's (or a menu's) tag says
  * which windows show it (EE_MENU_*), so a results window has Windows' results menus (View; Filter
@@ -140,6 +141,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ee_ui_about.h"
 #include "ee_ui_audit.h"
 #include "ee_ui_cvr.h"
 #include "ee_ui_help.h"
@@ -3985,7 +3987,7 @@ static void app_window_closed(EeVoterWindow *w);
         NSApp.helpMenu = help;
         self.helpMenu = help;
     }
-    [app addItemWithTitle:@"About Election Explorer" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    [app addItemWithTitle:@"About Election Explorer" action:@selector(showAbout:) keyEquivalent:@""];
     [app addItem:[NSMenuItem separatorItem]];
     [app addItemWithTitle:@"Settings…" action:@selector(showOptions:) keyEquivalent:@","]; /* (Edit > Options... on Windows) */
     [app addItem:[NSMenuItem separatorItem]];
@@ -4968,6 +4970,39 @@ static void app_window_closed(EeVoterWindow *w);
     return YES;
 }
 
+/* Windows' About box (main.c AboutDlgProc): the version as Windows shows it, what the app is, and
+ * the links to its source and its privacy policy; the icon, name and copyright are the bundle's */
+- (void)showAbout:(id)sender
+{
+    NSMutableAttributedString *credits = [[NSMutableAttributedString alloc] init];
+    NSMutableParagraphStyle *center = [[NSMutableParagraphStyle alloc] init];
+    NSDictionary *plain;
+    center.alignment = NSTextAlignmentCenter;
+    plain = @{
+        NSFontAttributeName : [NSFont systemFontOfSize:NSFont.smallSystemFontSize],
+        NSForegroundColorAttributeName : NSColor.labelColor,
+        NSParagraphStyleAttributeName : center
+    };
+    void (^add)(NSString *, NSString *) = ^(NSString *s, NSString *url) {
+      NSMutableDictionary *a = [plain mutableCopy];
+      if (url != nil)
+      {
+          a[NSLinkAttributeName] = [NSURL URLWithString:url];
+      }
+      [credits appendAttributedString:[[NSAttributedString alloc] initWithString:s attributes:a]];
+    };
+    (void)sender;
+    add(@EE_ABOUT_DESCRIPTION "\n\n" EE_ABOUT_OPEN_SOURCE "\n", nil);
+    add(@EE_ABOUT_REPO_URL, @EE_ABOUT_REPO_URL);
+    add(@"\n\n" EE_ABOUT_PRIVACY "\n", nil);
+    add(@EE_ABOUT_PRIVACY_URL, @EE_ABOUT_PRIVACY_URL);
+    [NSApp orderFrontStandardAboutPanelWithOptions:@{
+        NSAboutPanelOptionApplicationVersion : @EE_VERSION_STRING,
+        NSAboutPanelOptionVersion : @"",
+        NSAboutPanelOptionCredits : credits
+    }];
+}
+
 /* File > Open Voter List...: into the window in front while it is an empty voter list, else into
  * a new window, as on Windows */
 - (void)openDocument:(id)sender
@@ -5092,6 +5127,11 @@ int main(int argc, const char **argv)
             if (strcmp(argv[i], "--selftest-windows") == 0)
             {
                 return EeUiWin_SelfTest();
+            }
+            if (strcmp(argv[i], "--version") == 0)
+            {
+                printf("Election Explorer %s\n", EE_VERSION_STRING);
+                return 0;
             }
         }
         for (i = 1; i + 1 < argc; i++)

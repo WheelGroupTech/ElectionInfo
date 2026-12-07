@@ -17,7 +17,26 @@
 #   cmake --build --preset linux-x64-debug
 #   ctest --preset linux-x64-debug
 cmake_minimum_required(VERSION 3.20)
-project(ElectionExplorer LANGUAGES C)
+
+# The version is the Windows Store app's (res/ElectionExplorer.rc, which Package.appxmanifest
+# follows), so the three platforms number their releases alike (docs/packaging-design.md)
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/res/ElectionExplorer.rc" EE_RC_VERSION
+     REGEX "^[ \t]*PRODUCTVERSION[ \t]")
+if(NOT EE_RC_VERSION MATCHES "([0-9]+),([0-9]+),([0-9]+),([0-9]+)")
+    message(FATAL_ERROR "res/ElectionExplorer.rc has no PRODUCTVERSION")
+endif()
+set(EE_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}.${CMAKE_MATCH_4}")
+# (the Mac's bundle versions take at most three numbers; the Store's fourth is always 0)
+set(EE_VERSION_MAC "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}")
+set(EE_APP_ID "com.wheelgrouptech.ElectionExplorer")
+
+# The oldest macOS: 13 Ventura (set before project(); an earlier build folder's empty value too)
+if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Oldest macOS the build runs on" FORCE)
+endif()
+
+project(ElectionExplorer VERSION ${EE_VERSION} LANGUAGES C)
+message(STATUS "Election Explorer ${EE_VERSION}")
 
 if(WIN32)
     message(FATAL_ERROR "On Windows build Election Explorer with Applications.sln; "
@@ -152,22 +171,46 @@ target_link_libraries(data_check PRIVATE ee_engine)
 # The window, a prototype: the voter list in AppKit on macOS and GTK 4 on Linux, over the
 # plain C bridges src/ui/ee_ui_voters.h, src/ui/ee_ui_results.h, src/ui/ee_ui_cvr.h,
 # src/ui/ee_ui_audit.h, src/ui/ee_ui_help.h and src/ui/ee_ui_windows.h.
+# ee_version.h: the version for the About box
+configure_file(${EE_SRC}/ui/ee_version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/ee_version.h @ONLY)
+set(EE_ICONS "${CMAKE_CURRENT_SOURCE_DIR}/res/icons")
 if(APPLE)
+    # AppIcon.icns from the icons made from the Windows logo (generate-port-icons.ps1)
+    set(EE_ICONSET "${CMAKE_CURRENT_BINARY_DIR}/AppIcon.iconset")
+    set(EE_ICNS "${CMAKE_CURRENT_BINARY_DIR}/AppIcon.icns")
+    set(EE_ICONSET_COPY "")
+    set(EE_ICONSET_PNGS "")
+    foreach(pair "16;16x16" "32;16x16@2x" "32;32x32" "64;32x32@2x" "128;128x128" "256;128x128@2x"
+                 "256;256x256" "512;256x256@2x" "512;512x512" "1024;512x512@2x")
+        list(GET pair 0 px)
+        list(GET pair 1 name)
+        list(APPEND EE_ICONSET_COPY COMMAND ${CMAKE_COMMAND} -E copy ${EE_ICONS}/icon-${px}.png
+             ${EE_ICONSET}/icon_${name}.png)
+        list(APPEND EE_ICONSET_PNGS ${EE_ICONS}/icon-${px}.png)
+    endforeach()
+    list(REMOVE_DUPLICATES EE_ICONSET_PNGS)
+    add_custom_command(OUTPUT ${EE_ICNS}
+        COMMAND ${CMAKE_COMMAND} -E rm -rf ${EE_ICONSET}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${EE_ICONSET}
+        ${EE_ICONSET_COPY}
+        COMMAND iconutil -c icns -o ${EE_ICNS} ${EE_ICONSET}
+        DEPENDS ${EE_ICONSET_PNGS}
+        COMMENT "AppIcon.icns")
+    set_source_files_properties(${EE_ICNS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    configure_file(res/macos/Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
+
     add_executable(ee_app MACOSX_BUNDLE src/ui/macos/app_main.m src/ui/macos/results_window.m
         src/ui/macos/cvr_window.m src/ui/macos/audit_window.m src/ui/macos/help_window.m
         src/ui/macos/window_list.m src/ui/ee_ui_voters.c src/ui/ee_ui_results.c src/ui/ee_ui_cvr.c src/ui/ee_ui_audit.c
-        src/ui/ee_ui_help.c src/ui/ee_ui_windows.c)
+        src/ui/ee_ui_help.c src/ui/ee_ui_windows.c ${EE_ICNS})
     set_source_files_properties(src/ui/macos/app_main.m src/ui/macos/results_window.m
         src/ui/macos/cvr_window.m src/ui/macos/audit_window.m src/ui/macos/help_window.m
         src/ui/macos/window_list.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_include_directories(ee_app PRIVATE ${EE_SRC}/ui)
+    target_include_directories(ee_app PRIVATE ${EE_SRC}/ui ${CMAKE_CURRENT_BINARY_DIR}/generated)
     target_link_libraries(ee_app PRIVATE ee_engine "-framework Cocoa")
     set_target_properties(ee_app PROPERTIES
         OUTPUT_NAME "Election Explorer"
-        MACOSX_BUNDLE_BUNDLE_NAME "Election Explorer"
-        MACOSX_BUNDLE_GUI_IDENTIFIER "com.wheelgrouptech.electionexplorer"
-        MACOSX_BUNDLE_SHORT_VERSION_STRING "0.1"
-        MACOSX_BUNDLE_BUNDLE_VERSION "0.1")
+        MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_BINARY_DIR}/Info.plist)
 else()
     # GTK 4.12 or later (Ubuntu: libgtk-4-dev); without it only the engine and tests are built
     find_package(PkgConfig QUIET)
@@ -180,9 +223,22 @@ else()
             src/ui/gtk/cvr_window.c src/ui/gtk/audit_window.c src/ui/gtk/help_window.c
             src/ui/gtk/window_menu.c src/ui/ee_ui_voters.c src/ui/ee_ui_results.c
             src/ui/ee_ui_cvr.c src/ui/ee_ui_audit.c src/ui/ee_ui_help.c src/ui/ee_ui_windows.c)
-        target_include_directories(ee_app PRIVATE ${EE_SRC}/ui ${EE_GTK_INCLUDE_DIRS})
+        target_include_directories(ee_app PRIVATE ${EE_SRC}/ui ${CMAKE_CURRENT_BINARY_DIR}/generated
+            ${EE_GTK_INCLUDE_DIRS})
         target_link_libraries(ee_app PRIVATE ee_engine ${EE_GTK_LINK_LIBRARIES})
         set_target_properties(ee_app PROPERTIES OUTPUT_NAME "election-explorer")
+
+        # cmake --install: the program, its desktop entry, AppStream data and icons (the
+        # Flatpak's layout; docs/packaging-design.md)
+        include(GNUInstallDirs)
+        install(TARGETS ee_app RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+        install(FILES res/linux/${EE_APP_ID}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+        install(FILES res/linux/${EE_APP_ID}.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+        foreach(px 16 32 48 64 128 256 512)
+            install(FILES ${EE_ICONS}/icon-${px}.png
+                    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${px}x${px}/apps
+                    RENAME ${EE_APP_ID}.png)
+        endforeach()
     else()
         message(STATUS "Window: none (install GTK 4.12+ for it)")
     endif()
@@ -190,3 +246,9 @@ endif()
 
 enable_testing()
 add_test(NAME smoke_load COMMAND smoke_load WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+# the AppStream data's newest release is the app's version (a Store version bump needs a release
+# entry there too)
+add_test(NAME metainfo_version
+    COMMAND ${CMAKE_COMMAND} -DVERSION=${EE_VERSION}
+            -DMETAINFO=${CMAKE_CURRENT_SOURCE_DIR}/res/linux/${EE_APP_ID}.metainfo.xml
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/test/check_metainfo.cmake)

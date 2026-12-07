@@ -501,7 +501,7 @@ static const LabelDef k_Labels[] = {
     {"Cvr Id", HOF_GUID},
 };
 
-/* Classify a cell as a header label; value text (after the colon) via *val/*vn. */
+/* Classify a cell as a header label; value text (after the colon) via *val and *vn. */
 static int match_label(const char *s, size_t n, const char **val, size_t *vn)
 {
     size_t i, colon = n;

@@ -107,8 +107,15 @@ Add-AppxPackage path\to\ElectionExplorer.Package_<ver>_x64.msix
 ## Versioning
 
 Keep the package `Version` in `Package.appxmanifest` in sync with the app version
-in `res/ElectionExplorer.rc` / `res/app.manifest` (currently **1.0.1.0**). The
-Store requires the **revision** (4th) field to be `0`.
+in `res/ElectionExplorer.rc` / `res/app.manifest`. The Store requires the
+**revision** (4th) field to be `0`.
+
+The macOS and Linux builds take their version from `res/ElectionExplorer.rc` too
+(CMake), and the Linux AppStream data needs a `<release>` for each new version
+(`res/linux/com.wheelgrouptech.ElectionExplorer.metainfo.xml`; ctest
+`metainfo_version` checks it). Their icons are made from `tools/logo-source.png`
+by `tools/generate-port-icons.ps1`. See
+[packaging-design.md](../ElectionExplorer/docs/packaging-design.md).
 
 ## Maintainer notes / gotchas
 

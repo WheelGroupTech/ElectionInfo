@@ -30,6 +30,29 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-12-07 — macOS and Linux packaging, step 1: version, icons, About, bundle and desktop metadata
+- **What:** the first step toward the Mac App Store, a notarized Mac DMG and Flathub ([packaging-design.md](docs/packaging-design.md), decisions P1–P6).
+  - The Mac and Linux builds take the Windows Store app's version from `res/ElectionExplorer.rc` (1.6.1.0; the Mac bundle's 1.6.1). `--version` prints it.
+  - Their icons are the Windows icon's art and crop, made from `logo-source.png` at 16 to 1024 pixels.
+  - The About box has Windows' contents: the version, the description, and the source and privacy policy links.
+  - The app ID is `com.wheelgrouptech.ElectionExplorer` (the Mac bundle, GTK, Flathub). The oldest macOS is 13.
+  - The Mac bundle has a full Info.plist and `AppIcon.icns`.
+  - Linux has a desktop entry, AppStream data and `cmake --install` rules.
+- **Where:**
+  - `CMakeLists.txt`: the version from the `.rc`, the macOS 13 target, `ee_version.h`, `AppIcon.icns` (`iconutil`), the Info.plist, the Linux `install()` rules, the `metainfo_version` test.
+  - `src/ui/ee_version.h.in`, `src/ui/ee_ui_about.h` (new).
+  - `src/ui/gtk/app_main.c`: `ee_gtk_show_about`, the application ID and default icon, `--version`.
+  - `src/ui/macos/app_main.m`: `showAbout:`, `--version`.
+  - `res/icons/icon-*.png`, `res/macos/Info.plist.in`, `res/linux/com.wheelgrouptech.ElectionExplorer.{desktop,metainfo.xml}` (new). `ElectionExplorer.Package/tools/generate-port-icons.ps1` (new) and the package README's versioning note.
+  - `test/check_metainfo.cmake` (new), `test/README.md`.
+  - `src/hart_ocr.c`, `src/ee_audit.c`: two warnings a full rebuild showed (a `/*` in a comment, `pending_full` set but never read), removed with no change in behavior.
+- **Checked:**
+  - Linux and Mac, Debug and Release, no warnings; `ctest` (now two tests) and every CI step (360 commands) pass on both.
+  - Linux: `cmake --install` layout, `desktop-file-validate`, `appstreamcli validate`.
+  - Mac: `plutil -lint`, the ten icon images, `minos` 13.0, x86_64 and arm64.
+  - Windows: the smoke build and suite pass.
+- **Details:** [packaging-design.md, "Step 1"](docs/packaging-design.md#step-1-the-apps-identity-2026-12-07).
+
 ### 2026-12-07 — CI: GTK 4 on Linux, macOS 15 (the workflow had never passed)
 - **What:** the Election Explorer workflow had failed on every push since it was added (2026-11-22).
   - **Linux:** the job did not install GTK 4, so CMake built only the engine and its tests ("Window: none"), and the first window self-test step found no program (exit 127).

@@ -1,0 +1,10 @@
+/**
+ * @file ee_version.h
+ * @brief The app's version, made by CMake from res/ElectionExplorer.rc's PRODUCTVERSION (the
+ *        Windows Store app's version, which Package.appxmanifest follows). Generated: edit the
+ *        .rc, not this file.
+ */
+#pragma once
+
+/** "major.minor.patch.revision", as Windows' About box shows it. */
+#define EE_VERSION_STRING "@EE_VERSION@"

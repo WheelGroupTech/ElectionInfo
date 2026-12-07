@@ -773,3 +773,4 @@ Cameron's ERM reports of 2020–23 are poor monospaced scans with leader dots ("
    - `*.sh` is always LF; the Visual Studio, MSIX packaging, `.rc` and `.ps1` files are always CRLF.
    - PDFs, images, Office files and executables are binary.
    - No stored file changes: every text file in the index was already LF.
+6. **Packaging (started 2026-12-07):** the Mac App Store and a notarized DMG, and Flathub, at the Windows Store version with the Windows icon: [packaging-design.md](packaging-design.md). Step 1, the app's identity (version, icons, About, Info.plist, desktop entry, AppStream data, install rules), is done.

@@ -458,8 +458,13 @@ does not yet). From `ElectionExplorer/`, in WSL Ubuntu or on a Mac:
 ```sh
 cmake --preset linux-x64-debug          # mac-universal-debug on a Mac
 cmake --build --preset linux-x64-debug
-ctest --preset linux-x64-debug          # runs smoke_load from this folder
+ctest --preset linux-x64-debug          # runs smoke_load from this folder, and metainfo_version
 ```
+
+`metainfo_version` (`test/check_metainfo.cmake`) checks that the newest release in
+`res/linux/com.wheelgrouptech.ElectionExplorer.metainfo.xml` is the app's version, which CMake
+reads from `res/ElectionExplorer.rc` (the Windows Store app's): a version bump needs a release
+entry there too ([packaging-design.md](../docs/packaging-design.md)).
 
 Binaries land in `Applications/Build/linux-x64-debug/ElectionExplorer/` (`smoke_load`,
 `data_check`). Every test must pass and print what it prints on Windows, with these exceptions:

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Election Explorer
+GenericName=Election Data Viewer
+Comment=View, compare, and analyze election data
+Exec=election-explorer %f
+Icon=com.wheelgrouptech.ElectionExplorer
+Terminal=false
+Categories=Office;Viewer;
+Keywords=election;voter;roster;results;ballot;CVR;audit;
+StartupNotify=true

@@ -3004,7 +3004,7 @@ static BOOL au_notes_election(const EeAuditElection *el, EeAuditNotes *n, size_t
     int64_t eday = au_election_day(el);
     uint32_t i, real = 0, test = 0;
     int64_t real_ballots = 0;
-    BOOL pending_full = FALSE, pending_media = FALSE;
+    BOOL pending_media = FALSE; /* (a clear not for one media's results is a full clear) */
     uint8_t *era = au_election_eras(el, &n->other_election);
     if (era == NULL)
     {
@@ -3070,17 +3070,15 @@ static BOOL au_notes_election(const EeAuditElection *el, EeAuditNotes *n, size_t
         }
         else if (strncmp(d, "All Electionware election results will be cleared", 50) == 0)
         {
-            pending_full = TRUE;
             pending_media = FALSE;
         }
         else if (strncmp(d, "Electionware election results for ", 34) == 0 && strstr(d, " will be cleared") != NULL)
         {
             pending_media = TRUE;
-            pending_full = FALSE;
         }
         else if (strncmp(d, "User Response: No", 17) == 0)
         {
-            pending_full = pending_media = FALSE;
+            pending_media = FALSE;
         }
         else if (strncmp(d, "Results successfully cleared", 28) == 0)
         {
@@ -3094,7 +3092,7 @@ static BOOL au_notes_election(const EeAuditElection *el, EeAuditNotes *n, size_t
                 real = test = 0;
                 real_ballots = 0;
             }
-            pending_full = pending_media = FALSE;
+            pending_media = FALSE;
         }
         else if (strstr(d, "previously loaded") != NULL)
         {

@@ -29,6 +29,7 @@ set(EE_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}.${CMAKE_MATCH
 # (the Mac's bundle versions take at most three numbers; the Store's fourth is always 0)
 set(EE_VERSION_MAC "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}")
 set(EE_APP_ID "com.wheelgrouptech.ElectionExplorer")
+set(EE_COPYRIGHT "Copyright © 2024–2026 WheelGroupTech. MIT License.")
 
 # The oldest macOS: 13 Ventura (set before project(); an earlier build folder's empty value too)
 if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
@@ -211,6 +212,11 @@ if(APPLE)
     set_target_properties(ee_app PROPERTIES
         OUTPUT_NAME "Election Explorer"
         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_BINARY_DIR}/Info.plist)
+    # A new date on the bundle folder: macOS keeps the icon it first saw for a bundle until the
+    # folder's date changes, and a build only changes the files inside (the Dock and the About
+    # panel showed the generic icon for a bundle first built without one)
+    add_custom_command(TARGET ee_app POST_BUILD
+        COMMAND touch "$<TARGET_FILE_DIR:ee_app>/../..")
 else()
     # GTK 4.12 or later (Ubuntu: libgtk-4-dev); without it only the engine and tests are built
     find_package(PkgConfig QUIET)
@@ -219,10 +225,23 @@ else()
     endif()
     if(EE_GTK_FOUND)
         message(STATUS "Window: GTK ${EE_GTK_VERSION}")
+        # the icon built in (a GResource under the app ID's path, which GtkApplication adds to
+        # the icon theme), so the About window and the window have it before it is installed
+        find_program(EE_GLIB_COMPILE_RESOURCES glib-compile-resources REQUIRED)
+        set(EE_GRESOURCE_XML "${CMAKE_CURRENT_BINARY_DIR}/generated/ee_resources.gresource.xml")
+        set(EE_GRESOURCE_C "${CMAKE_CURRENT_BINARY_DIR}/generated/ee_resources.c")
+        configure_file(res/linux/ee_resources.gresource.xml.in ${EE_GRESOURCE_XML} @ONLY)
+        add_custom_command(OUTPUT ${EE_GRESOURCE_C}
+            COMMAND ${EE_GLIB_COMPILE_RESOURCES} --sourcedir=${EE_ICONS} --generate-source
+                    --target=${EE_GRESOURCE_C} ${EE_GRESOURCE_XML}
+            DEPENDS ${EE_GRESOURCE_XML} ${EE_ICONS}/icon-64.png ${EE_ICONS}/icon-128.png
+                    ${EE_ICONS}/icon-256.png
+            COMMENT "ee_resources.c")
         add_executable(ee_app src/ui/gtk/app_main.c src/ui/gtk/results_window.c
             src/ui/gtk/cvr_window.c src/ui/gtk/audit_window.c src/ui/gtk/help_window.c
             src/ui/gtk/window_menu.c src/ui/ee_ui_voters.c src/ui/ee_ui_results.c
-            src/ui/ee_ui_cvr.c src/ui/ee_ui_audit.c src/ui/ee_ui_help.c src/ui/ee_ui_windows.c)
+            src/ui/ee_ui_cvr.c src/ui/ee_ui_audit.c src/ui/ee_ui_help.c src/ui/ee_ui_windows.c
+            ${EE_GRESOURCE_C})
         target_include_directories(ee_app PRIVATE ${EE_SRC}/ui ${CMAKE_CURRENT_BINARY_DIR}/generated
             ${EE_GTK_INCLUDE_DIRS})
         target_link_libraries(ee_app PRIVATE ee_engine ${EE_GTK_LINK_LIBRARIES})

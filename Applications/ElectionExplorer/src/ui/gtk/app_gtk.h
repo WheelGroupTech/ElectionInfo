@@ -109,8 +109,10 @@ int ee_gtk_window_png(GtkWindow *target, const char *png);
 void ee_gtk_choose_voter_list(GtkApplication *app, GtkWindow *parent);
 void ee_gtk_choose_roster(GtkApplication *app, GtkWindow *parent);
 
-/* About Election Explorer */
-void ee_gtk_show_about(GtkWindow *parent);
+/* About Election Explorer: Windows' About box over @p parent (help_window.c); --about with
+ * --snapshot makes the PNG of it */
+GtkWindow *ee_gtk_show_about(GtkWindow *parent);
+void ee_gtk_about_snapshot(GtkApplication *app, GtkWindow *parent, const char *png);
 
 /* The Filter window (app_main.c), for the window it filters, its host: Windows' Filter window
  * for a voter list or roster, and its rule window for results (is / is not, a value chosen from

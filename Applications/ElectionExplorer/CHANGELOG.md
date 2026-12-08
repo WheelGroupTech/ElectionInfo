@@ -30,6 +30,16 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-12-07 — macOS and Linux packaging, step 1 fixes: the Mac's Dock icon, the Linux icon and About window
+- **What** (found when the user tried step 1):
+  - **Mac:** the Dock and the About panel showed the generic icon. macOS keeps the icon it first saw for a bundle folder until the folder's date changes, and a build changes only the files inside. The build now touches the bundle.
+  - **Linux:** the icon is built into the program (a GResource GtkApplication adds to the icon theme), so it shows before the app is installed.
+  - **Linux:** About is now a window laid out as Windows' About box: the icon, name, version, description, the source and privacy policy links, the copyright, and OK. GTK's About dialog had shown only the website link, with the privacy policy under Credits and no copyright.
+  - **The copyright** is one CMake value (`EE_COPYRIGHT`) for the Info.plist and the Linux About window.
+- **Where:** `CMakeLists.txt` (`EE_COPYRIGHT`, the bundle's `POST_BUILD` touch, `ee_resources.c` from `glib-compile-resources`); `res/linux/ee_resources.gresource.xml.in` (new); `res/macos/Info.plist.in`; `src/ui/ee_version.h.in` (`EE_COPYRIGHT_STRING`); `src/ui/gtk/help_window.c` (`ee_gtk_show_about`, `ee_gtk_about_snapshot`), `app_gtk.h`, `app_main.c` (`--about`).
+- **Checked:** Linux and Mac, Debug and Release, no warnings; `ctest` and every CI step pass on both. The Linux `--about` snapshot has the icon, both links and the copyright. On the Mac, the running app's icon (read inside the app) was the generic one before the touch and Election Explorer's after, for Debug and Release.
+- **Details:** [packaging-design.md, "Step 1"](docs/packaging-design.md#step-1-the-apps-identity-2026-12-07).
+
 ### 2026-12-07 — macOS and Linux packaging, step 1: version, icons, About, bundle and desktop metadata
 - **What:** the first step toward the Mac App Store, a notarized Mac DMG and Flathub ([packaging-design.md](docs/packaging-design.md), decisions P1–P6).
   - The Mac and Linux builds take the Windows Store app's version from `res/ElectionExplorer.rc` (1.6.1.0; the Mac bundle's 1.6.1). `--version` prints it.

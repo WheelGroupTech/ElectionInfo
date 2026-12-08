@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The GTK app's built-in resources (glib-compile-resources; CMake fills in the app ID): its
+     icon, under the path GtkApplication adds to the icon theme (/<app ID as a path>/icons), so
+     the About window and the window have it before the app is installed. -->
+<gresources>
+  <gresource prefix="/com/wheelgrouptech/ElectionExplorer/icons">
+    <file alias="64x64/apps/@EE_APP_ID@.png">icon-64.png</file>
+    <file alias="128x128/apps/@EE_APP_ID@.png">icon-128.png</file>
+    <file alias="256x256/apps/@EE_APP_ID@.png">icon-256.png</file>
+  </gresource>
+</gresources>

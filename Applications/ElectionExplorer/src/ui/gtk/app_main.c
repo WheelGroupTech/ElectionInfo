@@ -130,7 +130,8 @@
  * - `--selftest-check-counts <audit files...> [results <file>]... [cvr <file>]...` loads them
  *   without a window and prints the Compare menus' items and the Ballot Reconciliation of each
  *   Check Ballot Counts.
- * - `--version` prints "Election Explorer <version>" (the Windows Store app's, ee_version.h).
+ * - `--version` prints "Election Explorer <version>" (the Windows Store app's, ee_version.h);
+ *   `--about` with --snapshot makes the PNG of About Election Explorer over the window.
  *
  * File > Open Election Results... opens each election's results in a window of its own
  * (results_window.c), as on Windows. Its Filter window is the voter list's, through a host
@@ -5609,30 +5610,6 @@ static void action_help(GSimpleAction *action, GVariant *param, gpointer user)
     ee_gtk_show_help(w->window, w->roster ? EE_UI_HELP_ROSTER : EE_UI_HELP_VOTERS, g_variant_get_uint32(param));
 }
 
-/* Windows' About box (main.c AboutDlgProc): the version, what the app is, and the links to its
- * source and its privacy policy (under Credits) */
-void ee_gtk_show_about(GtkWindow *parent)
-{
-    const char *privacy[] = {"Privacy Policy " EE_ABOUT_PRIVACY_URL, NULL};
-    GtkAboutDialog *ad = GTK_ABOUT_DIALOG(gtk_about_dialog_new());
-    GtkIconTheme *theme = gtk_icon_theme_get_for_display(gtk_widget_get_display(GTK_WIDGET(ad)));
-    gtk_about_dialog_set_program_name(ad, "Election Explorer");
-    gtk_about_dialog_set_version(ad, EE_VERSION_STRING);
-    gtk_about_dialog_set_comments(ad, EE_ABOUT_DESCRIPTION);
-    gtk_about_dialog_set_website(ad, EE_ABOUT_REPO_URL);
-    gtk_about_dialog_set_website_label(ad, "Election Explorer is Open Source");
-    gtk_about_dialog_add_credit_section(ad, "Privacy Policy", privacy);
-    /* (the icon once installed: the Flatpak, cmake --install) */
-    if (gtk_icon_theme_has_icon(theme, EE_APP_ID))
-    {
-        gtk_about_dialog_set_logo_icon_name(ad, EE_APP_ID);
-    }
-    gtk_window_set_transient_for(GTK_WINDOW(ad), parent);
-    gtk_window_set_modal(GTK_WINDOW(ad), TRUE);
-    gtk_window_set_destroy_with_parent(GTK_WINDOW(ad), TRUE);
-    gtk_window_present(GTK_WINDOW(ad));
-}
-
 /* the window closed: stop a load or sort in progress (its result is dropped) and free the list */
 static void on_destroy(GtkWidget *widget, gpointer user)
 {
@@ -5940,6 +5917,7 @@ typedef struct AppArgs
     gboolean check_cvr;
     int help_kind;  /* --help-window voters|roster|cvr|results|audit <topic>: EE_UI_HELP_*, or -1 */
     guint help_topic;
+    gboolean about; /* --about, with --snapshot */
 } AppArgs;
 
 static void on_activate(GtkApplication *app, gpointer user)
@@ -5951,6 +5929,12 @@ static void on_activate(GtkApplication *app, gpointer user)
         /* --help-window: Help > that topic over the window, as its menu opens it */
         gtk_window_present(first->window);
         ee_gtk_help_snapshot(app, first->window, args->help_kind, args->help_topic, args->snapshot);
+        return;
+    }
+    if (args->about && args->snapshot != NULL)
+    {
+        gtk_window_present(first->window);
+        ee_gtk_about_snapshot(app, first->window, args->snapshot);
         return;
     }
     if (args->results && args->files->len > 0)
@@ -6217,6 +6201,10 @@ int main(int argc, char **argv)
         {
             printf("Election Explorer %s\n", EE_VERSION_STRING);
             return 0;
+        }
+        else if (strcmp(argv[i], "--about") == 0)
+        {
+            args.about = TRUE;
         }
         else if (strcmp(argv[i], "--print-window-menu") == 0)
         {

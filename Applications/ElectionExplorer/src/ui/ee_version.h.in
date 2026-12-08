@@ -8,3 +8,6 @@
 
 /** "major.minor.patch.revision", as Windows' About box shows it. */
 #define EE_VERSION_STRING "@EE_VERSION@"
+
+/** The copyright line (also the Mac bundle's NSHumanReadableCopyright). */
+#define EE_COPYRIGHT_STRING "@EE_COPYRIGHT@"

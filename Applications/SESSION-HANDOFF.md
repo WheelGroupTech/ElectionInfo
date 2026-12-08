@@ -201,8 +201,9 @@
   `sample_cmp.py`, `reg_pair.py` (not in the repo).
 - **CI:** builds and runs `ctest` plus the window's `--selftest` on Ubuntu 24.04 and `macos-15`.
   **It had never passed** (2026-12-07): Linux never installed `libgtk-4-dev` (no window built),
-  and `macos-14` was retired. Both fixed in the workflow, with `actions/checkout@v5`; check the
-  first run after the push (`gh run list --workflow election-explorer.yml`).
+  and `macos-14` was retired. Both fixed in the workflow, with `actions/checkout@v5`. **Green on
+  both jobs since 2026-12-07** (runs 47907924207 and 47939574294). macOS arm64 runners can wait
+  in GitHub's queue: re-run a job GitHub drops (`gh run rerun <id> --failed`).
   It also checks the duplicates, report, options, saved-filter and link lines on
   `sample_duplicates.csv`, and the link count on `sample_links.csv`.
 - **Packaging (started 2026-12-07; `ElectionExplorer/docs/packaging-design.md`):** the user
@@ -213,11 +214,13 @@
   and checked on Linux, the Mac and Windows. The Mac has Xcode 26.3 but no signing identities yet
   (the user installs them and runs all signing).
 - **Next steps:**
-  - try the About box and the Mac's icon by hand;
+  - try again by hand: the Linux About window (icon, links, copyright), and the Mac Dock icon
+    after a rebuild (`killall Dock` once if the Dock still shows the old icon). Step 1's fixes
+    (2026-12-07): the build touches the Mac bundle, the Linux icon is a GResource, and the GTK
+    About is a window of its own. Linux dock icon: install with
+    `cmake --install ../Build/linux-x64-release/ElectionExplorer/obj --prefix ~/.local`;
   - packaging step 2: the Mac's App Sandbox (entitlements, privacy manifest, each file access
     tried sandboxed on the Intel Mac);
-  - CI: the macOS job of run 47907924207 was re-queued for about 11:30 PM 12/07 (GitHub had no
-    arm64 runner free); Linux passed;
   - try the new OCR in the GUI on a Cameron ERM scan on Linux and the Mac;
   - optional: Cameron's L21 Brownsville precinct report pairs poorly by name with Windows (titles
     OCR'd differently page to page); Henderson's S21 canvass report (below).

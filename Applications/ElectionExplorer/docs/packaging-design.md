@@ -84,8 +84,14 @@ signing identity's name and a notarytool keychain profile, never a password or k
   source and the privacy policy (`src/ui/ee_ui_about.h`, new).
   - **Mac:** the standard About panel with those credits; the bundle gives the icon, name and
     copyright.
-  - **Linux:** GTK's About dialog: the source as its website, the privacy policy under Credits,
-    and the icon once installed. Before, it said "0.1 (prototype)".
+  - **Linux:** a window of its own laid out as Windows' box (`ee_gtk_show_about` in
+    `help_window.c`): the icon, the name and version, the description, each link under its
+    caption, the copyright, and OK (Enter, Esc). It said "0.1 (prototype)" before.
+    - GTK's About dialog, used first, showed only the website link on its page: the privacy
+      policy was under Credits, and it showed no copyright.
+    - `--about` with `--snapshot` makes the PNG.
+  - **The copyright** ("Copyright © 2024–2026 WheelGroupTech. MIT License.") is `EE_COPYRIGHT` in
+    CMake, for the Info.plist and `ee_version.h`'s `EE_COPYRIGHT_STRING`.
 - **The Mac's Info.plist** (`res/macos/Info.plist.in`, new):
   - **Identity:** the bundle ID (P3), the version, `AppIcon`.
   - **System:** `LSMinimumSystemVersion` 13.0 (P4; `CMAKE_OSX_DEPLOYMENT_TARGET`, set when
@@ -100,6 +106,13 @@ signing identity's name and a notarytool keychain profile, never a password or k
     description from the Store listing, MIT, links, OARS rating, and the release 1.6.1.0.
   - **`cmake --install`** puts the program, these two files and the icons in the standard places.
   - **GTK:** the application ID is the app ID, and the default window icon its icon.
+  - **The icon built in:** `res/linux/ee_resources.gresource.xml.in` puts the 64, 128 and 256
+    pixel icons in a GResource (`glib-compile-resources`, part of GLib's development files) under
+    `/com/wheelgrouptech/ElectionExplorer/icons`. GtkApplication adds that path to the icon
+    theme, so the About window and the window have the icon before the app is installed.
+  - **The dock or taskbar icon** comes from the installed desktop entry (GNOME matches the
+    window's application ID to it). To try it outside the Flatpak, install to your home folder:
+    `cmake --install ../Build/linux-x64-release/ElectionExplorer/obj --prefix ~/.local`.
 - **Test:** `metainfo_version` (ctest; `test/check_metainfo.cmake`): the AppStream data's newest
   release must be the app's version.
 - **Two warnings a full rebuild showed** (on the Mac): a `/*` inside a comment in `hart_ocr.c`,
@@ -115,5 +128,23 @@ signing identity's name and a notarytool keychain profile, never a password or k
     13.0; x86_64 and arm64.
   - **Both:** every CI step passes (360 commands).
   - **Windows:** the smoke build (MSVC, /W4) of the two changed engine files passes.
-- **Not yet tried by hand:** the About box on Linux and the Mac (links, icon); the Mac app's
-  icon in the Finder and the Dock.
+- **Tried by hand (the user, 2026-12-07), and fixed:**
+  - **The links** in the About box work on both.
+  - **The Mac's icon** showed in the Finder but not in the Dock or the About panel. AppKit gave
+    the running app the generic icon although `AppIcon.icns` was in the bundle:
+    - macOS keeps the icon it first saw for a bundle folder until the folder's date changes.
+      A build changes only the files inside, and these folders were first built with no icon.
+    - Re-registering the bundle with `lsregister -f` did not help; a fresh copy elsewhere, or
+      touching the folder, did.
+    - The build now touches the bundle folder (a `POST_BUILD` step). Checked: the Debug
+      bundle, untouched since 11/22, then gave the app its icon.
+    - Installed from a DMG or the App Store, an app is a new folder, so users do not hit this.
+  - **Linux:** no icon (it was found only once installed) and a cut-down About box. Both are
+    fixed as above.
+- **Checked again (2026-12-07):**
+  - **Linux:** Debug and Release with no warnings, `ctest`, every CI step. The resource lists
+    the three icons. The `--about` snapshot shows the icon, both links and the copyright.
+  - **Mac:** Debug and Release with no warnings, `ctest`, every CI step (360 commands); the
+    running app's icon, read inside the app, is Election Explorer's.
+- **Not yet tried by hand:** the new Linux About window, and the Mac Dock icon after a rebuild.
+  The Dock may need `killall Dock` once to drop its own cached icon.

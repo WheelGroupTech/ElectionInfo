@@ -116,7 +116,7 @@ Build output follows AGENTS.md: `Applications/Build/linux-x64-debug/ElectionExpl
 
 - **Machine:** an Intel Mac mini running macOS 15 with Xcode, Apple clang 17, CMake 4.5 and Ninja 1.13. There is no Homebrew; CMake and Ninja are the official downloads.
 - **Driven from Windows over SSH:** the machine is reached with key authentication through Windows' `ssh-agent`. Commands run as `ssh macmini 'zsh -l -c "…"'`, because a non-login shell does not get `/usr/local/bin` on its PATH.
-- **Build:** the `mac-universal-debug` and `mac-universal-release` presets build universal binaries (x86_64 and arm64) with no source changes. The only warnings are the three Linux shows, once per architecture.
+- **Build:** the `mac-universal-debug` and `mac-universal-release` presets build universal binaries (x86_64 and arm64) with no source changes. `mac-universal-sandbox` builds Release signed ad hoc for the App Sandbox ([packaging-design.md](packaging-design.md), step 2). The only warnings are the three Linux shows, once per architecture.
 - **Tests:** `smoke_load` passes in Debug and Release, and `ctest` passes. `hartocr`, `resglyph` and `ressos` are skipped (no OCR engine yet).
   - Its Debug output is identical line for line to Linux's.
   - An Intel Mac runs only the x86_64 half; the arm64 half is built but untested.

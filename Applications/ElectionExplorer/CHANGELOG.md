@@ -30,6 +30,19 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-12-08 — macOS and Linux packaging, step 2: the Mac's App Sandbox
+- **What:**
+  - **Entitlements:** the App Sandbox, with read and write access to the files the user chooses, and nothing else.
+  - **A privacy manifest:** no tracking and no data collected. File timestamps are its one required-reason API (`DDA9.1`, `C617.1`, `3B52.1`).
+  - **A sandboxed build to try by hand:** the `mac-universal-sandbox` preset (`EE_MACOS_SANDBOX`) signs the app ad hoc with the entitlements and the hardened runtime, into a folder of its own. The other presets and CI are unchanged.
+  - **No code change:** sandboxed, `HOME` and `TMPDIR` are the container's, so the settings file and temporary files move there.
+- **Where:** `res/macos/ElectionExplorer.entitlements` and `res/macos/PrivacyInfo.xcprivacy` (new); `CMakeLists.txt` (`EE_MACOS_SANDBOX`, the sandbox output folder, the manifest in Resources, the `codesign` `POST_BUILD` step); `CMakePresets.json` (`mac-universal-sandbox`).
+- **Checked:**
+  - **The sandboxed app** (Intel Mac): the signature verifies, with the runtime flag and both entitlements. `HOME` is the container even from Terminal. A command-line file is refused, and a file opened as the Finder opens it loads. A scanned page's OCR matches the unsandboxed app.
+  - **Both platforms:** Mac and Linux Debug and Release build with no warnings; `ctest` and every CI step pass on both.
+  - **Not yet:** the panels by hand.
+- **Details:** [packaging-design.md, step 2](docs/packaging-design.md#step-2-the-macs-app-sandbox-2026-12-08).
+
 ### 2026-12-07 — macOS and Linux packaging, step 1 fixes: the Mac's Dock icon, the Linux icon and About window
 - **What** (found when the user tried step 1):
   - **Mac:** the Dock and the About panel showed the generic icon. macOS keeps the icon it first saw for a bundle folder until the folder's date changes, and a build changes only the files inside. The build now touches the bundle.

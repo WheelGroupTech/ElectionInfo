@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Election Explorer's privacy manifest (Contents/Resources). It collects no data and does no
+     tracking. The one "required reason" API it calls is stat()/fstat() (file timestamps):
+     - DDA9.1: the Windows... dialog shows each file's Modified date to the user;
+     - C617.1: the settings file, inside the app's container;
+     - 3B52.1: the files the user opened, for their size and date.
+     It calls no disk-space, boot-time or keyboard API, and none of NSUserDefaults itself (AppKit
+     keeps the saved window frames). See docs/packaging-design.md, step 2. -->
+<plist version="1.0">
+<dict>
+    <key>NSPrivacyTracking</key>
+    <false/>
+    <key>NSPrivacyTrackingDomains</key>
+    <array/>
+    <key>NSPrivacyCollectedDataTypes</key>
+    <array/>
+    <key>NSPrivacyAccessedAPITypes</key>
+    <array>
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>DDA9.1</string>
+                <string>C617.1</string>
+                <string>3B52.1</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>

@@ -211,16 +211,17 @@
   `com.wheelgrouptech.ElectionExplorer` (they own wheelgrouptech.com), macOS 13+, the Windows
   Store version and the Windows icon. Step 1 (version from the `.rc`, icons, About, Info.plist,
   desktop entry, AppStream data, install rules, `--version`, ctest `metainfo_version`) is done
-  and checked on Linux, the Mac and Windows. The Mac has Xcode 26.3 but no signing identities yet
-  (the user installs them and runs all signing).
+  and tried by hand on both. Step 2 (the Mac's App Sandbox: entitlements, privacy manifest, the
+  `mac-universal-sandbox` preset) is built and checked by script on the Intel Mac (2026-12-08).
+  The Mac has Xcode 26.3 but no signing identities yet (the user installs them and runs all
+  signing).
 - **Next steps:**
-  - try again by hand: the Linux About window (icon, links, copyright), and the Mac Dock icon
-    after a rebuild (`killall Dock` once if the Dock still shows the old icon). Step 1's fixes
-    (2026-12-07): the build touches the Mac bundle, the Linux icon is a GResource, and the GTK
-    About is a window of its own. Linux dock icon: install with
-    `cmake --install ../Build/linux-x64-release/ElectionExplorer/obj --prefix ~/.local`;
-  - packaging step 2: the Mac's App Sandbox (entitlements, privacy manifest, each file access
-    tried sandboxed on the Intel Mac);
+  - try the sandboxed Mac app by hand (`cmake --preset mac-universal-sandbox`, build, `open`
+    the app in `Build/mac-universal-sandbox/`): every open and save panel, Load and Export
+    Filter, Show in Maps, Open link, the Windows… dialog, and an option kept after a restart
+    (packaging-design.md step 2 lists them);
+  - decide whether the Mac app declares document types (Open With and drop on the Dock icon);
+  - packaging step 3: the Mac DMG and App Store scripts (`packaging/macos/`);
   - try the new OCR in the GUI on a Cameron ERM scan on Linux and the Mac;
   - optional: Cameron's L21 Brownsville precinct report pairs poorly by name with Windows (titles
     OCR'd differently page to page); Henderson's S21 canvass report (below).

@@ -22,18 +22,10 @@ signing identity's name and a notarytool keychain profile, never a password or k
 
 1. **The app's identity** (done, below): version, icons, About box, the Mac's Info.plist, the
    Linux desktop entry, AppStream data and install rules.
-2. **The Mac's App Sandbox:** entitlements (`com.apple.security.app-sandbox`,
-   `files.user-selected.read-write`), the hardened runtime, a privacy manifest
-   (`PrivacyInfo.xcprivacy`: file timestamps shown to the user, `DDA9.1`, for the Windows…
-   dialog's Modified column; `NSUserDefaults`, `CA92.1`, for AppKit's saved window frames). The app
-   is then run ad-hoc signed and sandboxed on the Intel Mac and each way it reads or writes a file
-   is tried. Things to check:
-   - the settings file moving into the container;
-   - the open and save panels, and Load / Export Filter;
-   - a file named on the command line (the sandbox grants no access to it) and one opened from
-     the Finder;
-   - Show in Maps and Open link;
-   - the Windows… dialog's file sizes.
+2. **The Mac's App Sandbox** (built and checked, below; the panels are still to try by hand):
+   entitlements (`com.apple.security.app-sandbox`, `files.user-selected.read-write`), the
+   hardened runtime, and a privacy manifest (`PrivacyInfo.xcprivacy`). The app is run ad-hoc
+   signed and sandboxed on the Intel Mac, and each way it reads or writes a file is tried.
 3. **Mac distribution scripts** (`packaging/macos/`):
    - **DMG:** sign with the Developer ID Application identity, notarize (`xcrun notarytool`
      with the user's keychain profile), staple, and make the DMG.
@@ -148,3 +140,69 @@ signing identity's name and a notarytool keychain profile, never a password or k
     running app's icon, read inside the app, is Election Explorer's.
 - **Not yet tried by hand:** the new Linux About window, and the Mac Dock icon after a rebuild.
   The Dock may need `killall Dock` once to drop its own cached icon.
+
+## Step 2: the Mac's App Sandbox (2026-12-08)
+
+- **Entitlements** (`res/macos/ElectionExplorer.entitlements`, new): the App Sandbox, and read
+  and write access to the files the user chooses. Nothing else is needed:
+  - no network: the links open in the browser through `NSWorkspace`;
+  - no printing, no other folders, no helper processes;
+  - the Copy commands' pasteboard needs no entitlement.
+- **The privacy manifest** (`res/macos/PrivacyInfo.xcprivacy`, new; in the bundle's Resources
+  in every build): no tracking and no data collected.
+  - **File timestamps** (`stat` and `fstat`) are the one "required reason" API the app calls:
+    - `DDA9.1`: the Windows… dialog's Modified column;
+    - `C617.1`: the settings file, in the container;
+    - `3B52.1`: the files the user opened.
+  - **No `NSUserDefaults` reason:** the plan listed `CA92.1` for it, but the app never calls it.
+    AppKit saves the window frames itself, and the system's own calls need no reason.
+  - **No other required-reason APIs:** no disk space, boot time or keyboard calls.
+- **Building it sandboxed:** the `mac-universal-sandbox` preset (`EE_MACOS_SANDBOX` ON):
+  - **What it builds:** Release, into `Build/mac-universal-sandbox/`.
+  - **How it signs:** ad hoc, with the entitlements and the hardened runtime
+    (`codesign --options runtime`).
+  - **Its own folder:** the output folder is named by the build type, so the first try
+    overwrote the Release app.
+  - **Off by default:** off in the other presets and in CI. Sandboxed, the self-tests cannot
+    read their test files or write `/tmp`.
+  - **Step 3** signs with a real identity and the same entitlements file.
+  - **To try it:**
+    ```
+    cmake --preset mac-universal-sandbox
+    cmake --build --preset mac-universal-sandbox
+    open "../Build/mac-universal-sandbox/ElectionExplorer/Election Explorer.app"
+    ```
+- **What the sandbox changes** (checked on the Intel Mac, 2026-12-08):
+  - **Settings:** `HOME` is the app's container
+    (`~/Library/Containers/com.wheelgrouptech.ElectionExplorer/Data`), even when the program is
+    started from Terminal.
+    - The settings file moves there with no code change.
+    - Settings saved by unsandboxed builds are not carried over: no Mac version has shipped.
+  - **Temporary files:** `TMPDIR` is the container's `tmp/`, which `GetTempPath` already uses.
+  - **A file named on the command line** is refused ("Could not open the voter list file."), as
+    the sandbox means it to be.
+  - **A file opened as the Finder opens it** (`open -a` with the file) loads.
+  - **No file is read unasked:** the engine never lists a folder or builds a path beside the
+    chosen file, so the panels' grants cover every load.
+  - **Apple Vision OCR** works under the sandbox and the hardened runtime: a scanned page gave
+    the same Load Summary as unsandboxed (10 rows of counts, the same notes).
+  - **The signature:** `codesign --verify --strict` passes, with the flags `adhoc` and
+    `runtime` and the two entitlements.
+  - **A command-line tool can't be sandboxed alone:** `smoke_load`, signed with the
+    entitlements, stops at launch. macOS sandboxes apps, so the OCR check went through the app.
+- **Still no document types** (step 1):
+  - **What that means:** the Finder's Open With does not list the app, and a file dropped on its
+    Dock icon is not taken.
+  - **What would change it:** `CFBundleDocumentTypes`, ranked `Alternate` so that Election
+    Explorer never becomes the default app. That is the user's call.
+- **Checked:**
+  - **Mac:** Debug and Release (unsandboxed, as before) with no warnings; `ctest`; every CI step
+    (360 commands). The sandbox preset also builds with no warnings.
+  - **Linux:** Debug and Release; `ctest`; the install and its validation; every CI step.
+- **Still to try by hand** (the sandboxed build):
+  - the open panels: voter list, roster, results, CVRs and audit logs;
+  - every save panel: exports and reports;
+  - Load Filter and Export Filter;
+  - Show in Maps and Open link;
+  - the Windows… dialog's sizes and dates;
+  - an option change kept after a restart (the settings file in the container).

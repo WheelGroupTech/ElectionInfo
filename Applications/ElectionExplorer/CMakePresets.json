@@ -37,6 +37,11 @@
       "name": "mac-universal-release",
       "inherits": "posix-base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64" }
+    },
+    {
+      "name": "mac-universal-sandbox",
+      "inherits": "mac-universal-release",
+      "cacheVariables": { "EE_MACOS_SANDBOX": "ON" }
     }
   ],
   "buildPresets": [
@@ -45,7 +50,8 @@
     { "name": "linux-arm64-debug", "configurePreset": "linux-arm64-debug" },
     { "name": "linux-arm64-release", "configurePreset": "linux-arm64-release" },
     { "name": "mac-universal-debug", "configurePreset": "mac-universal-debug" },
-    { "name": "mac-universal-release", "configurePreset": "mac-universal-release" }
+    { "name": "mac-universal-release", "configurePreset": "mac-universal-release" },
+    { "name": "mac-universal-sandbox", "configurePreset": "mac-universal-sandbox" }
   ],
   "testPresets": [
     { "name": "linux-x64-debug", "configurePreset": "linux-x64-debug", "output": { "outputOnFailure": true } },

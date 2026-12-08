@@ -69,6 +69,14 @@ else()
     set(EE_ARCH ${CMAKE_SYSTEM_PROCESSOR})
 endif()
 string(TOLOWER "${CMAKE_BUILD_TYPE}" EE_CONFIG)
+# The App Sandbox, to try the app as it ships (the mac-universal-sandbox preset): signed ad hoc
+# with the entitlements and the hardened runtime, into a folder of its own. Off by default:
+# sandboxed, the app can read only the files chosen in its panels, so the self-tests' files and
+# /tmp are out of reach. The release scripts sign with a real identity and the same entitlements.
+option(EE_MACOS_SANDBOX "macOS: sign the app ad hoc with the App Sandbox entitlements" OFF)
+if(APPLE AND EE_MACOS_SANDBOX)
+    set(EE_CONFIG sandbox)
+endif()
 get_filename_component(EE_APPS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 set(EE_OUT_DIR "${EE_APPS_DIR}/Build/${EE_OS}-${EE_ARCH}-${EE_CONFIG}/ElectionExplorer")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${EE_OUT_DIR}")
@@ -197,13 +205,15 @@ if(APPLE)
         COMMAND iconutil -c icns -o ${EE_ICNS} ${EE_ICONSET}
         DEPENDS ${EE_ICONSET_PNGS}
         COMMENT "AppIcon.icns")
-    set_source_files_properties(${EE_ICNS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    # the privacy manifest (the one "required reason" API it calls: file timestamps)
+    set(EE_PRIVACY "${CMAKE_CURRENT_SOURCE_DIR}/res/macos/PrivacyInfo.xcprivacy")
+    set_source_files_properties(${EE_ICNS} ${EE_PRIVACY} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     configure_file(res/macos/Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
 
     add_executable(ee_app MACOSX_BUNDLE src/ui/macos/app_main.m src/ui/macos/results_window.m
         src/ui/macos/cvr_window.m src/ui/macos/audit_window.m src/ui/macos/help_window.m
         src/ui/macos/window_list.m src/ui/ee_ui_voters.c src/ui/ee_ui_results.c src/ui/ee_ui_cvr.c src/ui/ee_ui_audit.c
-        src/ui/ee_ui_help.c src/ui/ee_ui_windows.c ${EE_ICNS})
+        src/ui/ee_ui_help.c src/ui/ee_ui_windows.c ${EE_ICNS} ${EE_PRIVACY})
     set_source_files_properties(src/ui/macos/app_main.m src/ui/macos/results_window.m
         src/ui/macos/cvr_window.m src/ui/macos/audit_window.m src/ui/macos/help_window.m
         src/ui/macos/window_list.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -217,6 +227,15 @@ if(APPLE)
     # panel showed the generic icon for a bundle first built without one)
     add_custom_command(TARGET ee_app POST_BUILD
         COMMAND touch "$<TARGET_FILE_DIR:ee_app>/../..")
+    # the App Sandbox (EE_MACOS_SANDBOX, above)
+    if(EE_MACOS_SANDBOX)
+        message(STATUS "Window: App Sandbox (signed ad hoc)")
+        add_custom_command(TARGET ee_app POST_BUILD
+            COMMAND codesign --force --sign - --options runtime --entitlements
+                    "${CMAKE_CURRENT_SOURCE_DIR}/res/macos/ElectionExplorer.entitlements"
+                    "$<TARGET_FILE_DIR:ee_app>/../.."
+            VERBATIM)
+    endif()
 else()
     # GTK 4.12 or later (Ubuntu: libgtk-4-dev); without it only the engine and tests are built
     find_package(PkgConfig QUIET)

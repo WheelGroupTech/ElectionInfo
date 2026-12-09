@@ -2,13 +2,47 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Election Explorer.app's Info.plist. CMake fills in the version (res/ElectionExplorer.rc's,
      the Windows Store app's: at most three numbers here, the Store's fourth is always 0) and the
-     oldest macOS (CMAKE_OSX_DEPLOYMENT_TARGET). See docs/packaging-design.md. -->
+     oldest macOS (CMAKE_OSX_DEPLOYMENT_TARGET). See docs/packaging-design.md.
+     The document types are the voter lists' (a file the Finder opens loads as a voter list),
+     ranked Alternate: Open With lists the app and its Dock icon takes them, but it never becomes
+     their default app. -->
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
     <string>Election Explorer</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Voter List</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.comma-separated-values-text</string>
+                <string>public.tab-separated-values-text</string>
+                <string>org.openxmlformats.spreadsheetml.sheet</string>
+            </array>
+        </dict>
+        <dict>
+            <!-- .txt by its extension: its type, public.plain-text, would also list the app for
+                 every kind of text file (source code, Markdown, logs) -->
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>txt</string>
+            </array>
+            <key>CFBundleTypeName</key>
+            <string>Voter List (Text)</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+        </dict>
+    </array>
     <key>CFBundleExecutable</key>
     <string>Election Explorer</string>
     <key>CFBundleIconFile</key>

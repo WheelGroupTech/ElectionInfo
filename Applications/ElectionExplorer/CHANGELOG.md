@@ -30,6 +30,15 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-12-08 — Mac document types: Open With and the Dock icon take voter lists
+- **What:**
+  - **Document types:** the Finder's Open With lists Election Explorer for CSV, TSV, TXT and XLSX files, and its Dock icon takes them; each loads as a voter list. It is ranked `Alternate`, so it never becomes their default app. ZIP and PDF are left out: a file the Finder opens loads as a voter list.
+  - **`.txt` by its extension:** its type, `public.plain-text`, also listed the app for source code, Markdown and logs.
+  - **Signed after every build:** the sandboxed build is signed again after every build, not only when the program relinks; an Info.plist-only change had left a signature that failed. The bundle folder's touch moved into the same step.
+- **Where:** `res/macos/Info.plist.in` (`CFBundleDocumentTypes`); `CMakeLists.txt` (the `ee_app_bundle` target, in place of the two `POST_BUILD` steps).
+- **Checked:** on the Intel Mac, with the sandboxed build registered with `lsregister` and then removed. Open With lists it for `.csv`, `.tsv`, `.txt`, `.TXT` and `.xlsx`, and not for `.md`, `.c`, `.py`, `.log`, `.pdf` or `.zip`; the default apps are unchanged. A CSV opened through LaunchServices loads in the sandbox. Debug, Release and sandbox build with no warnings, and `ctest` passes. A rebuild after an Info.plist-only change signs again.
+- **Details:** [packaging-design.md, step 2](docs/packaging-design.md#step-2-the-macs-app-sandbox-2026-12-08).
+
 ### 2026-12-08 — macOS and Linux packaging, step 2: the Mac's App Sandbox
 - **What:**
   - **Entitlements:** the App Sandbox, with read and write access to the files the user chooses, and nothing else.

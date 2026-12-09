@@ -222,20 +222,25 @@ if(APPLE)
     set_target_properties(ee_app PROPERTIES
         OUTPUT_NAME "Election Explorer"
         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_BINARY_DIR}/Info.plist)
-    # A new date on the bundle folder: macOS keeps the icon it first saw for a bundle until the
-    # folder's date changes, and a build only changes the files inside (the Dock and the About
-    # panel showed the generic icon for a bundle first built without one)
-    add_custom_command(TARGET ee_app POST_BUILD
-        COMMAND touch "$<TARGET_FILE_DIR:ee_app>/../..")
-    # the App Sandbox (EE_MACOS_SANDBOX, above)
+    # After every build, not only when the program relinks (a change to the Info.plist or a
+    # resource alone doesn't relink it):
+    # - the App Sandbox (EE_MACOS_SANDBOX, above): signed again, or the signature no longer
+    #   matches the Info.plist;
+    # - a new date on the bundle folder: macOS keeps the icon and the document types it first saw
+    #   for a bundle until the folder's date changes, and a build only changes the files inside
+    #   (the Dock and the About panel showed the generic icon for a bundle first built without one)
+    set(EE_BUNDLE_SIGN)
     if(EE_MACOS_SANDBOX)
         message(STATUS "Window: App Sandbox (signed ad hoc)")
-        add_custom_command(TARGET ee_app POST_BUILD
-            COMMAND codesign --force --sign - --options runtime --entitlements
-                    "${CMAKE_CURRENT_SOURCE_DIR}/res/macos/ElectionExplorer.entitlements"
-                    "$<TARGET_FILE_DIR:ee_app>/../.."
-            VERBATIM)
+        set(EE_BUNDLE_SIGN COMMAND codesign --force --sign - --options runtime --entitlements
+            "${CMAKE_CURRENT_SOURCE_DIR}/res/macos/ElectionExplorer.entitlements"
+            "$<TARGET_BUNDLE_DIR:ee_app>")
     endif()
+    add_custom_target(ee_app_bundle ALL
+        ${EE_BUNDLE_SIGN}
+        COMMAND touch "$<TARGET_BUNDLE_DIR:ee_app>"
+        VERBATIM)
+    add_dependencies(ee_app_bundle ee_app)
 else()
     # GTK 4.12 or later (Ubuntu: libgtk-4-dev); without it only the engine and tests are built
     find_package(PkgConfig QUIET)

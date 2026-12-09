@@ -90,7 +90,8 @@ signing identity's name and a notarytool keychain profile, never a password or k
     empty), category Productivity, `ITSAppUsesNonExemptEncryption` false (no network, no
     cryptography), high resolution.
   - **Copyright:** "Copyright © 2024–2026 WheelGroupTech. MIT License."
-  - **No document types:** the Windows package declares no file associations.
+  - **No document types** at first, as the Windows package declares no file associations; the
+    voter lists' were added in step 2, at the user's choice (below).
 - **Linux** (`res/linux/`, new):
   - **The desktop entry** `com.wheelgrouptech.ElectionExplorer.desktop`: categories Office and
     Viewer.
@@ -128,8 +129,8 @@ signing identity's name and a notarytool keychain profile, never a password or k
       A build changes only the files inside, and these folders were first built with no icon.
     - Re-registering the bundle with `lsregister -f` did not help; a fresh copy elsewhere, or
       touching the folder, did.
-    - The build now touches the bundle folder (a `POST_BUILD` step). Checked: the Debug
-      bundle, untouched since 11/22, then gave the app its icon.
+    - The build now touches the bundle folder (after every build, since step 2). Checked: the
+      Debug bundle, untouched since 11/22, then gave the app its icon.
     - Installed from a DMG or the App Store, an app is a new folder, so users do not hit this.
   - **Linux:** no icon (it was found only once installed) and a cut-down About box. Both are
     fixed as above.
@@ -165,6 +166,9 @@ signing identity's name and a notarytool keychain profile, never a password or k
     overwrote the Release app.
   - **Off by default:** off in the other presets and in CI. Sandboxed, the self-tests cannot
     read their test files or write `/tmp`.
+  - **Signed after every build** (the `ee_app_bundle` target), not only when the program
+    relinks: a change to the Info.plist alone left the old signature, which then failed
+    (`invalid Info.plist`). The bundle folder's touch moved there too (step 1).
   - **Step 3** signs with a real identity and the same entitlements file.
   - **To try it:**
     ```
@@ -190,18 +194,29 @@ signing identity's name and a notarytool keychain profile, never a password or k
     `runtime` and the two entitlements.
   - **A command-line tool can't be sandboxed alone:** `smoke_load`, signed with the
     entitlements, stops at launch. macOS sandboxes apps, so the OCR check went through the app.
-- **Still no document types** (step 1):
-  - **What that means:** the Finder's Open With does not list the app, and a file dropped on its
-    Dock icon is not taken.
-  - **What would change it:** `CFBundleDocumentTypes`, ranked `Alternate` so that Election
-    Explorer never becomes the default app. That is the user's call.
+- **Document types** (`CFBundleDocumentTypes`, the user's choice, 2026-12-08): the Finder's Open
+  With lists the app, and its Dock icon takes a dropped file.
+  - **The voter lists' types only:** CSV, TSV, XLSX and `.txt`. A file the Finder opens
+    (`application:openFile:`) loads as a voter list, as the command line's does. ZIP and PDF
+    are not declared: as a voter list they would only fail, and which window they belong in
+    (results, CVRs or audit logs) can't be told from the type.
+  - **Ranked `Alternate`, role Viewer:** Election Explorer is never made their default app.
+  - **`.txt` by its extension** (`CFBundleTypeExtensions`): its type, `public.plain-text`,
+    also listed the app for source code, Markdown and logs.
+  - **Checked** (Intel Mac, the sandboxed build registered with `lsregister`, then removed):
+    Open With lists it for `.csv`, `.tsv`, `.txt`, `.TXT` and `.xlsx`, and not for `.md`, `.c`,
+    `.py`, `.log`, `.pdf` or `.zip`. Each default app stayed as it was (Numbers, TextEdit,
+    Excel). A CSV opened with it through LaunchServices loads in the sandbox.
 - **Checked:**
   - **Mac:** Debug and Release (unsandboxed, as before) with no warnings; `ctest`; every CI step
-    (360 commands). The sandbox preset also builds with no warnings.
+    (360 commands). The sandbox preset also builds with no warnings. After the document types
+    and the after-build target: Debug, Release and sandbox with no warnings, `ctest`, and a
+    rebuild after an Info.plist-only change signed again.
   - **Linux:** Debug and Release; `ctest`; the install and its validation; every CI step.
 - **Still to try by hand** (the sandboxed build):
   - the open panels: voter list, roster, results, CVRs and audit logs;
   - every save panel: exports and reports;
+  - a voter list opened with Open With, and one dropped on the Dock icon;
   - Load Filter and Export Filter;
   - Show in Maps and Open link;
   - the Windows… dialog's sizes and dates;

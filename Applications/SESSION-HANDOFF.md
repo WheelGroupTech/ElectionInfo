@@ -218,9 +218,9 @@
 - **Next steps:**
   - try the sandboxed Mac app by hand (`cmake --preset mac-universal-sandbox`, build, `open`
     the app in `Build/mac-universal-sandbox/`): every open and save panel, Load and Export
-    Filter, Show in Maps, Open link, the Windows… dialog, and an option kept after a restart
+    Filter, Show in Maps, Open link, the Windows… dialog, an option kept after a restart, and a
+    voter list opened with Open With and dropped on the Dock icon (document types added 12/08)
     (packaging-design.md step 2 lists them);
-  - decide whether the Mac app declares document types (Open With and drop on the Dock icon);
   - packaging step 3: the Mac DMG and App Store scripts (`packaging/macos/`);
   - try the new OCR in the GUI on a Cameron ERM scan on Linux and the Mac;
   - optional: Cameron's L21 Brownsville precinct report pairs poorly by name with Windows (titles

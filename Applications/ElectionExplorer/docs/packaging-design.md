@@ -46,8 +46,8 @@ signing identity's name and a notarytool keychain profile, never a password or k
      verification).
 5. **CI (optional):** an unsigned `.app` and the Flatpak built on each push as artifacts.
 
-**Each release** (with the Windows Store version):
-- Bump `res/ElectionExplorer.rc` and `Package.appxmanifest`, as now.
+**Each release** (with the Windows Store version; every file and step: [versioning.md](versioning.md)):
+- Bump `res/ElectionExplorer.rc`, `res/app.manifest` and `Package.appxmanifest`, as now.
 - Add a `<release>` to the AppStream data: the `metainfo_version` test fails until it is there.
 - Add the note to `RELEASES.md`.
 - Build all three from the same commit.

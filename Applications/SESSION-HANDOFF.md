@@ -206,6 +206,9 @@
   in GitHub's queue: re-run a job GitHub drops (`gh run rerun <id> --failed`).
   It also checks the duplicates, report, options, saved-filter and link lines on
   `sample_duplicates.csv`, and the link count on `sample_links.csv`.
+- **Version 1.6.5.0** on all three platforms (2026-12-11), not yet submitted. Every place it is
+  stored and how to change it: `ElectionExplorer/docs/versioning.md`. CHANGELOG entries go under
+  "Unreleased: 1.6.5.0"; at submission add the RELEASES.md note and date the metainfo release.
 - **Packaging (started 2026-12-07; `ElectionExplorer/docs/packaging-design.md`):** the user
   chose the Mac App Store and a notarized DMG, Flathub, app ID
   `com.wheelgrouptech.ElectionExplorer` (they own wheelgrouptech.com), macOS 13+, the Windows

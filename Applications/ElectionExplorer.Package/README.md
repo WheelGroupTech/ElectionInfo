@@ -115,7 +115,8 @@ The macOS and Linux builds take their version from `res/ElectionExplorer.rc` too
 (`res/linux/com.wheelgrouptech.ElectionExplorer.metainfo.xml`; ctest
 `metainfo_version` checks it). Their icons are made from `tools/logo-source.png`
 by `tools/generate-port-icons.ps1`. See
-[packaging-design.md](../ElectionExplorer/docs/packaging-design.md).
+[packaging-design.md](../ElectionExplorer/docs/packaging-design.md). Every place the version
+is stored, and the steps to change it: [versioning.md](../ElectionExplorer/docs/versioning.md).
 
 ## Maintainer notes / gotchas
 

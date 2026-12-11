@@ -51,6 +51,21 @@
   </supports>
 
   <releases>
+    <release version="1.6.5.0" date="2026-12-11">
+      <description>
+        <p>
+          Election Explorer now runs on macOS and Linux, with every window the Windows app has:
+          voter lists, voter rosters, election results, cast vote records and audit logs. A new
+          Window menu switches between the open windows.
+        </p>
+        <p>
+          Election results load from ES&amp;S precinct text exports, precinct reports that name
+          precincts by number, the Texas Secretary of State's scanned canvass reports and Brazos
+          County's vote-center precinct reports. Comparing cast vote records with results pairs
+          more contests, and Hart races that share a title get their own columns.
+        </p>
+      </description>
+    </release>
     <release version="1.6.1.0" date="2026-11-15">
       <description>
         <p>

@@ -28,7 +28,16 @@ a bullet each.
 - **Details:** link to the design doc section, when there is one.
 ```
 
-## Unreleased (after 1.6.1.0)
+## Unreleased: 1.6.5.0 (after 1.6.1.0)
+
+### 2026-12-11 — Version 1.6.5.0 on Windows, macOS and Linux; versioning.md
+- **What:**
+  - **The version is 1.6.5.0** on all three platforms (the Mac's bundle versions are 1.6.5).
+  - **New `docs/versioning.md`:** every place the version is stored, the four files edited by hand, what is made from them, and the steps and checks to change it.
+  - **The AppStream data** has a 1.6.5.0 release with a short note (its date to be set when it is submitted).
+- **Where:** `res/ElectionExplorer.rc` (`FILEVERSION`, `PRODUCTVERSION` and both version strings), `res/app.manifest`, `../ElectionExplorer.Package/Package.appxmanifest`, `res/linux/com.wheelgrouptech.ElectionExplorer.metainfo.xml` (new first `<release>`); `docs/versioning.md` (new), linked from `docs/packaging-design.md` and the package README.
+- **Checked:** Windows Release x64 builds, and the exe's file and product versions are 1.6.5.0. Linux (WSL) Release and the Mac's Release configure as "Election Explorer 1.6.5.0", build with no warnings, and `--version` prints 1.6.5.0; `ctest` passes on both, including `metainfo_version`. The Mac bundle's `CFBundleShortVersionString` and `CFBundleVersion` are 1.6.5. `appstreamcli validate` passes (its one pedantic note is the app ID's capital letters, as before).
+- **Details:** [versioning.md](docs/versioning.md).
 
 ### 2026-12-11 — CVR: ballot values past a short header load as more seats
 - **What:** a CVR workbook whose header stops short of its ballots (Apache POI writes no blank header cells) no longer drops the values past it. Instead they load as more seats of the last contest, as blank header cells would. Files whose headers differ only by those unnamed seat columns load together, and the load note says what was done. In Travis County's unredacted G26 `.xlsx` CVR, this had dropped seats 2 and 3 of the vote-for-3 Wells Branch Library board (Elizabeth Martin 693 votes instead of 2,864).

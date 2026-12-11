@@ -220,6 +220,34 @@ Validation of G26 with the repaired header (2026-12-03):
 - The CVR's over and under votes equal those in the county's ES&S
   `Precinct_Text_Groups6.txt` for all 217 contests with votes.
 
+## Header shorter than the ballots (Travis County G26 .xlsx, 2026-12-11)
+
+Travis County's unredacted G26 CVR comes as six workbooks, `G26 CVR-0.xlsx` to `-5.xlsx`,
+written by Apache POI. POI writes no blank header cells, so the header has 258 cells while
+every ballot row has 260. The missing two are seats 2 and 3 of the last contest, `Wells
+Branch Community Library District Board of Trustees (54581)` (vote for 3), whose blank
+header cells the CSV export keeps. The loader took its width from the header, so it
+dropped those values. For example, Elizabeth Martin had 693 votes instead of 2,864.
+
+Now, when `append_data_row` finds a ballot value past the first file's header,
+`cvr_add_seat_columns` adds the columns it needs as more seats of the header's last
+contest (`<contest> (2)`, `(3)`, `col_group` = its title column), exactly as blank header
+cells would. A header whose last column is a key column has no contest to extend, so those
+values are still dropped. `header_matches` lets a later file's header differ from the
+first only by such unnamed seat columns at the end, in either direction: a shorter header
+may omit them, and a longer one may add blank cells. A named cell is still a mismatch. The
+load note gives the header width, the number of ballot rows with values past it, and the
+contest, or warns that values were dropped. A header that was rejoined (above) keeps its
+own overflow warning instead, since its rows are padded to the split width.
+
+Validation (2026-12-11): the six workbooks load as 568,711 rows, 260 columns and 554,229
+ballots, the same as the CSV. With write-in variants merged, all 641 tally rows equal the
+CSV's. The note counts 7,094 ballot rows past the header, which matches the CSV's rows with
+values in those two columns. Unmerged, the workbooks show 4,988 write-ins as `[write-in]`
+(the cell's image), and the other 336 as `Write-in` text. The workbooks' Batch, Precinct
+and Ballot Style are real values, not `<Redacted>`: first cards by precinct and vote type
+equal `Precinct_Text_Groups6.txt` BALLOTS CAST in all 308 precincts × 5 groups.
+
 ## Frozen vs scrolling columns
 
 Freeze the leading key columns; horizontally scroll the contest columns — same

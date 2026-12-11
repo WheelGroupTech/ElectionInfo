@@ -461,6 +461,16 @@ oom:
 /* Loader                                                                     */
 /* -------------------------------------------------------------------------- */
 
+/* Seat columns added for ballot values past a header that stops short: Apache POI (the
+ * Travis County G26 .xlsx export) writes no blank header cells, so a "vote for N"
+ * contest in the last columns has one header cell but N values per ballot. */
+typedef struct CvrWidenInfo
+{
+    uint32_t header_width; /* the first file's header width (after any rejoin) */
+    uint32_t rows;         /* ballot rows with a value past header_width */
+    const wchar_t *leaf;   /* the first file such a row was found in */
+} CvrWidenInfo;
+
 typedef struct CvrLoadCtx
 {
     EeCvrTable *t;
@@ -474,6 +484,7 @@ typedef struct CvrLoadCtx
     uint32_t header_raw;     /* the header's cell count before the rejoin */
     uint32_t overflow_rows;  /* rows with a value past the rejoined header's width */
     uint8_t **repeat_out;    /* receives the repeated-title continuation flags */
+    CvrWidenInfo *widen;     /* shared by every file of the load */
 } CvrLoadCtx;
 
 /* UTF-8 twin of wstr_has_contest_id: ends with " (digits)", three digits or more. */
@@ -708,6 +719,10 @@ static BOOL establish_header(CvrLoadCtx *ctx, const char *const *cells, uint32_t
         *ctx->repeat_out = rf;
     }
     t->ncols = ncells;
+    if (ctx->widen != NULL)
+    {
+        ctx->widen->header_width = ncells;
+    }
     t->frozen_count = 0;
     while (t->frozen_count < ncells && cvr_is_key_header(t->col_titles[t->frozen_count]))
     {
@@ -758,32 +773,126 @@ BOOL EeCvr_BuildBegin(EeCvrTable *t,
     return TRUE;
 }
 
-/* Confirm a later file's header matches the established schema exactly. */
-static BOOL header_matches(CvrLoadCtx *ctx, const char *const *cells, uint32_t ncells)
+/* TRUE if a UTF-8 cell holds something other than spaces and tabs. */
+static BOOL cell_has_text(const char *v)
 {
-    EeCvrTable *t = ctx->t;
-    wchar_t **titles = NULL;
-    uint32_t *group = NULL;
-    uint32_t i;
-    BOOL ok = TRUE;
-
-    if (ncells != t->ncols)
+    if (v == NULL)
     {
         return FALSE;
     }
+    for (; *v != '\0'; v++)
+    {
+        if (*v != ' ' && *v != '\t')
+        {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+/* Add columns up to @p ncols_new as further seats of the header's last contest, titled
+ * "<contest> (k)" with col_group -> its title column, exactly as blank header cells
+ * there would have been (see CvrWidenInfo). *out_added is FALSE, and nothing changes,
+ * when the last column is a key column or blank (no contest to extend). Returns FALSE
+ * only on OOM. */
+static BOOL cvr_add_seat_columns(CvrLoadCtx *ctx, uint32_t ncols_new, BOOL *out_added)
+{
+    EeCvrTable *t = ctx->t;
+    wchar_t **titles;
+    uint32_t *group;
+    uint32_t g, c, seat = 0;
+
+    *out_added = FALSE;
+    if (ncols_new <= t->ncols || t->ncols <= t->frozen_count)
+    {
+        return TRUE;
+    }
+    g = t->col_group[t->ncols - 1];
+    if (g < t->frozen_count || wstr_blank(t->col_titles[g]))
+    {
+        return TRUE;
+    }
+    titles = (wchar_t **)realloc(t->col_titles, (size_t)ncols_new * sizeof(wchar_t *));
+    if (titles == NULL)
+    {
+        return FALSE;
+    }
+    t->col_titles = titles;
+    group = (uint32_t *)realloc(t->col_group, (size_t)ncols_new * sizeof(uint32_t));
+    if (group == NULL)
+    {
+        return FALSE;
+    }
+    t->col_group = group;
+    if (ctx->repeat_out != NULL && *ctx->repeat_out != NULL)
+    {
+        uint8_t *rf = (uint8_t *)realloc(*ctx->repeat_out, ncols_new);
+        if (rf == NULL)
+        {
+            return FALSE;
+        }
+        ZeroMemory(rf + t->ncols, ncols_new - t->ncols);
+        *ctx->repeat_out = rf;
+    }
+    for (c = g; c < t->ncols; c++)
+    {
+        seat += (t->col_group[c] == g) ? 1u : 0u;
+    }
+    for (c = t->ncols; c < ncols_new; c++)
+    {
+        size_t need = wcslen(t->col_titles[g]) + 16; /* title + " (" + digits + ")" + NUL */
+        wchar_t *d = (wchar_t *)malloc(need * sizeof(wchar_t));
+        if (d == NULL)
+        {
+            while (c > t->ncols)
+            {
+                free(t->col_titles[--c]);
+            }
+            return FALSE;
+        }
+        seat++;
+        StringCchPrintfW(d, need, L"%s (%u)", t->col_titles[g], seat);
+        t->col_titles[c] = d;
+        t->col_group[c] = g;
+    }
+    t->ncols = ncols_new;
+    *out_added = TRUE;
+    return TRUE;
+}
+
+/* Confirm a later file's header matches the established schema. The two may differ
+ * only by unnamed seat columns at the end: a header that stops short (Apache POI writes
+ * no blank cells) or one that adds blank cells, which become seats as in the first
+ * file. */
+static BOOL header_matches(CvrLoadCtx *ctx, const char *const *cells, uint32_t ncells)
+{
+    EeCvrTable *t = ctx->t;
+    const uint8_t *rf = (ctx->repeat_out != NULL) ? *ctx->repeat_out : NULL;
+    wchar_t **titles = NULL;
+    uint32_t *group = NULL;
+    uint32_t i;
+    uint32_t n = (ncells < t->ncols) ? ncells : t->ncols;
+    BOOL ok = TRUE;
+
     /* Derive the same effective titles as the first file so a matching "vote for N"
      * layout is accepted (blank continuation columns line up identically). */
     if (!cvr_build_titles(cells, ncells, TRUE, &titles, &group))
     {
         return FALSE;
     }
-    for (i = 0; i < ncells; i++)
+    for (i = 0; i < n && ok; i++)
     {
-        if (wcscmp(titles[i], t->col_titles[i]) != 0)
-        {
-            ok = FALSE;
-            break;
-        }
+        ok = (wcscmp(titles[i], t->col_titles[i]) == 0);
+    }
+    /* Omitted: only unnamed seat columns (not a named repeat of a contest title). */
+    for (i = ncells; i < t->ncols && ok; i++)
+    {
+        ok = (t->col_group[i] != i && (rf == NULL || rf[i] == 0));
+    }
+    /* Added: only blank cells continuing the last contest. */
+    for (i = t->ncols; i < ncells && ok; i++)
+    {
+        ok = (group[i] != i && !cell_has_text(cells[i]));
     }
     for (i = 0; i < ncells; i++)
     {
@@ -791,6 +900,11 @@ static BOOL header_matches(CvrLoadCtx *ctx, const char *const *cells, uint32_t n
     }
     free(titles);
     free(group);
+    if (ok && ncells > t->ncols)
+    {
+        BOOL added = FALSE;
+        ok = cvr_add_seat_columns(ctx, ncells, &added) && added;
+    }
     return ok;
 }
 
@@ -899,6 +1013,29 @@ static BOOL append_data_row(CvrLoadCtx *ctx, const char *const *cells, uint32_t 
             {
                 ctx->overflow_rows++;
                 break;
+            }
+        }
+    }
+    /* Otherwise a value past a short header is another seat of the last contest
+     * (CvrWidenInfo): add the columns it needs before storing the row. */
+    else if (ctx->widen != NULL && ncells > ctx->widen->header_width)
+    {
+        uint32_t last = ncells;
+        while (last > ctx->widen->header_width && !cell_has_text(cells[last - 1]))
+        {
+            last--;
+        }
+        if (last > ctx->widen->header_width)
+        {
+            BOOL added = FALSE;
+            if (ctx->widen->rows++ == 0)
+            {
+                ctx->widen->leaf = ctx->path_leaf;
+            }
+            if (last > ctx->t->ncols && !cvr_add_seat_columns(ctx, last, &added))
+            {
+                cvr_set_err(ctx->err, ctx->errcch, L"Out of memory.");
+                return FALSE;
             }
         }
     }
@@ -1123,6 +1260,55 @@ done:
     return ok;
 }
 
+/* Add to t->load_note what was done with ballot values past the header (CvrWidenInfo):
+ * read as more seats of the last contest, or, with no contest to extend, dropped. A
+ * failed allocation leaves the note as it was. */
+static void cvr_note_widen(EeCvrTable *t, const CvrWidenInfo *w)
+{
+    const wchar_t *leaf = (w->leaf != NULL) ? w->leaf : L"(unknown)";
+    const wchar_t *old = (t->load_note != NULL) ? t->load_note : L"";
+    BOOL added = (t->ncols > w->header_width);
+    const wchar_t *contest = added ? t->col_titles[t->col_group[t->ncols - 1]] : L"";
+    size_t cch = wcslen(old) + wcslen(leaf) + wcslen(contest) + 600;
+    wchar_t *note = (wchar_t *)malloc(cch * sizeof(wchar_t));
+
+    if (note == NULL)
+    {
+        return;
+    }
+    StringCchCopyW(note, cch, old);
+    if (old[0] != L'\0')
+    {
+        StringCchCatW(note, cch, L"\n\n");
+    }
+    if (added)
+    {
+        StringCchPrintfW(note + wcslen(note),
+                         cch - wcslen(note),
+                         L"The header row of \"%s\" names %u columns, but %u ballot rows have "
+                         L"values in the %u columns after them. Election Explorer loaded those "
+                         L"as more seats of the last contest, \"%s\", as if their header cells "
+                         L"were blank.",
+                         leaf,
+                         w->header_width,
+                         w->rows,
+                         t->ncols - w->header_width,
+                         contest);
+    }
+    else
+    {
+        StringCchPrintfW(note + wcslen(note),
+                         cch - wcslen(note),
+                         L"Warning: %u ballot rows in \"%s\" have values past the header row's "
+                         L"last column (%u columns). Those values were not loaded.",
+                         w->rows,
+                         leaf,
+                         w->header_width);
+    }
+    free(t->load_note);
+    t->load_note = note;
+}
+
 EeLoadStatus EeCvr_LoadFromFiles(const wchar_t *const *paths,
                                  int count,
                                  EeCvrTable *out,
@@ -1139,7 +1325,9 @@ EeLoadStatus EeCvr_LoadFromFiles(const wchar_t *const *paths,
     uint32_t joined = 0, raw = 0, overflow = 0;
     const wchar_t *joined_leaf = NULL;
     uint8_t *repeat = NULL; /* repeated-title continuation flags (establish_header) */
+    CvrWidenInfo widen;
 
+    ZeroMemory(&widen, sizeof(widen));
     if (paths == NULL || out == NULL || count <= 0)
     {
         cvr_set_err(error_message, error_cch, L"Invalid arguments.");
@@ -1170,6 +1358,7 @@ EeLoadStatus EeCvr_LoadFromFiles(const wchar_t *const *paths,
         ctx.err = error_message;
         ctx.errcch = error_cch;
         ctx.repeat_out = &repeat;
+        ctx.widen = &widen;
         mp.f = f;
 
         if (path_has_ext(paths[f], L".xlsx"))
@@ -1270,6 +1459,10 @@ EeLoadStatus EeCvr_LoadFromFiles(const wchar_t *const *paths,
             }
             out->load_note = note;
         }
+    }
+    if (widen.rows > 0)
+    {
+        cvr_note_widen(out, &widen);
     }
     return EeLoadStatus_Ok;
 }

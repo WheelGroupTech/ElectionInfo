@@ -361,6 +361,13 @@ Listing; all committed, lint 10/10. Run with `python -I`.
 
 ## Next steps
 
+- **CVR short-header fix (2026-12-11, uncommitted):** Travis's unredacted G26 CVR
+  (`G26 CVR-0..5.xlsx`, Apache POI) has a 258-cell header over 260-value rows, which dropped
+  Wells Branch seats 2–3. `ee_cvr.c` now adds the values past a short header as more seats of
+  the last contest (`cvr_add_seat_columns`), and `header_matches` accepts trailing unnamed
+  seat columns. Smoke `cvrwide`; CHANGELOG and cvr-design.md updated. Validated: the six
+  workbooks give all 641 merged tallies equal to the CSV's. Imaged write-ins already loaded
+  as `[write-in]`.
 - **Travis G26 CVR loader fix (2026-12-03, committed 20ac5bf):** the open-records `G26_CVR_11.13.26.csv`
   has an unquoted header (commas in 112 contest names split them), and repeats each multi-seat
   contest's title + id per seat. `ee_cvr.c` now rejoins the split names and settles repeated

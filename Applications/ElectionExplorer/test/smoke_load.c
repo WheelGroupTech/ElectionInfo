@@ -4523,6 +4523,266 @@ done:
     return rc;
 }
 
+/* Count of @p selection in the contest titled @p contest, or -1 if it has no tally row. */
+static long cvrwide_count(const EeCvrTally *items,
+                          uint32_t n,
+                          const wchar_t *contest,
+                          const wchar_t *selection)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++)
+    {
+        if (wcscmp(items[i].contest, contest) == 0 && wcscmp(items[i].selection, selection) == 0)
+        {
+            return (long)items[i].count;
+        }
+    }
+    return -1;
+}
+
+/* A header that stops short of the ballots' values (Apache POI writes no blank header
+ * cells, as in Travis County's G26 .xlsx CVR, where "Wells Branch ... (54581)" is vote
+ * for 3 but has one header cell): the values past it load as more seats of the last
+ * contest, files whose headers differ only by those unnamed seats load together in
+ * either order, a named extra header cell is still a mismatch, and with no contest to
+ * extend the values are dropped with a warning (tag: cvrwide). */
+static int test_cvr_short_header(void)
+{
+    static const char *k_head =
+        "<?xml version=\"1.0\"?><worksheet "
+        "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>";
+    static const char *k_hdr4 =
+        "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>Cast Vote Record</t></is></c>"
+        "<c r=\"B1\" t=\"inlineStr\"><is><t>Precinct</t></is></c>"
+        "<c r=\"C1\" t=\"inlineStr\"><is><t>Mayor (100)</t></is></c>"
+        "<c r=\"D1\" t=\"inlineStr\"><is><t>Board (54581)</t></is></c>";
+    /* A (POI): 4 header cells, ballots fill up to 6. Row 4 leaves seats 2-3 empty. */
+    static const char *k_a = "</row>"
+                             "<row r=\"2\"><c r=\"A2\"><v>1</v></c>"
+                             "<c r=\"B2\" t=\"inlineStr\"><is><t>P1</t></is></c>"
+                             "<c r=\"C2\" t=\"inlineStr\"><is><t>Ann</t></is></c>"
+                             "<c r=\"D2\" t=\"inlineStr\"><is><t>Xu</t></is></c>"
+                             "<c r=\"E2\" t=\"inlineStr\"><is><t>Yi</t></is></c>"
+                             "<c r=\"F2\" t=\"inlineStr\"><is><t>Zo</t></is></c>"
+                             "</row><row r=\"3\"><c r=\"A3\"><v>2</v></c>"
+                             "<c r=\"B3\" t=\"inlineStr\"><is><t>P2</t></is></c>"
+                             "<c r=\"C3\" t=\"inlineStr\"><is><t>Bob</t></is></c>"
+                             "<c r=\"D3\" t=\"inlineStr\"><is><t>Xu</t></is></c>"
+                             "<c r=\"E3\" t=\"inlineStr\"><is><t>undervote</t></is></c>"
+                             "<c r=\"F3\" t=\"inlineStr\"><is><t>undervote</t></is></c>"
+                             "</row><row r=\"4\"><c r=\"A4\"><v>3</v></c>"
+                             "<c r=\"B4\" t=\"inlineStr\"><is><t>P1</t></is></c>"
+                             "<c r=\"C4\" t=\"inlineStr\"><is><t>Ann</t></is></c>"
+                             "<c r=\"D4\" t=\"inlineStr\"><is><t>undervote</t></is></c>"
+                             "<c r=\"E4\" t=\"inlineStr\"><is><t></t></is></c>"
+                             "<c r=\"F4\" t=\"inlineStr\"><is><t></t></is></c>"
+                             "</row>";
+    /* B (Excel): the same header with its two blank seat cells written out. */
+    static const char *k_b = "<c r=\"E1\" t=\"inlineStr\"><is><t></t></is></c>"
+                             "<c r=\"F1\" t=\"inlineStr\"><is><t></t></is></c>"
+                             "</row><row r=\"2\"><c r=\"A2\"><v>4</v></c>"
+                             "<c r=\"B2\" t=\"inlineStr\"><is><t>P2</t></is></c>"
+                             "<c r=\"C2\" t=\"inlineStr\"><is><t>Bob</t></is></c>"
+                             "<c r=\"D2\" t=\"inlineStr\"><is><t>Yi</t></is></c>"
+                             "<c r=\"E2\" t=\"inlineStr\"><is><t>Zo</t></is></c>"
+                             "<c r=\"F2\" t=\"inlineStr\"><is><t>Xu</t></is></c>"
+                             "</row>";
+    /* C (POI again). */
+    static const char *k_c = "</row>"
+                             "<row r=\"2\"><c r=\"A2\"><v>5</v></c>"
+                             "<c r=\"B2\" t=\"inlineStr\"><is><t>P1</t></is></c>"
+                             "<c r=\"C2\" t=\"inlineStr\"><is><t>Ann</t></is></c>"
+                             "<c r=\"D2\" t=\"inlineStr\"><is><t>Zo</t></is></c>"
+                             "<c r=\"E2\" t=\"inlineStr\"><is><t>undervote</t></is></c>"
+                             "<c r=\"F2\" t=\"inlineStr\"><is><t>undervote</t></is></c>"
+                             "</row>";
+    /* D: a fifth header cell that names another contest -> mismatch. */
+    static const char *k_d = "<c r=\"E1\" t=\"inlineStr\"><is><t>Treasurer (7)</t></is></c>"
+                             "</row><row r=\"2\"><c r=\"A2\"><v>6</v></c>"
+                             "<c r=\"B2\" t=\"inlineStr\"><is><t>P1</t></is></c>"
+                             "<c r=\"C2\" t=\"inlineStr\"><is><t>Ann</t></is></c>"
+                             "<c r=\"E2\" t=\"inlineStr\"><is><t>Lu</t></is></c>"
+                             "</row>";
+    /* E: key columns only; the ballot's value has no contest to join. */
+    static const char *k_e = "<row r=\"1\">"
+                             "<c r=\"A1\" t=\"inlineStr\"><is><t>Cast Vote Record</t></is></c>"
+                             "<c r=\"B1\" t=\"inlineStr\"><is><t>Precinct</t></is></c>"
+                             "</row><row r=\"2\"><c r=\"A2\"><v>7</v></c>"
+                             "<c r=\"B2\" t=\"inlineStr\"><is><t>P1</t></is></c>"
+                             "<c r=\"C2\" t=\"inlineStr\"><is><t>Ann</t></is></c>"
+                             "</row>";
+    static const wchar_t k_board[] = L"Board (54581)";
+    wchar_t pa[MAX_PATH], pb[MAX_PATH], pc[MAX_PATH], pd[MAX_PATH], pe[MAX_PATH];
+    wchar_t err[512] = L"";
+    char sheet[4096];
+    const wchar_t *files[3];
+    EeCvrTable t;
+    EeCvrTally *items = NULL;
+    uint32_t nitems = 0;
+    EeLoadStatus s;
+    int rc = 1;
+
+    EeCvr_Init(&t);
+    if (!cvr_temp_path(pa, ARRAYSIZE(pa), L"ee_cvrwide_a.xlsx") ||
+        !cvr_temp_path(pb, ARRAYSIZE(pb), L"ee_cvrwide_b.xlsx") ||
+        !cvr_temp_path(pc, ARRAYSIZE(pc), L"ee_cvrwide_c.xlsx") ||
+        !cvr_temp_path(pd, ARRAYSIZE(pd), L"ee_cvrwide_d.xlsx") ||
+        !cvr_temp_path(pe, ARRAYSIZE(pe), L"ee_cvrwide_e.xlsx"))
+    {
+        wprintf(L"cvrwide: temp path failed\n");
+        return 1;
+    }
+    if (FAILED(StringCchPrintfA(sheet,
+                                ARRAYSIZE(sheet),
+                                "%s%s%s</sheetData></worksheet>",
+                                k_head,
+                                k_hdr4,
+                                k_a)) ||
+        !cvr_write_xlsx(pa, sheet) ||
+        FAILED(StringCchPrintfA(sheet,
+                                ARRAYSIZE(sheet),
+                                "%s%s%s</sheetData></worksheet>",
+                                k_head,
+                                k_hdr4,
+                                k_b)) ||
+        !cvr_write_xlsx(pb, sheet) ||
+        FAILED(StringCchPrintfA(sheet,
+                                ARRAYSIZE(sheet),
+                                "%s%s%s</sheetData></worksheet>",
+                                k_head,
+                                k_hdr4,
+                                k_c)) ||
+        !cvr_write_xlsx(pc, sheet) ||
+        FAILED(StringCchPrintfA(sheet,
+                                ARRAYSIZE(sheet),
+                                "%s%s%s</sheetData></worksheet>",
+                                k_head,
+                                k_hdr4,
+                                k_d)) ||
+        !cvr_write_xlsx(pd, sheet) ||
+        FAILED(StringCchPrintfA(sheet,
+                                ARRAYSIZE(sheet),
+                                "%s%s</sheetData></worksheet>",
+                                k_head,
+                                k_e)) ||
+        !cvr_write_xlsx(pe, sheet))
+    {
+        wprintf(L"cvrwide: write failed\n");
+        goto done;
+    }
+
+    /* A + B + C: seats 2-3 come from the values past A's and C's header. */
+    files[0] = pa;
+    files[1] = pb;
+    files[2] = pc;
+    s = EeCvr_LoadFromFiles(files, 3, &t, NULL, NULL, NULL, err, ARRAYSIZE(err));
+    if (s != EeLoadStatus_Ok || t.ncols != 6 || t.frozen_count != 2 || t.nrows != 5)
+    {
+        wprintf(L"cvrwide: load s=%d cols=%u frozen=%u rows=%u err=%s\n",
+                (int)s,
+                t.ncols,
+                t.frozen_count,
+                t.nrows,
+                err);
+        goto done;
+    }
+    if (wcscmp(t.col_titles[4], L"Board (54581) (2)") != 0 ||
+        wcscmp(t.col_titles[5], L"Board (54581) (3)") != 0 || t.col_group[3] != 3 ||
+        t.col_group[4] != 3 || t.col_group[5] != 3)
+    {
+        wprintf(L"cvrwide: seats [4]=%s g%u [5]=%s g%u\n",
+                t.col_titles[4],
+                t.col_group[4],
+                t.col_titles[5],
+                t.col_group[5]);
+        goto done;
+    }
+    if (!EeCvr_Tabulate(&t, FALSE, &items, &nitems) ||
+        cvrwide_count(items, nitems, k_board, L"Xu") != 3 ||
+        cvrwide_count(items, nitems, k_board, L"Yi") != 2 ||
+        cvrwide_count(items, nitems, k_board, L"Zo") != 3 ||
+        cvrwide_count(items, nitems, k_board, L"undervote") != 5 ||
+        cvrwide_count(items, nitems, L"Mayor (100)", L"Ann") != 3)
+    {
+        wprintf(L"cvrwide: tally Xu=%ld Yi=%ld Zo=%ld under=%ld\n",
+                cvrwide_count(items, nitems, k_board, L"Xu"),
+                cvrwide_count(items, nitems, k_board, L"Yi"),
+                cvrwide_count(items, nitems, k_board, L"Zo"),
+                cvrwide_count(items, nitems, k_board, L"undervote"));
+        goto done;
+    }
+    if (t.load_note == NULL ||
+        wcsstr(t.load_note, L"\"ee_cvrwide_a.xlsx\" names 4 columns") == NULL ||
+        wcsstr(t.load_note, L"4 ballot rows") == NULL ||
+        wcsstr(t.load_note, L"the 2 columns after them") == NULL ||
+        wcsstr(t.load_note, L"\"Board (54581)\"") == NULL)
+    {
+        wprintf(L"cvrwide: note (%s)\n", t.load_note != NULL ? t.load_note : L"(none)");
+        goto done;
+    }
+    EeCvr_FreeTally(items, nitems);
+    items = NULL;
+    EeCvr_Clear(&t);
+
+    /* B first: its blank header cells make the seats; A's shorter header still matches. */
+    files[0] = pb;
+    files[1] = pa;
+    s = EeCvr_LoadFromFiles(files, 2, &t, NULL, NULL, NULL, err, ARRAYSIZE(err));
+    if (s != EeLoadStatus_Ok || t.ncols != 6 || t.nrows != 4 || t.load_note != NULL)
+    {
+        wprintf(L"cvrwide: B+A s=%d cols=%u rows=%u note=%s err=%s\n",
+                (int)s,
+                t.ncols,
+                t.nrows,
+                t.load_note != NULL ? t.load_note : L"(none)",
+                err);
+        goto done;
+    }
+    EeCvr_Clear(&t);
+
+    /* A named fifth header cell is a different layout. */
+    files[0] = pa;
+    files[1] = pd;
+    s = EeCvr_LoadFromFiles(files, 2, &t, NULL, NULL, NULL, err, ARRAYSIZE(err));
+    if (s != EeLoadStatus_Error || t.nrows != 0)
+    {
+        wprintf(L"cvrwide: named extra header not rejected s=%d rows=%u\n", (int)s, t.nrows);
+        goto done;
+    }
+    EeCvr_Clear(&t);
+
+    /* No contest to extend: the value is dropped, and the note says so. */
+    files[0] = pe;
+    s = EeCvr_LoadFromFiles(files, 1, &t, NULL, NULL, NULL, err, ARRAYSIZE(err));
+    if (s != EeLoadStatus_Ok || t.ncols != 2 || t.load_note == NULL ||
+        wcsstr(t.load_note, L"Warning: 1 ballot rows") == NULL ||
+        wcsstr(t.load_note, L"were not loaded") == NULL)
+    {
+        wprintf(L"cvrwide: key-only s=%d cols=%u note=%s err=%s\n",
+                (int)s,
+                t.ncols,
+                t.load_note != NULL ? t.load_note : L"(none)",
+                err);
+        goto done;
+    }
+    rc = 0;
+    wprintf(L"cvrwide ok\n");
+
+done:
+    EeCvr_FreeTally(items, nitems);
+    EeCvr_Clear(&t);
+    DeleteFileW(pa);
+    DeleteFileW(pb);
+    DeleteFileW(pc);
+    DeleteFileW(pd);
+    DeleteFileW(pe);
+    if (rc != 0)
+    {
+        wprintf(L"cvrwide test failed\n");
+    }
+    return rc;
+}
+
 /* Per-column value reports: EeCvr_FindColumnByTitle locates a key column by header,
  * EeCvr_ColumnHasReportableData is FALSE for an all-redacted column, and
  * EeCvr_CollectColumnCounts returns per-value ballot-record counts + a blank tally
@@ -17034,6 +17294,7 @@ int wmain(void)
     failed |= test_cvr_filter_values();
     failed |= test_cvr_delimited();
     failed |= test_cvr_unquoted_header();
+    failed |= test_cvr_short_header();
     failed |= test_cvr_colcounts();
     failed |= test_cvr_export();
     failed |= test_cvr_roundtrip();

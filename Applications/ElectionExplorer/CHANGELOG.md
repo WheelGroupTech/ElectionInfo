@@ -30,6 +30,12 @@ a bullet each.
 
 ## Unreleased (after 1.6.1.0)
 
+### 2026-12-11 — CVR: ballot values past a short header load as more seats
+- **What:** a CVR workbook whose header stops short of its ballots (Apache POI writes no blank header cells) no longer drops the values past it. Instead they load as more seats of the last contest, as blank header cells would. Files whose headers differ only by those unnamed seat columns load together, and the load note says what was done. In Travis County's unredacted G26 `.xlsx` CVR, this had dropped seats 2 and 3 of the vote-for-3 Wells Branch Library board (Elizabeth Martin 693 votes instead of 2,864).
+- **Where:** `src/ee_cvr.c`: `CvrWidenInfo`, `cell_has_text`, `cvr_add_seat_columns`, `append_data_row`, `header_matches` (now allows trailing unnamed seat columns), `cvr_note_widen`, `EeCvr_LoadFromFiles`; `src/ee_cvr.h` `EeCvr_LoadFromFiles` doc.
+- **Checked:** new smoke test `cvrwide` (POI, Excel and POI files together in both orders, a named extra header cell rejected, key-only header warns); the full `smoke_load` suite passes. The six G26 workbooks load as 568,711 rows, 260 columns and 554,229 ballots, and all 641 merged tally rows equal the CSV's (`G26_CVR_11.13.26-All_Records.csv`); the note counts 7,094 rows past the header.
+- **Details:** [cvr-design.md, Header shorter than the ballots](docs/cvr-design.md#header-shorter-than-the-ballots-travis-county-g26-xlsx-2026-12-11).
+
 ### 2026-12-08 — Mac document types: Open With and the Dock icon take voter lists
 - **What:**
   - **Document types:** the Finder's Open With lists Election Explorer for CSV, TSV, TXT and XLSX files, and its Dock icon takes them; each loads as a voter list. It is ranked `Alternate`, so it never becomes their default app. ZIP and PDF are left out: a file the Finder opens loads as a voter list.

@@ -75,6 +75,12 @@ extern "C"
      * @p error_message names the offending file). Same-schema files are
      * concatenated in the given order.
      *
+     * Ballot values past the header's last cell are read as more seats of the last
+     * contest, as blank header cells there would be (Apache POI writes no blank header
+     * cells, so a "vote for 3" contest in the last columns has one header cell). The
+     * headers of later files may likewise differ from the first only by such unnamed
+     * seat columns at the end. @p out->load_note says when this happened.
+     *
      * @param paths          Array of @p count wide file paths.
      * @param count          Number of files (>= 1).
      * @param out            Destination; cleared on entry.

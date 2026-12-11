@@ -1,0 +1,769 @@
+﻿#,Load date,Load time,Ballot type,Ballots,Batch,Batch name in the log,EMS batch ID,Media ID,Source,Status,Notes
+1,10/31/2026,03:45:25 PM,EV,8440,Media 56,Travis County Early Vote Center - 56,1,56,Polling place tabulator (DS200 media),Counted,
+2,10/31/2026,03:49:55 PM,EV,15141,Media 57,Travis County Early Vote Center - 57,2,57,Polling place tabulator (DS200 media),Counted,
+3,10/31/2026,03:58:46 PM,EV,7125,Media 21,Travis County Early Vote Center - 21,3,21,Polling place tabulator (DS200 media),Counted,
+4,10/31/2026,03:59:21 PM,EV,7758,Media 59,Travis County Early Vote Center - 59,4,59,Polling place tabulator (DS200 media),Counted,
+5,10/31/2026,04:01:23 PM,EV,6052,Media 22,Travis County Early Vote Center - 22,5,22,Polling place tabulator (DS200 media),Counted,
+6,10/31/2026,04:02:56 PM,EV,7904,Media 6,Travis County Early Vote Center - 6,6,6,Polling place tabulator (DS200 media),Counted,
+7,10/31/2026,04:04:50 PM,EV,7106,Media 24,Travis County Early Vote Center - 24,7,24,Polling place tabulator (DS200 media),Counted,
+8,10/31/2026,04:06:36 PM,EV,12695,Media 7,Travis County Early Vote Center - 7,8,7,Polling place tabulator (DS200 media),Counted,
+9,10/31/2026,04:08:40 PM,EV,8707,Media 26,Travis County Early Vote Center - 26,9,26,Polling place tabulator (DS200 media),Counted,
+10,10/31/2026,04:11:46 PM,EV,7509,Media 27,Travis County Early Vote Center - 27,10,27,Polling place tabulator (DS200 media),Counted,
+11,10/31/2026,04:12:33 PM,EV,17250,Media 8,Travis County Early Vote Center - 8,11,8,Polling place tabulator (DS200 media),Counted,
+12,10/31/2026,04:13:22 PM,EV,9958,Media 28,Travis County Early Vote Center - 28,12,28,Polling place tabulator (DS200 media),Counted,
+13,10/31/2026,04:14:57 PM,EV,8070,Media 30,Travis County Early Vote Center - 30,13,30,Polling place tabulator (DS200 media),Counted,
+14,10/31/2026,04:16:46 PM,EV,8187,Media 10,Travis County Early Vote Center - 10,14,10,Polling place tabulator (DS200 media),Counted,
+15,10/31/2026,04:17:33 PM,EV,11110,Media 31,Travis County Early Vote Center - 31,15,31,Polling place tabulator (DS200 media),Counted,
+16,10/31/2026,04:19:12 PM,EV,11905,Media 32,Travis County Early Vote Center - 32,16,32,Polling place tabulator (DS200 media),Counted,
+17,10/31/2026,04:19:35 PM,EV,5211,Media 11,Travis County Early Vote Center - 11,17,11,Polling place tabulator (DS200 media),Counted,
+18,10/31/2026,04:21:42 PM,EV,6141,Media 12,Travis County Early Vote Center - 12,18,12,Polling place tabulator (DS200 media),Counted,
+19,10/31/2026,04:22:06 PM,EV,6334,Media 34,Travis County Early Vote Center - 34,19,34,Polling place tabulator (DS200 media),Counted,
+20,10/31/2026,04:23:53 PM,EV,7082,Media 35,Travis County Early Vote Center - 35,20,35,Polling place tabulator (DS200 media),Counted,
+21,10/31/2026,04:25:03 PM,EV,7254,Media 36,Travis County Early Vote Center - 36,21,36,Polling place tabulator (DS200 media),Counted,
+22,10/31/2026,04:26:01 PM,EV,9995,Media 13,Travis County Early Vote Center - 13,22,13,Polling place tabulator (DS200 media),Counted,
+23,10/31/2026,04:27:47 PM,EV,9710,Media 37,Travis County Early Vote Center - 37,23,37,Polling place tabulator (DS200 media),Counted,
+24,10/31/2026,04:28:22 PM,EV,4718,Media 39,Travis County Early Vote Center - 39,24,39,Polling place tabulator (DS200 media),Counted,
+25,10/31/2026,04:30:31 PM,EV,38,Media 41,Travis County Early Vote Center - 41,25,41,Polling place tabulator (DS200 media),Counted,
+26,10/31/2026,04:30:49 PM,EV,10472,Media 14,Travis County Early Vote Center - 14,26,14,Polling place tabulator (DS200 media),Counted,
+27,10/31/2026,04:31:04 PM,EV,241,Media 60,Travis County Early Vote Center - 60,27,60,Polling place tabulator (DS200 media),Counted,
+28,10/31/2026,04:33:09 PM,EV,11609,Media 43,Travis County Early Vote Center - 43,28,43,Polling place tabulator (DS200 media),Counted,
+29,10/31/2026,04:33:59 PM,EV,14968,Media 42,Travis County Early Vote Center - 42,29,42,Polling place tabulator (DS200 media),Counted,
+30,10/31/2026,04:34:46 PM,EV,5954,Media 15,Travis County Early Vote Center - 15,30,15,Polling place tabulator (DS200 media),Counted,
+31,10/31/2026,04:37:37 PM,EV,10637,Media 44,Travis County Early Vote Center - 44,31,44,Polling place tabulator (DS200 media),Counted,
+32,10/31/2026,04:39:22 PM,EV,6101,Media 16,Travis County Early Vote Center - 16,32,16,Polling place tabulator (DS200 media),Counted,
+33,10/31/2026,04:40:38 PM,EV,11859,Media 45,Travis County Early Vote Center - 45,33,45,Polling place tabulator (DS200 media),Counted,
+34,10/31/2026,04:41:58 PM,EV,7922,Media 17,Travis County Early Vote Center - 17,34,17,Polling place tabulator (DS200 media),Counted,
+35,10/31/2026,04:42:38 PM,EV,9659,Media 20,Travis County Early Vote Center - 20,35,20,Polling place tabulator (DS200 media),Counted,
+36,10/31/2026,04:45:35 PM,EV,8675,Media 18,Travis County Early Vote Center - 18,36,18,Polling place tabulator (DS200 media),Counted,
+37,10/31/2026,05:21:40 PM,EV,11484,Media 25,Travis County Early Vote Center - 25,37,25,Polling place tabulator (DS200 media),Counted,
+38,11/02/2026,10:59:37 AM,EV,13992,Media 58,Travis County Early Vote Center - 58,40,58,Polling place tabulator (DS200 media),Counted,
+39,11/02/2026,11:00:44 AM,EV,8552,Media 5,Travis County Early Vote Center - 5,41,5,Polling place tabulator (DS200 media),Counted,
+40,11/02/2026,11:04:16 AM,EV,269,B0005,B0005-Travis County Early Vote Center - 3,42,3,Central count scanner,Counted,EV ballots scanned at central count
+41,11/02/2026,11:04:20 AM,EV,295,B0038,B0038-Travis County Early Vote Center - 3,43,3,Central count scanner,Counted,EV ballots scanned at central count
+42,11/02/2026,11:04:24 AM,EV,271,B0033,B0033-Travis County Early Vote Center - 3,44,3,Central count scanner,Counted,EV ballots scanned at central count
+43,11/02/2026,11:04:28 AM,EV,374,B0049,B0049-Travis County Early Vote Center - 3,45,3,Central count scanner,Counted,EV ballots scanned at central count
+44,11/02/2026,11:04:32 AM,EV,277,B0052,B0052-Travis County Early Vote Center - 3,46,3,Central count scanner,Counted,EV ballots scanned at central count
+45,11/02/2026,11:04:36 AM,EV,237,B0063,B0063-Travis County Early Vote Center - 3,47,3,Central count scanner,Counted,EV ballots scanned at central count
+46,11/02/2026,11:04:40 AM,EV,260,B0032,B0032-Travis County Early Vote Center - 3,48,3,Central count scanner,Counted,EV ballots scanned at central count
+47,11/02/2026,11:04:44 AM,EV,270,B0018,B0018-Travis County Early Vote Center - 3,49,3,Central count scanner,Counted,EV ballots scanned at central count
+48,11/02/2026,11:04:48 AM,EV,308,B0051,B0051-Travis County Early Vote Center - 3,50,3,Central count scanner,Counted,EV ballots scanned at central count
+49,11/02/2026,11:04:52 AM,EV,280,B0055,B0055-Travis County Early Vote Center - 3,51,3,Central count scanner,Counted,EV ballots scanned at central count
+50,11/02/2026,11:04:56 AM,EV,347,B0011,B0011-Travis County Early Vote Center - 3,52,3,Central count scanner,Counted,EV ballots scanned at central count
+51,11/02/2026,11:05:01 AM,EV,314,B0056,B0056-Travis County Early Vote Center - 3,53,3,Central count scanner,Counted,EV ballots scanned at central count
+52,11/02/2026,11:05:05 AM,EV,156,B0048,B0048-Travis County Early Vote Center - 3,54,3,Central count scanner,Counted,EV ballots scanned at central count
+53,11/02/2026,11:05:08 AM,EV,300,B0002,B0002-Travis County Early Vote Center - 3,55,3,Central count scanner,Counted,EV ballots scanned at central count
+54,11/02/2026,11:05:12 AM,EV,300,B0058,B0058-Travis County Early Vote Center - 3,56,3,Central count scanner,Counted,EV ballots scanned at central count
+55,11/02/2026,11:05:16 AM,EV,193,B0054,B0054-Travis County Early Vote Center - 3,57,3,Central count scanner,Counted,EV ballots scanned at central count
+56,11/02/2026,11:05:19 AM,EV,1,B0012,B0012-Travis County Early Vote Center - 3,58,3,Central count scanner,Counted,EV ballots scanned at central count
+57,11/02/2026,11:05:22 AM,EV,293,B0007,B0007-Travis County Early Vote Center - 3,59,3,Central count scanner,Counted,EV ballots scanned at central count
+58,11/02/2026,11:05:26 AM,EV,348,B0043,B0043-Travis County Early Vote Center - 3,60,3,Central count scanner,Counted,EV ballots scanned at central count
+59,11/02/2026,11:05:30 AM,EV,290,B0062,B0062-Travis County Early Vote Center - 3,61,3,Central count scanner,Counted,EV ballots scanned at central count
+60,11/02/2026,11:05:34 AM,EV,352,B0026,B0026-Travis County Early Vote Center - 3,62,3,Central count scanner,Counted,EV ballots scanned at central count
+61,11/02/2026,11:05:39 AM,EV,295,B0060,B0060-Travis County Early Vote Center - 3,63,3,Central count scanner,Counted,EV ballots scanned at central count
+62,11/02/2026,11:05:43 AM,EV,264,B0015,B0015-Travis County Early Vote Center - 3,64,3,Central count scanner,Counted,EV ballots scanned at central count
+63,11/02/2026,11:05:47 AM,EV,204,B0044,B0044-Travis County Early Vote Center - 3,65,3,Central count scanner,Counted,EV ballots scanned at central count
+64,11/02/2026,11:05:52 AM,EV,290,B0006,B0006-Travis County Early Vote Center - 3,68,3,Central count scanner,Counted,EV ballots scanned at central count
+65,11/02/2026,11:05:56 AM,EV,17786,Media 9,Travis County Early Vote Center - 9,66,9,Polling place tabulator (DS200 media),Counted,
+66,11/02/2026,11:05:56 AM,EV,264,B0064,B0064-Travis County Early Vote Center - 3,69,3,Central count scanner,Counted,EV ballots scanned at central count
+67,11/02/2026,11:06:00 AM,EV,273,B0040,B0040-Travis County Early Vote Center - 3,70,3,Central count scanner,Counted,EV ballots scanned at central count
+68,11/02/2026,11:06:04 AM,EV,272,B0021,B0021-Travis County Early Vote Center - 3,71,3,Central count scanner,Counted,EV ballots scanned at central count
+69,11/02/2026,11:06:08 AM,EV,314,B0036,B0036-Travis County Early Vote Center - 3,72,3,Central count scanner,Counted,EV ballots scanned at central count
+70,11/02/2026,11:06:13 AM,EV,293,B0034,B0034-Travis County Early Vote Center - 3,73,3,Central count scanner,Counted,EV ballots scanned at central count
+71,11/02/2026,11:06:17 AM,EV,296,B0001,B0001-Travis County Early Vote Center - 3,74,3,Central count scanner,Counted,EV ballots scanned at central count
+72,11/02/2026,11:06:21 AM,EV,273,B0031,B0031-Travis County Early Vote Center - 3,75,3,Central count scanner,Counted,EV ballots scanned at central count
+73,11/02/2026,11:06:25 AM,EV,267,B0020,B0020-Travis County Early Vote Center - 3,76,3,Central count scanner,Counted,EV ballots scanned at central count
+74,11/02/2026,11:06:28 AM,EV,1,B0041,B0041-Travis County Early Vote Center - 3,77,3,Central count scanner,Counted,EV ballots scanned at central count
+75,11/02/2026,11:06:31 AM,EV,379,B0061,B0061-Travis County Early Vote Center - 3,78,3,Central count scanner,Counted,EV ballots scanned at central count
+76,11/02/2026,11:06:35 AM,EV,286,B0016,B0016-Travis County Early Vote Center - 3,79,3,Central count scanner,Counted,EV ballots scanned at central count
+77,11/02/2026,11:06:41 AM,EV,247,B0050,B0050-Travis County Early Vote Center - 3,81,3,Central count scanner,Counted,EV ballots scanned at central count
+78,11/02/2026,11:06:45 AM,EV,318,B0057,B0057-Travis County Early Vote Center - 3,82,3,Central count scanner,Counted,EV ballots scanned at central count
+79,11/02/2026,11:06:49 AM,EV,122,B0059,B0059-Travis County Early Vote Center - 3,83,3,Central count scanner,Counted,EV ballots scanned at central count
+80,11/02/2026,11:06:52 AM,EV,1,B0046,B0046-Travis County Early Vote Center - 3,84,3,Central count scanner,Counted,EV ballots scanned at central count
+81,11/02/2026,11:06:54 AM,EV,331,B0028,B0028-Travis County Early Vote Center - 3,85,3,Central count scanner,Counted,EV ballots scanned at central count
+82,11/02/2026,11:06:59 AM,EV,325,B0008,B0008-Travis County Early Vote Center - 3,86,3,Central count scanner,Counted,EV ballots scanned at central count
+83,11/02/2026,11:07:03 AM,EV,342,B0009,B0009-Travis County Early Vote Center - 3,87,3,Central count scanner,Counted,EV ballots scanned at central count
+84,11/02/2026,11:07:08 AM,EV,319,B0035,B0035-Travis County Early Vote Center - 3,88,3,Central count scanner,Counted,EV ballots scanned at central count
+85,11/02/2026,11:07:12 AM,EV,309,B0017,B0017-Travis County Early Vote Center - 3,89,3,Central count scanner,Counted,EV ballots scanned at central count
+86,11/02/2026,11:07:16 AM,EV,233,B0030,B0030-Travis County Early Vote Center - 3,90,3,Central count scanner,Counted,EV ballots scanned at central count
+87,11/02/2026,11:07:22 AM,EV,279,B0019,B0019-Travis County Early Vote Center - 3,92,3,Central count scanner,Counted,EV ballots scanned at central count
+88,11/02/2026,11:07:26 AM,EV,319,B0003,B0003-Travis County Early Vote Center - 3,93,3,Central count scanner,Counted,EV ballots scanned at central count
+89,11/02/2026,11:07:30 AM,EV,161,B0047,B0047-Travis County Early Vote Center - 3,94,3,Central count scanner,Counted,EV ballots scanned at central count
+90,11/02/2026,11:07:35 AM,EV,292,B0053,B0053-Travis County Early Vote Center - 3,96,3,Central count scanner,Counted,EV ballots scanned at central count
+91,11/02/2026,11:07:39 AM,EV,265,B0014,B0014-Travis County Early Vote Center - 3,97,3,Central count scanner,Counted,EV ballots scanned at central count
+92,11/02/2026,11:07:43 AM,EV,179,B0045,B0045-Travis County Early Vote Center - 3,98,3,Central count scanner,Counted,EV ballots scanned at central count
+93,11/02/2026,11:07:47 AM,EV,381,B0013,B0013-Travis County Early Vote Center - 3,99,3,Central count scanner,Counted,EV ballots scanned at central count
+94,11/02/2026,11:07:51 AM,EV,1,B0037,B0037-Travis County Early Vote Center - 3,100,3,Central count scanner,Counted,EV ballots scanned at central count
+95,11/02/2026,11:07:53 AM,EV,314,B0029,B0029-Travis County Early Vote Center - 3,101,3,Central count scanner,Counted,EV ballots scanned at central count
+96,11/02/2026,11:07:58 AM,EV,309,B0042,B0042-Travis County Early Vote Center - 3,102,3,Central count scanner,Counted,EV ballots scanned at central count
+97,11/02/2026,11:08:02 AM,EV,29,B0065,B0065-Travis County Early Vote Center - 3,103,3,Central count scanner,Counted,EV ballots scanned at central count
+98,11/02/2026,11:08:06 AM,EV,348,B0010,B0010-Travis County Early Vote Center - 3,105,3,Central count scanner,Counted,EV ballots scanned at central count
+99,11/02/2026,11:08:10 AM,EV,240,B0039,B0039-Travis County Early Vote Center - 3,106,3,Central count scanner,Counted,EV ballots scanned at central count
+100,11/02/2026,11:08:14 AM,EV,307,B0004,B0004-Travis County Early Vote Center - 3,107,3,Central count scanner,Counted,EV ballots scanned at central count
+101,11/02/2026,11:09:14 AM,EV,386,E0002,E0002-Travis County Early Vote Center - 2,108,2,Central count scanner,Counted,EV ballots scanned at central count
+102,11/02/2026,11:09:16 AM,EV,496,E0018,E0018-Travis County Early Vote Center - 2,109,2,Central count scanner,Counted,EV ballots scanned at central count
+103,11/02/2026,11:09:19 AM,EV,461,E0006,E0006-Travis County Early Vote Center - 2,110,2,Central count scanner,Counted,EV ballots scanned at central count
+104,11/02/2026,11:09:21 AM,EV,210,E0004,E0004-Travis County Early Vote Center - 2,111,2,Central count scanner,Counted,EV ballots scanned at central count
+105,11/02/2026,11:09:23 AM,EV,416,E0010,E0010-Travis County Early Vote Center - 2,112,2,Central count scanner,Counted,EV ballots scanned at central count
+106,11/02/2026,11:09:25 AM,EV,437,E0007,E0007-Travis County Early Vote Center - 2,113,2,Central count scanner,Counted,EV ballots scanned at central count
+107,11/02/2026,11:09:28 AM,EV,379,E0005,E0005-Travis County Early Vote Center - 2,114,2,Central count scanner,Counted,EV ballots scanned at central count
+108,11/02/2026,11:09:31 AM,EV,365,E0001,E0001-Travis County Early Vote Center - 2,115,2,Central count scanner,Counted,EV ballots scanned at central count
+109,11/02/2026,11:09:33 AM,EV,1,E0011,E0011-Travis County Early Vote Center - 2,116,2,Central count scanner,Counted,EV ballots scanned at central count
+110,11/02/2026,11:09:33 AM,EV,308,E0003,E0003-Travis County Early Vote Center - 2,117,2,Central count scanner,Counted,EV ballots scanned at central count
+111,11/02/2026,11:09:35 AM,EV,453,E0014,E0014-Travis County Early Vote Center - 2,118,2,Central count scanner,Counted,EV ballots scanned at central count
+112,11/02/2026,11:09:38 AM,EV,372,E0012,E0012-Travis County Early Vote Center - 2,119,2,Central count scanner,Counted,EV ballots scanned at central count
+113,11/02/2026,11:09:40 AM,EV,206,E0009,E0009-Travis County Early Vote Center - 2,120,2,Central count scanner,Counted,EV ballots scanned at central count
+114,11/02/2026,11:09:42 AM,EV,448,E0016,E0016-Travis County Early Vote Center - 2,121,2,Central count scanner,Counted,EV ballots scanned at central count
+115,11/02/2026,11:09:44 AM,EV,266,E0013,E0013-Travis County Early Vote Center - 2,122,2,Central count scanner,Counted,EV ballots scanned at central count
+116,11/02/2026,11:09:46 AM,EV,440,E0017,E0017-Travis County Early Vote Center - 2,123,2,Central count scanner,Counted,EV ballots scanned at central count
+117,11/02/2026,11:09:49 AM,EV,417,E0019,E0019-Travis County Early Vote Center - 2,124,2,Central count scanner,Counted,EV ballots scanned at central count
+118,11/02/2026,11:09:51 AM,EV,340,E0015,E0015-Travis County Early Vote Center - 2,125,2,Central count scanner,Counted,EV ballots scanned at central count
+119,11/02/2026,11:09:54 AM,EV,462,E0020,E0020-Travis County Early Vote Center - 2,126,2,Central count scanner,Counted,EV ballots scanned at central count
+120,11/02/2026,11:09:56 AM,EV,338,E0008,E0008-Travis County Early Vote Center - 2,127,2,Central count scanner,Counted,EV ballots scanned at central count
+121,11/02/2026,11:11:18 AM,EV,295,Q0002,Q0002-Travis County Early Vote Center - 5,128,5,Central count scanner,Counted,EV ballots scanned at central count
+122,11/02/2026,11:11:20 AM,EV,218,Q0001,Q0001-Travis County Early Vote Center - 5,129,5,Central count scanner,Counted,EV ballots scanned at central count
+123,11/02/2026,11:11:21 AM,EV,1,Q0004,Q0004-Travis County Early Vote Center - 5,130,5,Central count scanner,Counted,EV ballots scanned at central count
+124,11/02/2026,11:11:21 AM,EV,300,Q0003,Q0003-Travis County Early Vote Center - 5,131,5,Central count scanner,Counted,EV ballots scanned at central count
+125,11/02/2026,11:11:23 AM,EV,148,Q0005,Q0005-Travis County Early Vote Center - 5,132,5,Central count scanner,Counted,EV ballots scanned at central count
+126,11/02/2026,11:15:38 AM,EV,175,Z0012,Z0012-Travis County Early Vote Center - 4,133,4,Central count scanner,Counted,EV ballots scanned at central count
+127,11/02/2026,11:15:40 AM,EV,206,Z0013,Z0013-Travis County Early Vote Center - 4,134,4,Central count scanner,Counted,EV ballots scanned at central count
+128,11/02/2026,11:15:42 AM,EV,191,Z0036,Z0036-Travis County Early Vote Center - 4,135,4,Central count scanner,Counted,EV ballots scanned at central count
+129,11/02/2026,11:15:43 AM,EV,190,Z0005,Z0005-Travis County Early Vote Center - 4,136,4,Central count scanner,Counted,EV ballots scanned at central count
+130,11/02/2026,11:15:45 AM,EV,1,Z0032,Z0032-Travis County Early Vote Center - 4,137,4,Central count scanner,Counted,EV ballots scanned at central count
+131,11/02/2026,11:15:45 AM,EV,1,Z0003,Z0003-Travis County Early Vote Center - 4,138,4,Central count scanner,Counted,EV ballots scanned at central count
+132,11/02/2026,11:15:46 AM,EV,237,Z0002,Z0002-Travis County Early Vote Center - 4,139,4,Central count scanner,Counted,EV ballots scanned at central count
+133,11/02/2026,11:15:48 AM,EV,209,Z0014,Z0014-Travis County Early Vote Center - 4,140,4,Central count scanner,Counted,EV ballots scanned at central count
+134,11/02/2026,11:15:49 AM,EV,128,Z0026,Z0026-Travis County Early Vote Center - 4,141,4,Central count scanner,Counted,EV ballots scanned at central count
+135,11/02/2026,11:15:51 AM,EV,125,Z0023,Z0023-Travis County Early Vote Center - 4,142,4,Central count scanner,Counted,EV ballots scanned at central count
+136,11/02/2026,11:15:52 AM,EV,129,Z0037,Z0037-Travis County Early Vote Center - 4,143,4,Central count scanner,Counted,EV ballots scanned at central count
+137,11/02/2026,11:15:53 AM,EV,126,Z0006,Z0006-Travis County Early Vote Center - 4,144,4,Central count scanner,Counted,EV ballots scanned at central count
+138,11/02/2026,11:15:54 AM,EV,1,Z0031,Z0031-Travis County Early Vote Center - 4,145,4,Central count scanner,Counted,EV ballots scanned at central count
+139,11/02/2026,11:15:55 AM,EV,154,Z0035,Z0035-Travis County Early Vote Center - 4,146,4,Central count scanner,Counted,EV ballots scanned at central count
+140,11/02/2026,11:15:56 AM,EV,1,Z0039,Z0039-Travis County Early Vote Center - 4,147,4,Central count scanner,Counted,EV ballots scanned at central count
+141,11/02/2026,11:15:57 AM,EV,3,Z0009,Z0009-Travis County Early Vote Center - 4,148,4,Central count scanner,Counted,EV ballots scanned at central count
+142,11/02/2026,11:15:58 AM,EV,166,Z0010,Z0010-Travis County Early Vote Center - 4,149,4,Central count scanner,Counted,EV ballots scanned at central count
+143,11/02/2026,11:15:59 AM,EV,149,Z0008,Z0008-Travis County Early Vote Center - 4,150,4,Central count scanner,Counted,EV ballots scanned at central count
+144,11/02/2026,11:16:00 AM,EV,1,Z0040,Z0040-Travis County Early Vote Center - 4,151,4,Central count scanner,Counted,EV ballots scanned at central count
+145,11/02/2026,11:16:01 AM,EV,46,Z0028,Z0028-Travis County Early Vote Center - 4,152,4,Central count scanner,Counted,EV ballots scanned at central count
+146,11/02/2026,11:16:02 AM,EV,1,Z0034,Z0034-Travis County Early Vote Center - 4,153,4,Central count scanner,Counted,EV ballots scanned at central count
+147,11/02/2026,11:16:02 AM,EV,142,Z0025,Z0025-Travis County Early Vote Center - 4,154,4,Central count scanner,Counted,EV ballots scanned at central count
+148,11/02/2026,11:16:04 AM,EV,175,Z0016,Z0016-Travis County Early Vote Center - 4,155,4,Central count scanner,Counted,EV ballots scanned at central count
+149,11/02/2026,11:16:05 AM,EV,52,Z0027,Z0027-Travis County Early Vote Center - 4,156,4,Central count scanner,Counted,EV ballots scanned at central count
+150,11/02/2026,11:16:06 AM,EV,185,Z0001,Z0001-Travis County Early Vote Center - 4,157,4,Central count scanner,Counted,EV ballots scanned at central count
+151,11/02/2026,11:16:08 AM,EV,245,Z0004,Z0004-Travis County Early Vote Center - 4,158,4,Central count scanner,Counted,EV ballots scanned at central count
+152,11/02/2026,11:16:09 AM,EV,206,Z0021,Z0021-Travis County Early Vote Center - 4,159,4,Central count scanner,Counted,EV ballots scanned at central count
+153,11/02/2026,11:16:11 AM,EV,86,Z0019,Z0019-Travis County Early Vote Center - 4,160,4,Central count scanner,Counted,EV ballots scanned at central count
+154,11/02/2026,11:16:13 AM,EV,72,Z0017,Z0017-Travis County Early Vote Center - 4,162,4,Central count scanner,Counted,EV ballots scanned at central count
+155,11/02/2026,11:16:13 AM,EV,1,Z0038,Z0038-Travis County Early Vote Center - 4,163,4,Central count scanner,Counted,EV ballots scanned at central count
+156,11/02/2026,11:16:14 AM,EV,1,Z0033,Z0033-Travis County Early Vote Center - 4,164,4,Central count scanner,Counted,EV ballots scanned at central count
+157,11/02/2026,11:16:15 AM,EV,202,Z0015,Z0015-Travis County Early Vote Center - 4,165,4,Central count scanner,Counted,EV ballots scanned at central count
+158,11/02/2026,11:16:16 AM,EV,1,Z0030,Z0030-Travis County Early Vote Center - 4,166,4,Central count scanner,Counted,EV ballots scanned at central count
+159,11/02/2026,11:16:17 AM,EV,1,Z0018,Z0018-Travis County Early Vote Center - 4,167,4,Central count scanner,Counted,EV ballots scanned at central count
+160,11/02/2026,11:16:17 AM,EV,188,Z0022,Z0022-Travis County Early Vote Center - 4,168,4,Central count scanner,Counted,EV ballots scanned at central count
+161,11/02/2026,11:16:19 AM,EV,151,Z0011,Z0011-Travis County Early Vote Center - 4,169,4,Central count scanner,Counted,EV ballots scanned at central count
+162,11/02/2026,11:16:20 AM,EV,141,Z0020,Z0020-Travis County Early Vote Center - 4,170,4,Central count scanner,Counted,EV ballots scanned at central count
+163,11/02/2026,11:16:22 AM,EV,117,Z0024,Z0024-Travis County Early Vote Center - 4,171,4,Central count scanner,Counted,EV ballots scanned at central count
+164,11/02/2026,11:16:23 AM,EV,50,Z0029,Z0029-Travis County Early Vote Center - 4,172,4,Central count scanner,Counted,EV ballots scanned at central count
+165,11/02/2026,11:16:31 AM,EV,233,A0020,A0020-Travis County Early Vote Center - 2,173,2,Central count scanner,Counted,EV ballots scanned at central count
+166,11/02/2026,11:16:34 AM,EV,412,A0006,A0006-Travis County Early Vote Center - 2,174,2,Central count scanner,Counted,EV ballots scanned at central count
+167,11/02/2026,11:16:38 AM,EV,404,A0012,A0012-Travis County Early Vote Center - 2,175,2,Central count scanner,Counted,EV ballots scanned at central count
+168,11/02/2026,11:16:42 AM,EV,396,A0008,A0008-Travis County Early Vote Center - 2,176,2,Central count scanner,Counted,EV ballots scanned at central count
+169,11/02/2026,11:16:47 AM,EV,328,A0025,A0025-Travis County Early Vote Center - 2,177,2,Central count scanner,Counted,EV ballots scanned at central count
+170,11/02/2026,11:16:50 AM,EV,315,A0027,A0027-Travis County Early Vote Center - 2,178,2,Central count scanner,Counted,EV ballots scanned at central count
+171,11/02/2026,11:16:54 AM,EV,172,A0004,A0004-Travis County Early Vote Center - 2,179,2,Central count scanner,Counted,EV ballots scanned at central count
+172,11/02/2026,11:16:56 AM,EV,299,A0022,A0022-Travis County Early Vote Center - 2,180,2,Central count scanner,Counted,EV ballots scanned at central count
+173,11/02/2026,11:17:00 AM,EV,378,A0005,A0005-Travis County Early Vote Center - 2,181,2,Central count scanner,Counted,EV ballots scanned at central count
+174,11/02/2026,11:17:04 AM,EV,369,A0024,A0024-Travis County Early Vote Center - 2,182,2,Central count scanner,Counted,EV ballots scanned at central count
+175,11/02/2026,11:17:07 AM,EV,293,A0023,A0023-Travis County Early Vote Center - 2,183,2,Central count scanner,Counted,EV ballots scanned at central count
+176,11/02/2026,11:17:11 AM,EV,122,A0016,A0016-Travis County Early Vote Center - 2,184,2,Central count scanner,Counted,EV ballots scanned at central count
+177,11/02/2026,11:17:13 AM,EV,272,A0018,A0018-Travis County Early Vote Center - 2,185,2,Central count scanner,Counted,EV ballots scanned at central count
+178,11/02/2026,11:17:16 AM,EV,306,A0028,A0028-Travis County Early Vote Center - 2,186,2,Central count scanner,Counted,EV ballots scanned at central count
+179,11/02/2026,11:17:20 AM,EV,199,A0019,A0019-Travis County Early Vote Center - 2,187,2,Central count scanner,Counted,EV ballots scanned at central count
+180,11/02/2026,11:17:23 AM,EV,424,A0011,A0011-Travis County Early Vote Center - 2,188,2,Central count scanner,Counted,EV ballots scanned at central count
+181,11/02/2026,11:17:27 AM,EV,223,A0021,A0021-Travis County Early Vote Center - 2,189,2,Central count scanner,Counted,EV ballots scanned at central count
+182,11/02/2026,11:17:30 AM,EV,399,A0007,A0007-Travis County Early Vote Center - 2,190,2,Central count scanner,Counted,EV ballots scanned at central count
+183,11/02/2026,11:17:30 AM,EV,338,E0061,E0061-Travis County Early Vote Center - 3,191,3,Central count scanner,Counted,EV ballots scanned at central count
+184,11/02/2026,11:17:34 AM,EV,335,A0010,A0010-Travis County Early Vote Center - 2,192,2,Central count scanner,Counted,EV ballots scanned at central count
+185,11/02/2026,11:17:34 AM,EV,1,E0054,E0054-Travis County Early Vote Center - 3,193,3,Central count scanner,Counted,EV ballots scanned at central count
+186,11/02/2026,11:17:36 AM,EV,319,E0045,E0045-Travis County Early Vote Center - 3,194,3,Central count scanner,Counted,EV ballots scanned at central count
+187,11/02/2026,11:17:38 AM,EV,390,A0009,A0009-Travis County Early Vote Center - 2,195,2,Central count scanner,Counted,EV ballots scanned at central count
+188,11/02/2026,11:17:40 AM,EV,296,E0068,E0068-Travis County Early Vote Center - 3,196,3,Central count scanner,Counted,EV ballots scanned at central count
+189,11/02/2026,11:17:42 AM,EV,363,A0026,A0026-Travis County Early Vote Center - 2,197,2,Central count scanner,Counted,EV ballots scanned at central count
+190,11/02/2026,11:17:44 AM,EV,373,E0053,E0053-Travis County Early Vote Center - 3,198,3,Central count scanner,Counted,EV ballots scanned at central count
+191,11/02/2026,11:17:46 AM,EV,395,A0002,A0002-Travis County Early Vote Center - 2,199,2,Central count scanner,Counted,EV ballots scanned at central count
+192,11/02/2026,11:17:48 AM,EV,211,E0056,E0056-Travis County Early Vote Center - 3,200,3,Central count scanner,Counted,EV ballots scanned at central count
+193,11/02/2026,11:17:49 AM,EV,124,A0014,A0014-Travis County Early Vote Center - 2,201,2,Central count scanner,Counted,EV ballots scanned at central count
+194,11/02/2026,11:17:51 AM,EV,366,E0058,E0058-Travis County Early Vote Center - 3,202,3,Central count scanner,Counted,EV ballots scanned at central count
+195,11/02/2026,11:17:52 AM,EV,204,A0015,A0015-Travis County Early Vote Center - 2,203,2,Central count scanner,Counted,EV ballots scanned at central count
+196,11/02/2026,11:17:55 AM,EV,237,A0017,A0017-Travis County Early Vote Center - 2,204,2,Central count scanner,Counted,EV ballots scanned at central count
+197,11/02/2026,11:17:55 AM,EV,345,E0046,E0046-Travis County Early Vote Center - 3,205,3,Central count scanner,Counted,EV ballots scanned at central count
+198,11/02/2026,11:17:57 AM,EV,295,A0003,A0003-Travis County Early Vote Center - 2,206,2,Central count scanner,Counted,EV ballots scanned at central count
+199,11/02/2026,11:18:00 AM,EV,340,E0047,E0047-Travis County Early Vote Center - 3,207,3,Central count scanner,Counted,EV ballots scanned at central count
+200,11/02/2026,11:18:00 AM,EV,13,A0001,A0001-Travis County Early Vote Center - 2,208,2,Central count scanner,Counted,EV ballots scanned at central count
+201,11/02/2026,11:18:02 AM,EV,455,A0013,A0013-Travis County Early Vote Center - 2,209,2,Central count scanner,Counted,EV ballots scanned at central count
+202,11/02/2026,11:18:04 AM,EV,228,E0062,E0062-Travis County Early Vote Center - 3,210,3,Central count scanner,Counted,EV ballots scanned at central count
+203,11/02/2026,11:18:07 AM,EV,450,E0052,E0052-Travis County Early Vote Center - 3,211,3,Central count scanner,Counted,EV ballots scanned at central count
+204,11/02/2026,11:18:12 AM,EV,1,E0033,E0033-Travis County Early Vote Center - 3,212,3,Central count scanner,Counted,EV ballots scanned at central count
+205,11/02/2026,11:18:14 AM,EV,374,E0032,E0032-Travis County Early Vote Center - 3,213,3,Central count scanner,Counted,EV ballots scanned at central count
+206,11/02/2026,11:18:19 AM,EV,326,E0049,E0049-Travis County Early Vote Center - 3,214,3,Central count scanner,Counted,EV ballots scanned at central count
+207,11/02/2026,11:18:23 AM,EV,380,E0060,E0060-Travis County Early Vote Center - 3,215,3,Central count scanner,Counted,EV ballots scanned at central count
+208,11/02/2026,11:18:27 AM,EV,230,E0050,E0050-Travis County Early Vote Center - 3,216,3,Central count scanner,Counted,EV ballots scanned at central count
+209,11/02/2026,11:18:31 AM,EV,2,E0066,E0066-Travis County Early Vote Center - 3,217,3,Central count scanner,Counted,EV ballots scanned at central count
+210,11/02/2026,11:18:33 AM,EV,115,E0034,E0034-Travis County Early Vote Center - 3,218,3,Central count scanner,Counted,EV ballots scanned at central count
+211,11/02/2026,11:18:36 AM,EV,228,E0043,E0043-Travis County Early Vote Center - 3,219,3,Central count scanner,Counted,EV ballots scanned at central count
+212,11/02/2026,11:18:39 AM,EV,326,E0063,E0063-Travis County Early Vote Center - 3,220,3,Central count scanner,Counted,EV ballots scanned at central count
+213,11/02/2026,11:18:43 AM,EV,327,E0055,E0055-Travis County Early Vote Center - 3,221,3,Central count scanner,Counted,EV ballots scanned at central count
+214,11/02/2026,11:18:48 AM,EV,321,E0038,E0038-Travis County Early Vote Center - 3,222,3,Central count scanner,Counted,EV ballots scanned at central count
+215,11/02/2026,11:18:52 AM,EV,361,E0042,E0042-Travis County Early Vote Center - 3,223,3,Central count scanner,Counted,EV ballots scanned at central count
+216,11/02/2026,11:18:56 AM,EV,207,E0059,E0059-Travis County Early Vote Center - 3,224,3,Central count scanner,Counted,EV ballots scanned at central count
+217,11/02/2026,11:19:00 AM,EV,331,E0057,E0057-Travis County Early Vote Center - 3,225,3,Central count scanner,Counted,EV ballots scanned at central count
+218,11/02/2026,11:19:04 AM,EV,407,E0041,E0041-Travis County Early Vote Center - 3,226,3,Central count scanner,Counted,EV ballots scanned at central count
+219,11/02/2026,11:19:09 AM,EV,322,E0031,E0031-Travis County Early Vote Center - 3,227,3,Central count scanner,Counted,EV ballots scanned at central count
+220,11/02/2026,11:19:13 AM,EV,248,E0036,E0036-Travis County Early Vote Center - 3,228,3,Central count scanner,Counted,EV ballots scanned at central count
+221,11/02/2026,11:19:16 AM,EV,244,A0082,A0082-Travis County Early Vote Center - 2,229,2,Central count scanner,Counted,EV ballots scanned at central count
+222,11/02/2026,11:19:16 AM,EV,336,E0051,E0051-Travis County Early Vote Center - 3,230,3,Central count scanner,Counted,EV ballots scanned at central count
+223,11/02/2026,11:19:20 AM,EV,52,E0070,E0070-Travis County Early Vote Center - 3,231,3,Central count scanner,Counted,EV ballots scanned at central count
+224,11/02/2026,11:19:21 AM,EV,246,A0069,A0069-Travis County Early Vote Center - 2,232,2,Central count scanner,Counted,EV ballots scanned at central count
+225,11/02/2026,11:19:23 AM,EV,364,E0067,E0067-Travis County Early Vote Center - 3,233,3,Central count scanner,Counted,EV ballots scanned at central count
+226,11/02/2026,11:19:27 AM,EV,391,A0088,A0088-Travis County Early Vote Center - 2,234,2,Central count scanner,Counted,EV ballots scanned at central count
+227,11/02/2026,11:19:27 AM,EV,361,E0048,E0048-Travis County Early Vote Center - 3,235,3,Central count scanner,Counted,EV ballots scanned at central count
+228,11/02/2026,11:19:32 AM,EV,334,E0040,E0040-Travis County Early Vote Center - 3,236,3,Central count scanner,Counted,EV ballots scanned at central count
+229,11/02/2026,11:19:33 AM,EV,217,A0076,A0076-Travis County Early Vote Center - 2,237,2,Central count scanner,Counted,EV ballots scanned at central count
+230,11/02/2026,11:19:36 AM,EV,312,E0039,E0039-Travis County Early Vote Center - 3,238,3,Central count scanner,Counted,EV ballots scanned at central count
+231,11/02/2026,11:19:38 AM,EV,379,A0064,A0064-Travis County Early Vote Center - 2,239,2,Central count scanner,Counted,EV ballots scanned at central count
+232,11/02/2026,11:19:40 AM,EV,307,E0037,E0037-Travis County Early Vote Center - 3,240,3,Central count scanner,Counted,EV ballots scanned at central count
+233,11/02/2026,11:19:44 AM,EV,347,E0065,E0065-Travis County Early Vote Center - 3,241,3,Central count scanner,Counted,EV ballots scanned at central count
+234,11/02/2026,11:19:44 AM,EV,406,A0073,A0073-Travis County Early Vote Center - 2,242,2,Central count scanner,Counted,EV ballots scanned at central count
+235,11/02/2026,11:19:48 AM,EV,377,E0069,E0069-Travis County Early Vote Center - 3,243,3,Central count scanner,Counted,EV ballots scanned at central count
+236,11/02/2026,11:19:50 AM,EV,253,A0066,A0066-Travis County Early Vote Center - 2,244,2,Central count scanner,Counted,EV ballots scanned at central count
+237,11/02/2026,11:19:53 AM,EV,434,E0035,E0035-Travis County Early Vote Center - 3,245,3,Central count scanner,Counted,EV ballots scanned at central count
+238,11/02/2026,11:19:55 AM,EV,309,A0091,A0091-Travis County Early Vote Center - 2,246,2,Central count scanner,Counted,EV ballots scanned at central count
+239,11/02/2026,11:19:57 AM,EV,285,E0064,E0064-Travis County Early Vote Center - 3,247,3,Central count scanner,Counted,EV ballots scanned at central count
+240,11/02/2026,11:20:01 AM,EV,306,A0090,A0090-Travis County Early Vote Center - 2,248,2,Central count scanner,Counted,EV ballots scanned at central count
+241,11/02/2026,11:20:01 AM,EV,1,E0044,E0044-Travis County Early Vote Center - 3,249,3,Central count scanner,Counted,EV ballots scanned at central count
+242,11/02/2026,11:20:07 AM,EV,246,A0065,A0065-Travis County Early Vote Center - 2,250,2,Central count scanner,Counted,EV ballots scanned at central count
+243,11/02/2026,11:20:12 AM,EV,1,A0063,A0063-Travis County Early Vote Center - 2,251,2,Central count scanner,Counted,EV ballots scanned at central count
+244,11/02/2026,11:20:15 AM,EV,201,A0070,A0070-Travis County Early Vote Center - 2,252,2,Central count scanner,Counted,EV ballots scanned at central count
+245,11/02/2026,11:20:20 AM,EV,435,A0067,A0067-Travis County Early Vote Center - 2,253,2,Central count scanner,Counted,EV ballots scanned at central count
+246,11/02/2026,11:20:27 AM,EV,418,A0087,A0087-Travis County Early Vote Center - 2,254,2,Central count scanner,Counted,EV ballots scanned at central count
+247,11/02/2026,11:20:34 AM,EV,360,A0080,A0080-Travis County Early Vote Center - 2,255,2,Central count scanner,Counted,EV ballots scanned at central count
+248,11/02/2026,11:20:40 AM,EV,318,A0075,A0075-Travis County Early Vote Center - 2,256,2,Central count scanner,Counted,EV ballots scanned at central count
+249,11/02/2026,11:20:45 AM,EV,388,A0077,A0077-Travis County Early Vote Center - 2,257,2,Central count scanner,Counted,EV ballots scanned at central count
+250,11/02/2026,11:20:51 AM,EV,109,A0062,A0062-Travis County Early Vote Center - 2,258,2,Central count scanner,Counted,EV ballots scanned at central count
+251,11/02/2026,11:20:56 AM,EV,426,A0060,A0060-Travis County Early Vote Center - 2,259,2,Central count scanner,Counted,EV ballots scanned at central count
+252,11/02/2026,11:21:02 AM,EV,365,A0040,A0040-Travis County Early Vote Center - 2,260,2,Central count scanner,Counted,EV ballots scanned at central count
+253,11/02/2026,11:21:02 AM,EV,446,A0072,A0072-Travis County Early Vote Center - 2,261,2,Central count scanner,Counted,EV ballots scanned at central count
+254,11/02/2026,11:21:06 AM,EV,2,A0047,A0047-Travis County Early Vote Center - 2,262,2,Central count scanner,Counted,EV ballots scanned at central count
+255,11/02/2026,11:21:09 AM,EV,190,A0056,A0056-Travis County Early Vote Center - 2,263,2,Central count scanner,Counted,EV ballots scanned at central count
+256,11/02/2026,11:21:09 AM,EV,469,A0074,A0074-Travis County Early Vote Center - 2,264,2,Central count scanner,Counted,EV ballots scanned at central count
+257,11/02/2026,11:21:13 AM,EV,175,A0031,A0031-Travis County Early Vote Center - 2,265,2,Central count scanner,Counted,EV ballots scanned at central count
+258,11/02/2026,11:21:16 AM,EV,236,A0084,A0084-Travis County Early Vote Center - 2,266,2,Central count scanner,Counted,EV ballots scanned at central count
+259,11/02/2026,11:21:17 AM,EV,227,A0050,A0050-Travis County Early Vote Center - 2,267,2,Central count scanner,Counted,EV ballots scanned at central count
+260,11/02/2026,11:21:21 AM,EV,352,A0035,A0035-Travis County Early Vote Center - 2,268,2,Central count scanner,Counted,EV ballots scanned at central count
+261,11/02/2026,11:21:21 AM,EV,373,A0071,A0071-Travis County Early Vote Center - 2,269,2,Central count scanner,Counted,EV ballots scanned at central count
+262,11/02/2026,11:21:26 AM,EV,1,A0034,A0034-Travis County Early Vote Center - 2,270,2,Central count scanner,Counted,EV ballots scanned at central count
+263,11/02/2026,11:21:27 AM,EV,1,A0086,A0086-Travis County Early Vote Center - 2,271,2,Central count scanner,Counted,EV ballots scanned at central count
+264,11/02/2026,11:21:29 AM,EV,402,A0046,A0046-Travis County Early Vote Center - 2,272,2,Central count scanner,Counted,EV ballots scanned at central count
+265,11/02/2026,11:21:31 AM,EV,373,A0083,A0083-Travis County Early Vote Center - 2,273,2,Central count scanner,Counted,EV ballots scanned at central count
+266,11/02/2026,11:21:34 AM,EV,217,A0042,A0042-Travis County Early Vote Center - 2,274,2,Central count scanner,Counted,EV ballots scanned at central count
+267,11/02/2026,11:21:37 AM,EV,373,A0089,A0089-Travis County Early Vote Center - 2,275,2,Central count scanner,Counted,EV ballots scanned at central count
+268,11/02/2026,11:21:38 AM,EV,359,A0054,A0054-Travis County Early Vote Center - 2,276,2,Central count scanner,Counted,EV ballots scanned at central count
+269,11/02/2026,11:21:43 AM,EV,294,A0061,A0061-Travis County Early Vote Center - 2,277,2,Central count scanner,Counted,EV ballots scanned at central count
+270,11/02/2026,11:21:43 AM,EV,146,A0039,A0039-Travis County Early Vote Center - 2,278,2,Central count scanner,Counted,EV ballots scanned at central count
+271,11/02/2026,11:21:47 AM,EV,250,A0049,A0049-Travis County Early Vote Center - 2,279,2,Central count scanner,Counted,EV ballots scanned at central count
+272,11/02/2026,11:21:49 AM,EV,237,A0085,A0085-Travis County Early Vote Center - 2,280,2,Central count scanner,Counted,EV ballots scanned at central count
+273,11/02/2026,11:21:51 AM,EV,285,A0030,A0030-Travis County Early Vote Center - 2,281,2,Central count scanner,Counted,EV ballots scanned at central count
+274,11/02/2026,11:21:54 AM,EV,440,A0078,A0078-Travis County Early Vote Center - 2,282,2,Central count scanner,Counted,EV ballots scanned at central count
+275,11/02/2026,11:21:56 AM,EV,362,A0029,A0029-Travis County Early Vote Center - 2,283,2,Central count scanner,Counted,EV ballots scanned at central count
+276,11/02/2026,11:22:00 AM,EV,180,A0081,A0081-Travis County Early Vote Center - 2,284,2,Central count scanner,Counted,EV ballots scanned at central count
+277,11/02/2026,11:22:01 AM,EV,411,A0053,A0053-Travis County Early Vote Center - 2,285,2,Central count scanner,Counted,EV ballots scanned at central count
+278,11/02/2026,11:22:06 AM,EV,309,A0079,A0079-Travis County Early Vote Center - 2,286,2,Central count scanner,Counted,EV ballots scanned at central count
+279,11/02/2026,11:22:07 AM,EV,198,A0041,A0041-Travis County Early Vote Center - 2,287,2,Central count scanner,Counted,EV ballots scanned at central count
+280,11/02/2026,11:22:11 AM,EV,291,A0044,A0044-Travis County Early Vote Center - 2,288,2,Central count scanner,Counted,EV ballots scanned at central count
+281,11/02/2026,11:22:11 AM,EV,2,A0068,A0068-Travis County Early Vote Center - 2,289,2,Central count scanner,Counted,EV ballots scanned at central count
+282,11/02/2026,11:22:16 AM,EV,343,A0055,A0055-Travis County Early Vote Center - 2,290,2,Central count scanner,Counted,EV ballots scanned at central count
+283,11/02/2026,11:22:21 AM,EV,242,A0051,A0051-Travis County Early Vote Center - 2,291,2,Central count scanner,Counted,EV ballots scanned at central count
+284,11/02/2026,11:22:25 AM,EV,348,A0052,A0052-Travis County Early Vote Center - 2,292,2,Central count scanner,Counted,EV ballots scanned at central count
+285,11/02/2026,11:22:31 AM,EV,321,A0033,A0033-Travis County Early Vote Center - 2,293,2,Central count scanner,Counted,EV ballots scanned at central count
+286,11/02/2026,11:22:36 AM,EV,305,A0038,A0038-Travis County Early Vote Center - 2,294,2,Central count scanner,Counted,EV ballots scanned at central count
+287,11/02/2026,11:22:40 AM,EV,238,A0048,A0048-Travis County Early Vote Center - 2,295,2,Central count scanner,Counted,EV ballots scanned at central count
+288,11/02/2026,11:22:45 AM,EV,446,A0059,A0059-Travis County Early Vote Center - 2,296,2,Central count scanner,Counted,EV ballots scanned at central count
+289,11/02/2026,11:22:50 AM,EV,207,A0045,A0045-Travis County Early Vote Center - 2,297,2,Central count scanner,Counted,EV ballots scanned at central count
+290,11/02/2026,11:22:55 AM,EV,350,A0057,A0057-Travis County Early Vote Center - 2,298,2,Central count scanner,Counted,EV ballots scanned at central count
+291,11/02/2026,11:23:00 AM,EV,399,A0036,A0036-Travis County Early Vote Center - 2,299,2,Central count scanner,Counted,EV ballots scanned at central count
+292,11/02/2026,11:23:05 AM,EV,298,A0043,A0043-Travis County Early Vote Center - 2,300,2,Central count scanner,Counted,EV ballots scanned at central count
+293,11/02/2026,11:23:10 AM,EV,371,A0058,A0058-Travis County Early Vote Center - 2,301,2,Central count scanner,Counted,EV ballots scanned at central count
+294,11/02/2026,11:23:15 AM,EV,299,A0037,A0037-Travis County Early Vote Center - 2,302,2,Central count scanner,Counted,EV ballots scanned at central count
+295,11/02/2026,11:23:20 AM,EV,444,A0032,A0032-Travis County Early Vote Center - 2,303,2,Central count scanner,Counted,EV ballots scanned at central count
+296,11/03/2026,02:15:39 PM,EV,107,W0001,W0001-Travis County Early Vote Center - 1,306,1,Central count scanner,Counted,"Emergency-slot ballots from Ben Hur Shrine Center (EV9), scanned at central count"
+297,11/03/2026,03:32:22 PM,BBM,74,Z0043,Z0043-Vote By Mail - 3,307,3,Central count scanner,Counted,
+298,11/03/2026,03:32:26 PM,BBM,100,Z0042,Z0042-Vote By Mail - 3,308,3,Central count scanner,Counted,
+299,11/03/2026,03:33:22 PM,BBM,48,Q0030,Q0030-Vote By Mail - 1,309,1,Central count scanner,Counted,
+300,11/03/2026,03:33:26 PM,BBM,274,Q0029,Q0029-Vote By Mail - 1,310,1,Central count scanner,Counted,
+301,11/03/2026,03:33:54 PM,BBM,92,A0040,A0040-Vote By Mail - 2,311,2,Central count scanner,Counted,
+302,11/03/2026,03:33:59 PM,BBM,108,A0042,A0042-Vote By Mail - 2,312,2,Central count scanner,Counted,
+303,11/03/2026,03:34:05 PM,BBM,73,A0039,A0039-Vote By Mail - 2,313,2,Central count scanner,Counted,
+304,11/03/2026,03:34:08 PM,BBM,89,A0041,A0041-Vote By Mail - 2,314,2,Central count scanner,Counted,
+305,11/03/2026,03:34:13 PM,BBM,82,A0044,A0044-Vote By Mail - 2,315,2,Central count scanner,Counted,
+306,11/03/2026,03:34:19 PM,BBM,103,A0038,A0038-Vote By Mail - 2,316,2,Central count scanner,Counted,
+307,11/03/2026,03:34:22 PM,BBM,93,A0043,A0043-Vote By Mail - 2,317,2,Central count scanner,Counted,
+308,11/03/2026,03:34:47 PM,BBM,0,Z0047,Z0047-Vote By Mail - 3,318,3,Central count scanner,Counted,Batch of 0 ballots
+309,11/03/2026,03:34:51 PM,BBM,139,Z0045,Z0045-Vote By Mail - 3,319,3,Central count scanner,Counted,
+310,11/03/2026,03:34:57 PM,BBM,36,Z0046,Z0046-Vote By Mail - 3,320,3,Central count scanner,Counted,
+311,11/03/2026,03:35:00 PM,BBM,71,Z0044,Z0044-Vote By Mail - 3,321,3,Central count scanner,Counted,
+312,11/03/2026,03:35:25 PM,BBM,170,Q0031,Q0031-Vote By Mail - 1,322,1,Central count scanner,Counted,
+313,11/03/2026,03:35:50 PM,BBM,2,B0032,B0032-Vote By Mail - 5,323,5,Central count scanner,Counted,
+314,11/03/2026,03:35:53 PM,BBM,150,B0031,B0031-Vote By Mail - 5,324,5,Central count scanner,Counted,
+315,11/03/2026,03:36:01 PM,BBM,157,B0028,B0028-Vote By Mail - 5,325,5,Central count scanner,Counted,
+316,11/03/2026,03:36:09 PM,BBM,244,B0030,B0030-Vote By Mail - 5,326,5,Central count scanner,Counted,
+317,11/03/2026,03:36:17 PM,BBM,193,B0029,B0029-Vote By Mail - 5,327,5,Central count scanner,Counted,
+318,11/03/2026,03:36:49 PM,BBM,84,A0047,A0047-Vote By Mail - 2,328,2,Central count scanner,Counted,
+319,11/03/2026,03:36:55 PM,BBM,71,A0050,A0050-Vote By Mail - 2,329,2,Central count scanner,Counted,
+320,11/03/2026,03:37:00 PM,BBM,44,A0046,A0046-Vote By Mail - 2,330,2,Central count scanner,Counted,
+321,11/03/2026,03:37:04 PM,BBM,98,A0049,A0049-Vote By Mail - 2,331,2,Central count scanner,Counted,
+322,11/03/2026,03:37:10 PM,BBM,73,A0051,A0051-Vote By Mail - 2,332,2,Central count scanner,Counted,
+323,11/03/2026,03:37:15 PM,BBM,152,A0052,A0052-Vote By Mail - 2,333,2,Central count scanner,Counted,
+324,11/03/2026,03:37:23 PM,BBM,145,A0048,A0048-Vote By Mail - 2,334,2,Central count scanner,Counted,
+325,11/03/2026,03:37:30 PM,BBM,91,A0045,A0045-Vote By Mail - 2,335,2,Central count scanner,Counted,
+326,11/03/2026,03:38:05 PM,BBM,93,Z0050,Z0050-Vote By Mail - 3,336,3,Central count scanner,Counted,
+327,11/03/2026,03:38:11 PM,BBM,93,Z0051,Z0051-Vote By Mail - 3,337,3,Central count scanner,Counted,
+328,11/03/2026,03:38:17 PM,BBM,70,Z0053,Z0053-Vote By Mail - 3,338,3,Central count scanner,Counted,
+329,11/03/2026,03:38:22 PM,BBM,93,Z0049,Z0049-Vote By Mail - 3,339,3,Central count scanner,Counted,
+330,11/03/2026,03:38:28 PM,BBM,83,Z0055,Z0055-Vote By Mail - 3,340,3,Central count scanner,Counted,
+331,11/03/2026,03:38:34 PM,BBM,63,Z0048,Z0048-Vote By Mail - 3,341,3,Central count scanner,Counted,
+332,11/03/2026,03:38:39 PM,BBM,0,Z0052,Z0052-Vote By Mail - 3,342,3,Central count scanner,Counted,Batch of 0 ballots
+333,11/03/2026,03:38:42 PM,BBM,77,Z0054,Z0054-Vote By Mail - 3,343,3,Central count scanner,Counted,
+334,11/03/2026,03:38:48 PM,BBM,123,Z0056,Z0056-Vote By Mail - 3,344,3,Central count scanner,Counted,
+335,11/03/2026,03:39:18 PM,Limited,67,W0015,W0015-Travis County Early Vote Center - 1,345,1,Central count scanner,Counted,
+336,11/03/2026,03:39:22 PM,Limited,28,W0005,W0005-Travis County Early Vote Center - 1,346,1,Central count scanner,Counted,
+337,11/03/2026,03:39:24 PM,Limited,57,W0012,W0012-Travis County Early Vote Center - 1,347,1,Central count scanner,Counted,
+338,11/03/2026,03:39:27 PM,Limited,49,W0014,W0014-Travis County Early Vote Center - 1,348,1,Central count scanner,Counted,
+339,11/03/2026,03:39:30 PM,Limited,33,W0008,W0008-Travis County Early Vote Center - 1,349,1,Central count scanner,Counted,
+340,11/03/2026,03:39:32 PM,Limited,54,W0013,W0013-Travis County Early Vote Center - 1,350,1,Central count scanner,Counted,
+341,11/03/2026,03:39:35 PM,Limited,33,W0009,W0009-Travis County Early Vote Center - 1,351,1,Central count scanner,Counted,
+342,11/03/2026,03:39:37 PM,Limited,14,W0002,W0002-Travis County Early Vote Center - 1,352,1,Central count scanner,Counted,
+343,11/03/2026,03:39:39 PM,Limited,33,W0010,W0010-Travis County Early Vote Center - 1,353,1,Central count scanner,Counted,
+344,11/03/2026,03:39:41 PM,Limited,37,W0007,W0007-Travis County Early Vote Center - 1,354,1,Central count scanner,Counted,
+345,11/03/2026,03:39:44 PM,Limited,42,W0003,W0003-Travis County Early Vote Center - 1,355,1,Central count scanner,Counted,
+346,11/03/2026,03:39:47 PM,Limited,29,W0011,W0011-Travis County Early Vote Center - 1,356,1,Central count scanner,Counted,
+347,11/03/2026,03:39:49 PM,Limited,27,W0006,W0006-Travis County Early Vote Center - 1,357,1,Central count scanner,Counted,
+348,11/03/2026,03:39:51 PM,Limited,37,W0004,W0004-Travis County Early Vote Center - 1,358,1,Central count scanner,Counted,
+349,11/03/2026,03:40:11 PM,Limited,8,W0016,W0016-Travis County Early Vote Center - 1,359,1,Central count scanner,Counted,
+350,11/03/2026,03:40:12 PM,Limited,60,W0018,W0018-Travis County Early Vote Center - 1,360,1,Central count scanner,Counted,
+351,11/03/2026,03:40:16 PM,Limited,75,W0019,W0019-Travis County Early Vote Center - 1,361,1,Central count scanner,Counted,
+352,11/03/2026,03:40:20 PM,Limited,27,W0017,W0017-Travis County Early Vote Center - 1,362,1,Central count scanner,Counted,
+353,11/03/2026,03:40:22 PM,Limited,73,W0020,W0020-Travis County Early Vote Center - 1,363,1,Central count scanner,Counted,
+354,11/03/2026,03:42:15 PM,BBM,50,A0020,A0020-Vote By Mail - 2,364,2,Central count scanner,Counted,
+355,11/03/2026,03:42:19 PM,BBM,146,A0025,A0025-Vote By Mail - 2,365,2,Central count scanner,Counted,
+356,11/03/2026,03:42:25 PM,BBM,121,A0027,A0027-Vote By Mail - 2,366,2,Central count scanner,Counted,
+357,11/03/2026,03:42:30 PM,BBM,98,A0022,A0022-Vote By Mail - 2,367,2,Central count scanner,Counted,
+358,11/03/2026,03:42:34 PM,BBM,34,A0024,A0024-Vote By Mail - 2,368,2,Central count scanner,Counted,
+359,11/03/2026,03:42:37 PM,BBM,115,A0023,A0023-Vote By Mail - 2,369,2,Central count scanner,Counted,
+360,11/03/2026,03:42:41 PM,BBM,48,A0028,A0028-Vote By Mail - 2,370,2,Central count scanner,Counted,
+361,11/03/2026,03:42:44 PM,BBM,9,A0019,A0019-Vote By Mail - 2,371,2,Central count scanner,Counted,
+362,11/03/2026,03:42:46 PM,BBM,42,A0021,A0021-Vote By Mail - 2,372,2,Central count scanner,Counted,
+363,11/03/2026,03:42:49 PM,BBM,71,A0026,A0026-Vote By Mail - 2,373,2,Central count scanner,Counted,
+364,11/03/2026,03:43:26 PM,BBM,96,A0031,A0031-Vote By Mail - 2,374,2,Central count scanner,Counted,
+365,11/03/2026,03:43:30 PM,BBM,72,A0035,A0035-Vote By Mail - 2,375,2,Central count scanner,Counted,
+366,11/03/2026,03:43:35 PM,BBM,121,A0034,A0034-Vote By Mail - 2,376,2,Central count scanner,Counted,
+367,11/03/2026,03:43:40 PM,BBM,97,A0030,A0030-Vote By Mail - 2,377,2,Central count scanner,Counted,
+368,11/03/2026,03:43:45 PM,BBM,108,A0029,A0029-Vote By Mail - 2,378,2,Central count scanner,Counted,
+369,11/03/2026,03:43:50 PM,BBM,1,A0033,A0033-Vote By Mail - 2,379,2,Central count scanner,Counted,
+370,11/03/2026,03:43:52 PM,BBM,1,A0036,A0036-Vote By Mail - 2,380,2,Central count scanner,Counted,
+371,11/03/2026,03:43:55 PM,BBM,99,A0037,A0037-Vote By Mail - 2,381,2,Central count scanner,Counted,
+372,11/03/2026,03:44:00 PM,BBM,144,A0032,A0032-Vote By Mail - 2,382,2,Central count scanner,Counted,
+373,11/03/2026,03:48:21 PM,BBM,3,E0027,E0027-Vote By Mail - 4,383,4,Central count scanner,Counted,
+374,11/03/2026,03:48:25 PM,BBM,237,E0018,E0018-Vote By Mail - 4,384,4,Central count scanner,Counted,
+375,11/03/2026,03:48:33 PM,BBM,74,E0026,E0026-Vote By Mail - 4,385,4,Central count scanner,Counted,
+376,11/03/2026,03:48:38 PM,BBM,140,E0021,E0021-Vote By Mail - 4,386,4,Central count scanner,Counted,
+377,11/03/2026,03:48:45 PM,BBM,136,E0024,E0024-Vote By Mail - 4,387,4,Central count scanner,Counted,
+378,11/03/2026,03:48:51 PM,BBM,96,E0017,E0017-Vote By Mail - 4,388,4,Central count scanner,Counted,
+379,11/03/2026,03:48:55 PM,BBM,100,E0019,E0019-Vote By Mail - 4,389,4,Central count scanner,Counted,
+380,11/03/2026,03:48:59 PM,BBM,0,E0020,E0020-Vote By Mail - 4,390,4,Central count scanner,Counted,Batch of 0 ballots
+381,11/03/2026,03:49:02 PM,BBM,31,E0023,E0023-Vote By Mail - 4,391,4,Central count scanner,Counted,
+382,11/03/2026,03:49:04 PM,BBM,1,E0022,E0022-Vote By Mail - 4,392,4,Central count scanner,Counted,
+383,11/03/2026,03:49:06 PM,BBM,2,E0025,E0025-Vote By Mail - 4,393,4,Central count scanner,Counted,
+384,11/03/2026,03:49:34 PM,BBM,145,B0026,B0026-Vote By Mail - 5,394,5,Central count scanner,Counted,
+385,11/03/2026,03:49:39 PM,BBM,121,B0022,B0022-Vote By Mail - 5,395,5,Central count scanner,Counted,
+386,11/03/2026,03:49:43 PM,BBM,2,B0027,B0027-Vote By Mail - 5,396,5,Central count scanner,Counted,
+387,11/03/2026,03:49:46 PM,BBM,101,B0024,B0024-Vote By Mail - 5,397,5,Central count scanner,Counted,
+388,11/03/2026,03:49:51 PM,BBM,147,B0023,B0023-Vote By Mail - 5,398,5,Central count scanner,Counted,
+389,11/03/2026,03:49:58 PM,BBM,198,B0025,B0025-Vote By Mail - 5,399,5,Central count scanner,Counted,
+390,11/03/2026,03:50:41 PM,BBM,1,B0018,B0018-Vote By Mail - 5,400,5,Central count scanner,Counted,
+391,11/03/2026,03:50:42 PM,BBM,4,B0011,B0011-Vote By Mail - 5,401,5,Central count scanner,Counted,
+392,11/03/2026,03:50:44 PM,BBM,70,B0012,B0012-Vote By Mail - 5,402,5,Central count scanner,Counted,
+393,11/03/2026,03:50:47 PM,BBM,56,B0015,B0015-Vote By Mail - 5,403,5,Central count scanner,Counted,
+394,11/03/2026,03:50:50 PM,BBM,1,B0021,B0021-Vote By Mail - 5,404,5,Central count scanner,Counted,
+395,11/03/2026,03:50:51 PM,BBM,1,B0020,B0020-Vote By Mail - 5,405,5,Central count scanner,Counted,
+396,11/03/2026,03:50:54 PM,BBM,124,B0016,B0016-Vote By Mail - 5,406,5,Central count scanner,Counted,
+397,11/03/2026,03:50:59 PM,BBM,117,B0017,B0017-Vote By Mail - 5,407,5,Central count scanner,Counted,
+398,11/03/2026,03:51:04 PM,BBM,167,B0019,B0019-Vote By Mail - 5,408,5,Central count scanner,Counted,
+399,11/03/2026,03:51:07 PM,BBM,59,B0014,B0014-Vote By Mail - 5,409,5,Central count scanner,Counted,
+400,11/03/2026,03:51:10 PM,BBM,57,B0013,B0013-Vote By Mail - 5,410,5,Central count scanner,Counted,
+401,11/03/2026,03:51:42 PM,BBM,52,Z0036,Z0036-Vote By Mail - 3,411,3,Central count scanner,Counted,
+402,11/03/2026,03:51:46 PM,BBM,70,Z0032,Z0032-Vote By Mail - 3,412,3,Central count scanner,Counted,
+403,11/03/2026,03:51:51 PM,BBM,47,Z0037,Z0037-Vote By Mail - 3,413,3,Central count scanner,Counted,
+404,11/03/2026,03:51:55 PM,BBM,87,Z0031,Z0031-Vote By Mail - 3,414,3,Central count scanner,Counted,
+405,11/03/2026,03:51:58 PM,BBM,84,Z0035,Z0035-Vote By Mail - 3,415,3,Central count scanner,Counted,
+406,11/03/2026,03:52:02 PM,BBM,50,Z0039,Z0039-Vote By Mail - 3,416,3,Central count scanner,Counted,
+407,11/03/2026,03:52:06 PM,BBM,62,Z0040,Z0040-Vote By Mail - 3,417,3,Central count scanner,Counted,
+408,11/03/2026,03:52:10 PM,BBM,56,Z0034,Z0034-Vote By Mail - 3,418,3,Central count scanner,Counted,
+409,11/03/2026,03:52:14 PM,BBM,59,Z0038,Z0038-Vote By Mail - 3,419,3,Central count scanner,Counted,
+410,11/03/2026,03:52:17 PM,BBM,74,Z0033,Z0033-Vote By Mail - 3,420,3,Central count scanner,Counted,
+411,11/03/2026,03:52:22 PM,BBM,50,Z0041,Z0041-Vote By Mail - 3,421,3,Central count scanner,Counted,
+412,11/03/2026,03:52:43 PM,BBM,4,Q0028,Q0028-Vote By Mail - 1,422,1,Central count scanner,Counted,
+413,11/03/2026,03:52:47 PM,BBM,231,Q0025,Q0025-Vote By Mail - 1,423,1,Central count scanner,Counted,
+414,11/03/2026,03:52:54 PM,BBM,95,Q0023,Q0023-Vote By Mail - 1,424,1,Central count scanner,Counted,
+415,11/03/2026,03:52:58 PM,BBM,107,Q0027,Q0027-Vote By Mail - 1,425,1,Central count scanner,Counted,
+416,11/03/2026,03:53:03 PM,BBM,61,Q0024,Q0024-Vote By Mail - 1,426,1,Central count scanner,Counted,
+417,11/03/2026,03:53:06 PM,BBM,84,Q0026,Q0026-Vote By Mail - 1,427,1,Central count scanner,Counted,
+418,11/03/2026,03:53:30 PM,BBM,44,Z0026,Z0026-Vote By Mail - 3,428,3,Central count scanner,Counted,
+419,11/03/2026,03:53:34 PM,BBM,74,Z0023,Z0023-Vote By Mail - 3,429,3,Central count scanner,Counted,
+420,11/03/2026,03:53:37 PM,BBM,51,Z0028,Z0028-Vote By Mail - 3,430,3,Central count scanner,Counted,
+421,11/03/2026,03:53:41 PM,BBM,47,Z0025,Z0025-Vote By Mail - 3,431,3,Central count scanner,Counted,
+422,11/03/2026,03:53:44 PM,BBM,51,Z0027,Z0027-Vote By Mail - 3,432,3,Central count scanner,Counted,
+423,11/03/2026,03:53:47 PM,BBM,97,Z0021,Z0021-Vote By Mail - 3,433,3,Central count scanner,Counted,
+424,11/03/2026,03:53:50 PM,BBM,49,Z0030,Z0030-Vote By Mail - 3,434,3,Central count scanner,Counted,
+425,11/03/2026,03:53:53 PM,BBM,68,Z0022,Z0022-Vote By Mail - 3,435,3,Central count scanner,Counted,
+426,11/03/2026,03:53:56 PM,BBM,65,Z0024,Z0024-Vote By Mail - 3,436,3,Central count scanner,Counted,
+427,11/03/2026,03:54:00 PM,BBM,46,Z0029,Z0029-Vote By Mail - 3,437,3,Central count scanner,Counted,
+428,11/03/2026,03:54:24 PM,BBM,84,Q0021,Q0021-Vote By Mail - 1,438,1,Central count scanner,Counted,
+429,11/03/2026,03:54:28 PM,BBM,144,Q0022,Q0022-Vote By Mail - 1,439,1,Central count scanner,Counted,
+430,11/03/2026,03:54:33 PM,BBM,67,Q0018,Q0018-Vote By Mail - 1,440,1,Central count scanner,Counted,
+431,11/03/2026,03:54:35 PM,BBM,119,Q0017,Q0017-Vote By Mail - 1,441,1,Central count scanner,Counted,
+432,11/03/2026,03:54:38 PM,BBM,112,Q0019,Q0019-Vote By Mail - 1,442,1,Central count scanner,Counted,
+433,11/03/2026,03:54:42 PM,BBM,82,Q0020,Q0020-Vote By Mail - 1,443,1,Central count scanner,Counted,
+434,11/03/2026,03:55:09 PM,EV Prov,75,W0005,W0005-EV Provisional - 1,444,1,Central count scanner,Counted,
+435,11/03/2026,03:55:11 PM,EV Prov,84,W0001,W0001-EV Provisional - 1,445,1,Central count scanner,Counted,
+436,11/03/2026,03:55:13 PM,EV Prov,172,W0002,W0002-EV Provisional - 1,446,1,Central count scanner,Counted,
+437,11/03/2026,03:55:14 PM,EV Prov,37,W0003,W0003-EV Provisional - 1,447,1,Central count scanner,Counted,
+438,11/03/2026,03:55:16 PM,EV Prov,1,W0006,W0006-EV Provisional - 1,448,1,Central count scanner,Counted,
+439,11/03/2026,03:55:17 PM,EV Prov,1,W0004,W0004-EV Provisional - 1,449,1,Central count scanner,Counted,
+440,11/03/2026,10:30:22 PM,Limited,101,A0004,A0004-Travis County Early Vote Center - 2,450,2,Central count scanner,Counted,
+441,11/03/2026,10:30:24 PM,Limited,135,A0002,A0002-Travis County Early Vote Center - 2,451,2,Central count scanner,Counted,
+442,11/03/2026,10:30:28 PM,Limited,118,A0003,A0003-Travis County Early Vote Center - 2,452,2,Central count scanner,Counted,
+443,11/03/2026,10:30:31 PM,Limited,100,A0001,A0001-Travis County Early Vote Center - 2,453,2,Central count scanner,Counted,
+444,11/03/2026,10:31:34 PM,Limited,48,W0023,W0023-Travis County Early Vote Center - 1,454,1,Central count scanner,Counted,
+445,11/03/2026,10:31:37 PM,Limited,15,W0021,W0021-Travis County Early Vote Center - 1,455,1,Central count scanner,Counted,
+446,11/03/2026,10:31:39 PM,Limited,40,W0024,W0024-Travis County Early Vote Center - 1,456,1,Central count scanner,Counted,
+447,11/03/2026,10:31:42 PM,Limited,69,W0029,W0029-Travis County Early Vote Center - 1,457,1,Central count scanner,Counted,
+448,11/03/2026,10:31:46 PM,Limited,68,W0025,W0025-Travis County Early Vote Center - 1,458,1,Central count scanner,Counted,
+449,11/03/2026,10:31:51 PM,Limited,51,W0022,W0022-Travis County Early Vote Center - 1,459,1,Central count scanner,Counted,
+450,11/03/2026,10:31:54 PM,Limited,66,W0028,W0028-Travis County Early Vote Center - 1,460,1,Central count scanner,Counted,
+451,11/03/2026,10:31:59 PM,Limited,68,W0026,W0026-Travis County Early Vote Center - 1,461,1,Central count scanner,Counted,
+452,11/03/2026,10:32:04 PM,Limited,65,W0027,W0027-Travis County Early Vote Center - 1,462,1,Central count scanner,Counted,
+453,11/03/2026,10:32:30 PM,Limited,209,Q0012,Q0012-Travis County Early Vote Center - 5,463,5,Central count scanner,Counted,
+454,11/03/2026,10:32:35 PM,Limited,173,Q0011,Q0011-Travis County Early Vote Center - 5,464,5,Central count scanner,Counted,
+455,11/03/2026,10:32:40 PM,Limited,225,Q0010,Q0010-Travis County Early Vote Center - 5,465,5,Central count scanner,Counted,
+456,11/03/2026,10:32:45 PM,Limited,83,Q0009,Q0009-Travis County Early Vote Center - 5,466,5,Central count scanner,Counted,
+457,11/03/2026,10:33:08 PM,Limited,181,B0005,B0005-Travis County Early Vote Center - 3,467,3,Central count scanner,Counted,
+458,11/03/2026,10:33:12 PM,Limited,1,B0002,B0002-Travis County Early Vote Center - 3,468,3,Central count scanner,Counted,
+459,11/03/2026,10:33:14 PM,Limited,221,B0007,B0007-Travis County Early Vote Center - 3,469,3,Central count scanner,Counted,
+460,11/03/2026,10:33:20 PM,Limited,214,B0006,B0006-Travis County Early Vote Center - 3,470,3,Central count scanner,Counted,
+461,11/03/2026,10:33:26 PM,Limited,119,B0001,B0001-Travis County Early Vote Center - 3,471,3,Central count scanner,Counted,
+462,11/03/2026,10:33:30 PM,Limited,64,B0008,B0008-Travis County Early Vote Center - 3,472,3,Central count scanner,Counted,
+463,11/03/2026,10:33:31 PM,Limited,82,B0003,B0003-Travis County Early Vote Center - 3,473,3,Central count scanner,Counted,
+464,11/03/2026,10:33:35 PM,Limited,178,B0004,B0004-Travis County Early Vote Center - 3,474,3,Central count scanner,Counted,
+465,11/03/2026,10:34:33 PM,EV Prov,35,Z0006,Z0006-EV Provisional - 1,475,1,Central count scanner,Counted,
+466,11/03/2026,10:34:34 PM,EV Prov,149,Z0009,Z0009-EV Provisional - 1,476,1,Central count scanner,Counted,
+467,11/03/2026,10:34:37 PM,EV Prov,381,Z0010,Z0010-EV Provisional - 1,477,1,Central count scanner,Counted,
+468,11/03/2026,10:34:39 PM,EV Prov,1,Z0008,Z0008-EV Provisional - 1,478,1,Central count scanner,Counted,
+469,11/03/2026,10:34:41 PM,EV Prov,302,Z0007,Z0007-EV Provisional - 1,479,1,Central count scanner,Counted,
+470,11/03/2026,10:37:25 PM,BBM,201,E0029,E0029-Vote By Mail - 4,480,4,Central count scanner,Counted,
+471,11/03/2026,10:37:35 PM,BBM,9,E0028,E0028-Vote By Mail - 4,482,4,Central count scanner,Counted,
+472,11/03/2026,10:38:50 PM,BBM,19,F0006,F0006-Vote By Mail - 6,484,6,Central count scanner,Counted,
+473,11/03/2026,10:38:53 PM,BBM,225,F0009,F0009-Vote By Mail - 6,485,6,Central count scanner,Counted,
+474,11/03/2026,10:39:02 PM,BBM,171,F0002,F0002-Vote By Mail - 6,486,6,Central count scanner,Counted,
+475,11/03/2026,10:39:09 PM,BBM,96,F0001,F0001-Vote By Mail - 6,487,6,Central count scanner,Counted,
+476,11/03/2026,10:39:14 PM,BBM,192,F0014,F0014-Vote By Mail - 6,488,6,Central count scanner,Counted,
+477,11/03/2026,10:39:22 PM,BBM,124,F0012,F0012-Vote By Mail - 6,489,6,Central count scanner,Counted,
+478,11/03/2026,10:39:29 PM,BBM,301,F0005,F0005-Vote By Mail - 6,490,6,Central count scanner,Counted,
+479,11/03/2026,10:39:40 PM,BBM,190,F0004,F0004-Vote By Mail - 6,491,6,Central count scanner,Counted,
+480,11/03/2026,10:39:48 PM,BBM,184,F0007,F0007-Vote By Mail - 6,492,6,Central count scanner,Counted,
+481,11/03/2026,10:39:56 PM,BBM,99,F0016,F0016-Vote By Mail - 6,493,6,Central count scanner,Counted,
+482,11/03/2026,10:40:00 PM,BBM,13,F0003,F0003-Vote By Mail - 6,494,6,Central count scanner,Counted,
+483,11/03/2026,10:40:03 PM,BBM,157,F0011,F0011-Vote By Mail - 6,495,6,Central count scanner,Counted,
+484,11/03/2026,10:40:10 PM,BBM,130,F0010,F0010-Vote By Mail - 6,496,6,Central count scanner,Counted,
+485,11/03/2026,10:40:16 PM,BBM,154,F0013,F0013-Vote By Mail - 6,497,6,Central count scanner,Counted,
+486,11/03/2026,10:40:20 PM,BBM,175,F0008,F0008-Vote By Mail - 6,498,6,Central count scanner,Counted,
+487,11/03/2026,10:40:27 PM,BBM,150,F0015,F0015-Vote By Mail - 6,499,6,Central count scanner,Counted,
+488,11/03/2026,10:41:09 PM,BBM,96,A0006,A0006-Vote By Mail - 4,500,4,Central count scanner,Counted,
+489,11/03/2026,10:41:12 PM,BBM,93,A0004,A0004-Vote By Mail - 4,501,4,Central count scanner,Counted,
+490,11/03/2026,10:41:16 PM,BBM,130,A0005,A0005-Vote By Mail - 4,502,4,Central count scanner,Counted,
+491,11/03/2026,10:41:20 PM,BBM,1,A0007,A0007-Vote By Mail - 4,503,4,Central count scanner,Counted,
+492,11/03/2026,10:41:21 PM,BBM,107,A0002,A0002-Vote By Mail - 4,504,4,Central count scanner,Counted,
+493,11/03/2026,10:41:25 PM,BBM,121,A0003,A0003-Vote By Mail - 4,505,4,Central count scanner,Counted,
+494,11/03/2026,10:41:28 PM,BBM,93,A0001,A0001-Vote By Mail - 4,506,4,Central count scanner,Counted,
+495,11/03/2026,10:42:02 PM,BBM,65,Z0012,Z0012-Vote By Mail - 3,507,3,Central count scanner,Counted,
+496,11/03/2026,10:42:04 PM,BBM,51,Z0013,Z0013-Vote By Mail - 3,508,3,Central count scanner,Counted,
+497,11/03/2026,10:42:07 PM,BBM,72,Z0014,Z0014-Vote By Mail - 3,509,3,Central count scanner,Counted,
+498,11/03/2026,10:42:10 PM,BBM,58,Z0016,Z0016-Vote By Mail - 3,510,3,Central count scanner,Counted,
+499,11/03/2026,10:42:14 PM,BBM,52,Z0019,Z0019-Vote By Mail - 3,511,3,Central count scanner,Counted,
+500,11/03/2026,10:42:17 PM,BBM,49,Z0017,Z0017-Vote By Mail - 3,512,3,Central count scanner,Counted,
+501,11/03/2026,10:42:20 PM,BBM,64,Z0015,Z0015-Vote By Mail - 3,513,3,Central count scanner,Counted,
+502,11/03/2026,10:42:24 PM,BBM,61,Z0018,Z0018-Vote By Mail - 3,514,3,Central count scanner,Counted,
+503,11/03/2026,10:42:26 PM,BBM,27,Z0011,Z0011-Vote By Mail - 3,515,3,Central count scanner,Counted,
+504,11/03/2026,10:42:29 PM,BBM,77,Z0020,Z0020-Vote By Mail - 3,516,3,Central count scanner,Counted,
+505,11/03/2026,10:44:10 PM,BBM,174,B0007,B0007-Vote By Mail - 5,517,5,Central count scanner,Counted,
+506,11/03/2026,10:44:16 PM,BBM,98,B0008,B0008-Vote By Mail - 5,518,5,Central count scanner,Counted,
+507,11/03/2026,10:44:20 PM,BBM,76,B0009,B0009-Vote By Mail - 5,519,5,Central count scanner,Counted,
+508,11/03/2026,10:44:23 PM,BBM,123,B0010,B0010-Vote By Mail - 5,520,5,Central count scanner,Counted,
+509,11/03/2026,10:45:23 PM,ED,391,Media 178,Travis County Vote Center - 178,521,178,Polling place tabulator (DS200 media),Counted,
+510,11/03/2026,10:46:14 PM,BBM,156,B0005,B0005-Vote By Mail - 5,522,5,Central count scanner,Counted,
+511,11/03/2026,10:46:18 PM,ED,267,Media 76,Travis County Vote Center - 76,523,76,Polling place tabulator (DS200 media),Counted,
+512,11/03/2026,10:46:19 PM,BBM,56,B0002,B0002-Vote By Mail - 5,524,5,Central count scanner,Counted,
+513,11/03/2026,10:46:21 PM,BBM,1,B0006,B0006-Vote By Mail - 5,525,5,Central count scanner,Counted,
+514,11/03/2026,10:46:22 PM,BBM,139,B0001,B0001-Vote By Mail - 5,526,5,Central count scanner,Counted,
+515,11/03/2026,10:46:27 PM,BBM,138,B0003,B0003-Vote By Mail - 5,527,5,Central count scanner,Counted,
+516,11/03/2026,10:46:33 PM,BBM,223,B0004,B0004-Vote By Mail - 5,528,5,Central count scanner,Counted,
+517,11/03/2026,10:46:50 PM,ED,479,Media 63,Travis County Vote Center - 63,529,63,Polling place tabulator (DS200 media),Counted,
+518,11/03/2026,10:46:56 PM,BBM,100,A0012,A0012-Vote By Mail - 2,530,2,Central count scanner,Counted,
+519,11/03/2026,10:47:00 PM,BBM,122,A0016,A0016-Vote By Mail - 2,531,2,Central count scanner,Counted,
+520,11/03/2026,10:47:04 PM,BBM,102,A0018,A0018-Vote By Mail - 2,532,2,Central count scanner,Counted,
+521,11/03/2026,10:47:08 PM,BBM,118,A0011,A0011-Vote By Mail - 2,533,2,Central count scanner,Counted,
+522,11/03/2026,10:47:11 PM,BBM,159,A0014,A0014-Vote By Mail - 2,534,2,Central count scanner,Counted,
+523,11/03/2026,10:47:16 PM,BBM,2,A0015,A0015-Vote By Mail - 2,535,2,Central count scanner,Counted,
+524,11/03/2026,10:47:18 PM,BBM,90,A0017,A0017-Vote By Mail - 2,536,2,Central count scanner,Counted,
+525,11/03/2026,10:47:22 PM,BBM,104,A0013,A0013-Vote By Mail - 2,537,2,Central count scanner,Counted,
+526,11/03/2026,10:47:28 PM,ED,230,Media 83,Travis County Vote Center - 83,538,83,Polling place tabulator (DS200 media),Counted,
+527,11/03/2026,10:47:53 PM,BBM,70,A0006,A0006-Vote By Mail - 2,539,2,Central count scanner,Counted,
+528,11/03/2026,10:47:56 PM,BBM,48,A0008,A0008-Vote By Mail - 2,540,2,Central count scanner,Counted,
+529,11/03/2026,10:47:59 PM,BBM,127,A0004,A0004-Vote By Mail - 2,541,2,Central count scanner,Counted,
+530,11/03/2026,10:48:03 PM,BBM,106,A0005,A0005-Vote By Mail - 2,542,2,Central count scanner,Counted,
+531,11/03/2026,10:48:06 PM,BBM,1,A0007,A0007-Vote By Mail - 2,543,2,Central count scanner,Counted,
+532,11/03/2026,10:48:07 PM,BBM,8,A0010,A0010-Vote By Mail - 2,544,2,Central count scanner,Counted,
+533,11/03/2026,10:48:08 PM,BBM,48,A0009,A0009-Vote By Mail - 2,546,2,Central count scanner,Counted,
+534,11/03/2026,10:48:11 PM,BBM,92,A0002,A0002-Vote By Mail - 2,547,2,Central count scanner,Counted,
+535,11/03/2026,10:48:13 PM,ED,436,Media 116,Travis County Vote Center - 116,545,116,Polling place tabulator (DS200 media),Counted,
+536,11/03/2026,10:48:14 PM,BBM,74,A0003,A0003-Vote By Mail - 2,548,2,Central count scanner,Counted,
+537,11/03/2026,10:48:18 PM,BBM,156,A0001,A0001-Vote By Mail - 2,549,2,Central count scanner,Counted,
+538,11/03/2026,10:48:34 PM,BBM,124,Q0016,Q0016-Vote By Mail - 1,550,1,Central count scanner,Counted,
+539,11/03/2026,10:48:49 PM,ED,167,Media 138,Travis County Vote Center - 138,551,138,Polling place tabulator (DS200 media),Counted,
+540,11/03/2026,10:49:19 PM,BBM,97,E0002,E0002-Vote By Mail - 7,552,7,Central count scanner,Counted,
+541,11/03/2026,10:49:23 PM,BBM,78,E0006,E0006-Vote By Mail - 7,553,7,Central count scanner,Counted,
+542,11/03/2026,10:49:27 PM,BBM,109,E0004,E0004-Vote By Mail - 7,554,7,Central count scanner,Counted,
+543,11/03/2026,10:49:30 PM,BBM,3,E0007,E0007-Vote By Mail - 7,555,7,Central count scanner,Counted,
+544,11/03/2026,10:49:32 PM,BBM,91,E0005,E0005-Vote By Mail - 7,556,7,Central count scanner,Counted,
+545,11/03/2026,10:49:35 PM,BBM,136,E0001,E0001-Vote By Mail - 7,557,7,Central count scanner,Counted,
+546,11/03/2026,10:49:37 PM,BBM,114,E0003,E0003-Vote By Mail - 7,558,7,Central count scanner,Counted,
+547,11/03/2026,10:49:49 PM,ED,625,Media 20,Travis County Vote Center - 20,559,20,Polling place tabulator (DS200 media),Counted,
+548,11/03/2026,10:50:17 PM,BBM,185,B0002,B0002-Vote By Mail - 5,560,5,Central count scanner,Counted,
+549,11/03/2026,10:50:23 PM,BBM,275,B0001,B0001-Vote By Mail - 5,561,5,Central count scanner,Counted,
+550,11/03/2026,10:50:30 PM,BBM,52,B0003,B0003-Vote By Mail - 5,562,5,Central count scanner,Counted,
+551,11/03/2026,10:50:31 PM,BBM,112,B0004,B0004-Vote By Mail - 5,563,5,Central count scanner,Counted,
+552,11/03/2026,10:50:46 PM,ED,459,Media 41,Travis County Vote Center - 41,564,41,Polling place tabulator (DS200 media),Counted,
+553,11/03/2026,10:51:41 PM,ED,794,Media 105,Travis County Vote Center - 105,565,105,Polling place tabulator (DS200 media),Counted,
+554,11/03/2026,10:52:17 PM,ED,491,Media 144,Travis County Vote Center - 144,566,144,Polling place tabulator (DS200 media),Counted,
+555,11/03/2026,10:52:50 PM,ED,432,Media 49,Travis County Vote Center - 49,567,49,Polling place tabulator (DS200 media),Counted,
+556,11/03/2026,10:53:35 PM,ED,281,Media 160,Travis County Vote Center - 160,568,160,Polling place tabulator (DS200 media),Counted,
+557,11/03/2026,10:54:08 PM,ED,1098,Media 127,Travis County Vote Center - 127,569,127,Polling place tabulator (DS200 media),Counted,
+558,11/03/2026,10:54:50 PM,ED,130,Media 85,Travis County Vote Center - 85,570,85,Polling place tabulator (DS200 media),Counted,
+559,11/03/2026,10:55:19 PM,ED,181,Media 171,Travis County Vote Center - 171,571,171,Polling place tabulator (DS200 media),Counted,
+560,11/03/2026,10:55:56 PM,ED,653,Media 193,Travis County Vote Center - 193,572,193,Polling place tabulator (DS200 media),Counted,
+561,11/03/2026,10:56:01 PM,ED,269,Media 183,Travis County Vote Center - 183,573,183,Polling place tabulator (DS200 media),Counted,
+562,11/03/2026,10:56:29 PM,ED,109,Media 196,Travis County Vote Center - 196,574,196,Polling place tabulator (DS200 media),Counted,
+563,11/03/2026,10:56:38 PM,ED,577,Media 13,Travis County Vote Center - 13,575,13,Polling place tabulator (DS200 media),Counted,
+564,11/03/2026,10:56:58 PM,ED,481,Media 194,Travis County Vote Center - 194,576,194,Polling place tabulator (DS200 media),Counted,
+565,11/03/2026,10:57:09 PM,ED,257,Media 1,Travis County Vote Center - 1,577,1,Polling place tabulator (DS200 media),Counted,
+566,11/03/2026,10:57:32 PM,ED,358,Media 157,Travis County Vote Center - 157,578,157,Polling place tabulator (DS200 media),Counted,
+567,11/03/2026,10:57:41 PM,ED,333,Media 48,Travis County Vote Center - 48,579,48,Polling place tabulator (DS200 media),Counted,
+568,11/03/2026,10:58:15 PM,ED,339,Media 181,Travis County Vote Center - 181,580,181,Polling place tabulator (DS200 media),Counted,
+569,11/03/2026,10:58:16 PM,ED,401,Media 151,Travis County Vote Center - 151,581,151,Polling place tabulator (DS200 media),Counted,
+570,11/03/2026,10:58:51 PM,ED,263,Media 62,Travis County Vote Center - 62,582,62,Polling place tabulator (DS200 media),Counted,
+571,11/03/2026,10:58:53 PM,ED,381,Media 66,Travis County Vote Center - 66,583,66,Polling place tabulator (DS200 media),Counted,
+572,11/03/2026,10:59:29 PM,ED,151,Media 44,Travis County Vote Center - 44,584,44,Polling place tabulator (DS200 media),Counted,
+573,11/03/2026,10:59:37 PM,ED,420,Media 91,Travis County Vote Center - 91,585,91,Polling place tabulator (DS200 media),Counted,
+574,11/03/2026,10:59:56 PM,ED,502,Media 71,Travis County Vote Center - 71,586,71,Polling place tabulator (DS200 media),Counted,
+575,11/03/2026,11:00:12 PM,ED,238,Media 16,Travis County Vote Center - 16,587,16,Polling place tabulator (DS200 media),Counted,
+576,11/03/2026,11:00:32 PM,ED,619,Media 69,Travis County Vote Center - 69,588,69,Polling place tabulator (DS200 media),Counted,
+577,11/03/2026,11:00:53 PM,ED,666,Media 102,Travis County Vote Center - 102,589,102,Polling place tabulator (DS200 media),Counted,
+578,11/03/2026,11:01:05 PM,ED,565,Media 86,Travis County Vote Center - 86,590,86,Polling place tabulator (DS200 media),Counted,
+579,11/03/2026,11:01:26 PM,ED,186,Media 197,Travis County Vote Center - 197,591,197,Polling place tabulator (DS200 media),Counted,
+580,11/03/2026,11:01:43 PM,ED,468,Media 26,Travis County Vote Center - 26,592,26,Polling place tabulator (DS200 media),Counted,
+581,11/03/2026,11:01:58 PM,ED,198,Media 11,Travis County Vote Center - 11,593,11,Polling place tabulator (DS200 media),Counted,
+582,11/03/2026,11:02:15 PM,ED,209,Media 108,Travis County Vote Center - 108,594,108,Polling place tabulator (DS200 media),Counted,
+583,11/03/2026,11:02:31 PM,ED,503,Media 201,Travis County Vote Center - 201,595,201,Polling place tabulator (DS200 media),Counted,
+584,11/03/2026,11:02:43 PM,ED,491,Media 96,Travis County Vote Center - 96,596,96,Polling place tabulator (DS200 media),Counted,
+585,11/03/2026,11:03:05 PM,ED,720,Media 18,Travis County Vote Center - 18,597,18,Polling place tabulator (DS200 media),Counted,
+586,11/03/2026,11:03:18 PM,ED,267,Media 19,Travis County Vote Center - 19,598,19,Polling place tabulator (DS200 media),Counted,
+587,11/03/2026,11:04:04 PM,ED,394,Media 6,Travis County Vote Center - 6,599,6,Polling place tabulator (DS200 media),Counted,
+588,11/03/2026,11:04:04 PM,ED,597,Media 141,Travis County Vote Center - 141,600,141,Polling place tabulator (DS200 media),Counted,
+589,11/03/2026,11:04:33 PM,ED,167,Media 155,Travis County Vote Center - 155,601,155,Polling place tabulator (DS200 media),Counted,
+590,11/03/2026,11:04:42 PM,ED,193,Media 95,Travis County Vote Center - 95,602,95,Polling place tabulator (DS200 media),Counted,
+591,11/03/2026,11:05:18 PM,ED,670,Media 132,Travis County Vote Center - 132,603,132,Polling place tabulator (DS200 media),Counted,
+592,11/03/2026,11:05:21 PM,ED,238,Media 176,Travis County Vote Center - 176,604,176,Polling place tabulator (DS200 media),Counted,
+593,11/03/2026,11:06:01 PM,ED,88,Media 168,Travis County Vote Center - 168,605,168,Polling place tabulator (DS200 media),Counted,
+594,11/03/2026,11:06:10 PM,ED,1070,Media 39,Travis County Vote Center - 39,606,39,Polling place tabulator (DS200 media),Counted,
+595,11/03/2026,11:06:33 PM,ED,335,Media 93,Travis County Vote Center - 93,607,93,Polling place tabulator (DS200 media),Counted,
+596,11/03/2026,11:06:50 PM,ED,290,Media 187,Travis County Vote Center - 187,608,187,Polling place tabulator (DS200 media),Counted,
+597,11/03/2026,11:07:06 PM,ED,519,Media 38,Travis County Vote Center - 38,609,38,Polling place tabulator (DS200 media),Counted,
+598,11/03/2026,11:07:42 PM,ED,509,Media 24,Travis County Vote Center - 24,610,24,Polling place tabulator (DS200 media),Counted,
+599,11/03/2026,11:07:52 PM,ED,737,Media 15,Travis County Vote Center - 15,611,15,Polling place tabulator (DS200 media),Counted,
+600,11/03/2026,11:08:14 PM,ED,529,Media 117,Travis County Vote Center - 117,612,117,Polling place tabulator (DS200 media),Counted,
+601,11/03/2026,11:08:30 PM,ED,604,Media 78,Travis County Vote Center - 78,613,78,Polling place tabulator (DS200 media),Counted,
+602,11/03/2026,11:08:52 PM,ED,712,Media 43,Travis County Vote Center - 43,614,43,Polling place tabulator (DS200 media),Counted,
+603,11/03/2026,11:09:07 PM,ED,817,Media 34,Travis County Vote Center - 34,615,34,Polling place tabulator (DS200 media),Counted,
+604,11/03/2026,11:09:34 PM,ED,288,Media 28,Travis County Vote Center - 28,616,28,Polling place tabulator (DS200 media),Counted,
+605,11/03/2026,11:09:44 PM,ED,839,Media 110,Travis County Vote Center - 110,617,110,Polling place tabulator (DS200 media),Counted,
+606,11/03/2026,11:10:06 PM,ED,429,Media 114,Travis County Vote Center - 114,618,114,Polling place tabulator (DS200 media),Counted,
+607,11/03/2026,11:10:27 PM,ED,1033,Media 136,Travis County Vote Center - 136,619,136,Polling place tabulator (DS200 media),Counted,
+608,11/03/2026,11:10:43 PM,ED,287,Media 169,Travis County Vote Center - 169,620,169,Polling place tabulator (DS200 media),Counted,
+609,11/03/2026,11:11:06 PM,ED,401,Media 161,Travis County Vote Center - 161,621,161,Polling place tabulator (DS200 media),Counted,
+610,11/03/2026,11:11:33 PM,ED,336,Media 156,Travis County Vote Center - 156,622,156,Polling place tabulator (DS200 media),Counted,
+611,11/03/2026,11:11:58 PM,ED,189,Media 70,Travis County Vote Center - 70,623,70,Polling place tabulator (DS200 media),Counted,
+612,11/03/2026,11:12:23 PM,ED,770,Media 68,Travis County Vote Center - 68,624,68,Polling place tabulator (DS200 media),Counted,
+613,11/03/2026,11:12:57 PM,ED,534,Media 111,Travis County Vote Center - 111,625,111,Polling place tabulator (DS200 media),Counted,
+614,11/03/2026,11:13:07 PM,ED,163,Media 80,Travis County Vote Center - 80,626,80,Polling place tabulator (DS200 media),Counted,
+615,11/03/2026,11:13:28 PM,ED,410,Media 73,Travis County Vote Center - 73,627,73,Polling place tabulator (DS200 media),Counted,
+616,11/03/2026,11:13:34 PM,ED,369,Media 130,Travis County Vote Center - 130,628,130,Polling place tabulator (DS200 media),Counted,
+617,11/03/2026,11:13:59 PM,ED,608,Media 182,Travis County Vote Center - 182,629,182,Polling place tabulator (DS200 media),Counted,
+618,11/03/2026,11:14:08 PM,ED,386,Media 175,Travis County Vote Center - 175,630,175,Polling place tabulator (DS200 media),Counted,
+619,11/03/2026,11:14:36 PM,ED,598,Media 37,Travis County Vote Center - 37,631,37,Polling place tabulator (DS200 media),Counted,
+620,11/03/2026,11:14:44 PM,ED,328,Media 101,Travis County Vote Center - 101,632,101,Polling place tabulator (DS200 media),Counted,
+621,11/03/2026,11:15:08 PM,ED,457,Media 47,Travis County Vote Center - 47,633,47,Polling place tabulator (DS200 media),Counted,
+622,11/03/2026,11:15:26 PM,ED,694,Media 33,Travis County Vote Center - 33,634,33,Polling place tabulator (DS200 media),Counted,
+623,11/03/2026,11:15:36 PM,ED,151,Media 50,Travis County Vote Center - 50,635,50,Polling place tabulator (DS200 media),Counted,
+624,11/03/2026,11:16:05 PM,ED,138,Media 109,Travis County Vote Center - 109,636,109,Polling place tabulator (DS200 media),Counted,
+625,11/03/2026,11:16:07 PM,ED,610,Media 56,Travis County Vote Center - 56,637,56,Polling place tabulator (DS200 media),Counted,
+626,11/03/2026,11:16:25 PM,ED,34,Media 165,Travis County Vote Center - 165,638,165,Polling place tabulator (DS200 media),Counted,
+627,11/03/2026,11:16:42 PM,ED,561,Media 121,Travis County Vote Center - 121,639,121,Polling place tabulator (DS200 media),Counted,
+628,11/03/2026,11:16:50 PM,ED,240,Media 61,Travis County Vote Center - 61,640,61,Polling place tabulator (DS200 media),Counted,
+629,11/03/2026,11:17:18 PM,ED,490,Media 88,Travis County Vote Center - 88,641,88,Polling place tabulator (DS200 media),Counted,
+630,11/03/2026,11:17:19 PM,ED,432,Media 32,Travis County Vote Center - 32,642,32,Polling place tabulator (DS200 media),Counted,
+631,11/03/2026,11:17:46 PM,ED,737,Media 190,Travis County Vote Center - 190,643,190,Polling place tabulator (DS200 media),Counted,
+632,11/03/2026,11:17:55 PM,ED,142,Media 77,Travis County Vote Center - 77,644,77,Polling place tabulator (DS200 media),Counted,
+633,11/03/2026,11:18:21 PM,ED,913,Media 12,Travis County Vote Center - 12,645,12,Polling place tabulator (DS200 media),Counted,
+634,11/03/2026,11:18:23 PM,ED,237,Media 170,Travis County Vote Center - 170,646,170,Polling place tabulator (DS200 media),Counted,
+635,11/03/2026,11:18:52 PM,ED,309,Media 5,Travis County Vote Center - 5,647,5,Polling place tabulator (DS200 media),Counted,
+636,11/03/2026,11:19:05 PM,ED,599,Media 195,Travis County Vote Center - 195,648,195,Polling place tabulator (DS200 media),Counted,
+637,11/03/2026,11:19:18 PM,ED,502,Media 124,Travis County Vote Center - 124,649,124,Polling place tabulator (DS200 media),Counted,
+638,11/03/2026,11:19:37 PM,ED,402,Media 104,Travis County Vote Center - 104,650,104,Polling place tabulator (DS200 media),Counted,
+639,11/03/2026,11:19:47 PM,ED,512,Media 58,Travis County Vote Center - 58,651,58,Polling place tabulator (DS200 media),Counted,
+640,11/03/2026,11:20:09 PM,ED,555,Media 90,Travis County Vote Center - 90,652,90,Polling place tabulator (DS200 media),Counted,
+641,11/03/2026,11:20:20 PM,ED,527,Media 154,Travis County Vote Center - 154,653,154,Polling place tabulator (DS200 media),Counted,
+642,11/03/2026,11:20:49 PM,ED,774,Media 60,Travis County Vote Center - 60,654,60,Polling place tabulator (DS200 media),Counted,
+643,11/03/2026,11:21:00 PM,ED,174,Media 142,Travis County Vote Center - 142,655,142,Polling place tabulator (DS200 media),Counted,
+644,11/03/2026,11:21:27 PM,ED,391,Media 123,Travis County Vote Center - 123,656,123,Polling place tabulator (DS200 media),Counted,
+645,11/03/2026,11:21:27 PM,ED,736,Media 29,Travis County Vote Center - 29,657,29,Polling place tabulator (DS200 media),Counted,
+646,11/03/2026,11:21:55 PM,ED,780,Media 97,Travis County Vote Center - 97,658,97,Polling place tabulator (DS200 media),Counted,
+647,11/03/2026,11:22:10 PM,ED,1520,Media 89,Travis County Vote Center - 89,659,89,Polling place tabulator (DS200 media),Counted,
+648,11/03/2026,11:22:27 PM,ED,502,Media 98,Travis County Vote Center - 98,660,98,Polling place tabulator (DS200 media),Counted,
+649,11/03/2026,11:22:57 PM,ED,568,Media 92,Travis County Vote Center - 92,661,92,Polling place tabulator (DS200 media),Counted,
+650,11/03/2026,11:22:59 PM,ED,357,Media 200,Travis County Vote Center - 200,662,200,Polling place tabulator (DS200 media),Counted,
+651,11/03/2026,11:23:30 PM,ED,578,Media 103,Travis County Vote Center - 103,663,103,Polling place tabulator (DS200 media),Counted,
+652,11/03/2026,11:29:30 PM,ED,309,Media 126,Travis County Vote Center - 126,664,126,Polling place tabulator (DS200 media),Counted,
+653,11/03/2026,11:29:58 PM,ED,401,Media 107,Travis County Vote Center - 107,665,107,Polling place tabulator (DS200 media),Counted,
+654,11/03/2026,11:30:25 PM,ED,658,Media 186,Travis County Vote Center - 186,666,186,Polling place tabulator (DS200 media),Counted,
+655,11/03/2026,11:30:58 PM,ED,630,Media 57,Travis County Vote Center - 57,667,57,Polling place tabulator (DS200 media),Counted,
+656,11/03/2026,11:31:29 PM,ED,188,Media 74,Travis County Vote Center - 74,668,74,Polling place tabulator (DS200 media),Counted,
+657,11/03/2026,11:31:58 PM,ED,712,Media 14,Travis County Vote Center - 14,669,14,Polling place tabulator (DS200 media),Counted,
+658,11/03/2026,11:32:30 PM,ED,686,Media 51,Travis County Vote Center - 51,670,51,Polling place tabulator (DS200 media),Counted,
+659,11/03/2026,11:33:02 PM,ED,431,Media 192,Travis County Vote Center - 192,671,192,Polling place tabulator (DS200 media),Counted,
+660,11/03/2026,11:33:44 PM,ED,403,Media 120,Travis County Vote Center - 120,672,120,Polling place tabulator (DS200 media),Counted,
+661,11/03/2026,11:34:19 PM,ED,527,Media 118,Travis County Vote Center - 118,673,118,Polling place tabulator (DS200 media),Counted,
+662,11/03/2026,11:36:32 PM,ED,131,Media 145,Travis County Vote Center - 145,674,145,Polling place tabulator (DS200 media),Counted,
+663,11/03/2026,11:36:54 PM,ED,281,Media 84,Travis County Vote Center - 84,675,84,Polling place tabulator (DS200 media),Counted,
+664,11/03/2026,11:37:27 PM,ED,620,Media 75,Travis County Vote Center - 75,676,75,Polling place tabulator (DS200 media),Counted,
+665,11/03/2026,11:38:37 PM,ED,1019,Media 137,Travis County Vote Center - 137,677,137,Polling place tabulator (DS200 media),Counted,
+666,11/03/2026,11:39:20 PM,ED,405,Media 46,Travis County Vote Center - 46,678,46,Polling place tabulator (DS200 media),Counted,
+667,11/03/2026,11:39:50 PM,ED,540,Media 3,Travis County Vote Center - 3,679,3,Polling place tabulator (DS200 media),Counted,
+668,11/03/2026,11:40:27 PM,ED,749,Media 177,Travis County Vote Center - 177,680,177,Polling place tabulator (DS200 media),Counted,
+669,11/03/2026,11:40:43 PM,ED,477,Media 189,Travis County Vote Center - 189,681,189,Polling place tabulator (DS200 media),Counted,
+670,11/03/2026,11:40:59 PM,ED,450,Media 65,Travis County Vote Center - 65,682,65,Polling place tabulator (DS200 media),Counted,
+671,11/03/2026,11:41:34 PM,ED,707,Media 2,Travis County Vote Center - 2,683,2,Polling place tabulator (DS200 media),Counted,
+672,11/03/2026,11:42:08 PM,ED,1397,Media 174,Travis County Vote Center - 174,684,174,Polling place tabulator (DS200 media),Counted,
+673,11/03/2026,11:42:43 PM,ED,993,Media 9,Travis County Vote Center - 9,685,9,Polling place tabulator (DS200 media),Counted,
+674,11/03/2026,11:42:47 PM,ED,280,Media 79,Travis County Vote Center - 79,686,79,Polling place tabulator (DS200 media),Counted,
+675,11/03/2026,11:43:18 PM,ED,598,Media 140,Travis County Vote Center - 140,687,140,Polling place tabulator (DS200 media),Counted,
+676,11/03/2026,11:43:26 PM,ED,642,Media 198,Travis County Vote Center - 198,688,198,Polling place tabulator (DS200 media),Counted,
+677,11/03/2026,11:43:50 PM,ED,285,Media 112,Travis County Vote Center - 112,689,112,Polling place tabulator (DS200 media),Counted,
+678,11/03/2026,11:44:20 PM,ED,281,Media 82,Travis County Vote Center - 82,690,82,Polling place tabulator (DS200 media),Counted,
+679,11/03/2026,11:44:22 PM,ED,950,Media 162,Travis County Vote Center - 162,691,162,Polling place tabulator (DS200 media),Counted,
+680,11/03/2026,11:44:45 PM,ED,115,Media 147,Travis County Vote Center - 147,692,147,Polling place tabulator (DS200 media),Counted,
+681,11/03/2026,11:44:56 PM,ED,265,Media 27,Travis County Vote Center - 27,693,27,Polling place tabulator (DS200 media),Counted,
+682,11/03/2026,11:45:12 PM,ED,305,Media 31,Travis County Vote Center - 31,694,31,Polling place tabulator (DS200 media),Counted,
+683,11/03/2026,11:45:24 PM,ED,905,Media 54,Travis County Vote Center - 54,695,54,Polling place tabulator (DS200 media),Counted,
+684,11/03/2026,11:45:45 PM,ED,894,Media 94,Travis County Vote Center - 94,696,94,Polling place tabulator (DS200 media),Counted,
+685,11/03/2026,11:46:00 PM,ED,600,Media 17,Travis County Vote Center - 17,697,17,Polling place tabulator (DS200 media),Counted,
+686,11/03/2026,11:46:24 PM,ED,679,Media 185,Travis County Vote Center - 185,698,185,Polling place tabulator (DS200 media),Counted,
+687,11/03/2026,11:46:30 PM,ED,844,Media 25,Travis County Vote Center - 25,699,25,Polling place tabulator (DS200 media),Counted,
+688,11/03/2026,11:47:00 PM,ED,444,Media 172,Travis County Vote Center - 172,700,172,Polling place tabulator (DS200 media),Counted,
+689,11/03/2026,11:47:08 PM,ED,562,Media 149,Travis County Vote Center - 149,701,149,Polling place tabulator (DS200 media),Counted,
+690,11/03/2026,11:47:33 PM,ED,647,Media 173,Travis County Vote Center - 173,702,173,Polling place tabulator (DS200 media),Counted,
+691,11/03/2026,11:47:43 PM,ED,546,Media 128,Travis County Vote Center - 128,703,128,Polling place tabulator (DS200 media),Counted,
+692,11/03/2026,11:48:12 PM,ED,369,Media 100,Travis County Vote Center - 100,704,100,Polling place tabulator (DS200 media),Counted,
+693,11/03/2026,11:48:43 PM,ED,278,Media 148,Travis County Vote Center - 148,705,148,Polling place tabulator (DS200 media),Counted,
+694,11/03/2026,11:49:10 PM,ED,503,Media 42,Travis County Vote Center - 42,706,42,Polling place tabulator (DS200 media),Counted,
+695,11/03/2026,11:49:30 PM,ED,934,Media 22,Travis County Vote Center - 22,707,22,Polling place tabulator (DS200 media),Counted,
+696,11/03/2026,11:49:51 PM,ED,500,Media 133,Travis County Vote Center - 133,708,133,Polling place tabulator (DS200 media),Counted,
+697,11/03/2026,11:50:10 PM,ED,269,Media 167,Travis County Vote Center - 167,709,167,Polling place tabulator (DS200 media),Counted,
+698,11/03/2026,11:50:53 PM,ED,699,Media 152,Travis County Vote Center - 152,710,152,Polling place tabulator (DS200 media),Counted,
+699,11/03/2026,11:51:24 PM,ED,648,Media 115,Travis County Vote Center - 115,711,115,Polling place tabulator (DS200 media),Counted,
+700,11/03/2026,11:51:24 PM,ED,352,Media 184,Travis County Vote Center - 184,712,184,Polling place tabulator (DS200 media),Counted,
+701,11/03/2026,11:51:59 PM,ED,319,Media 4,Travis County Vote Center - 4,713,4,Polling place tabulator (DS200 media),Counted,
+702,11/03/2026,11:52:36 PM,ED,650,Media 153,Travis County Vote Center - 153,714,153,Polling place tabulator (DS200 media),Counted,
+703,11/03/2026,11:52:47 PM,ED,469,Media 146,Travis County Vote Center - 146,715,146,Polling place tabulator (DS200 media),Counted,
+704,11/03/2026,11:53:06 PM,ED,358,Media 72,Travis County Vote Center - 72,716,72,Polling place tabulator (DS200 media),Counted,
+705,11/03/2026,11:53:24 PM,ED,504,Media 87,Travis County Vote Center - 87,717,87,Polling place tabulator (DS200 media),Counted,
+706,11/03/2026,11:53:41 PM,ED,664,Media 125,Travis County Vote Center - 125,718,125,Polling place tabulator (DS200 media),Counted,
+707,11/03/2026,11:53:57 PM,ED,508,Media 119,Travis County Vote Center - 119,719,119,Polling place tabulator (DS200 media),Counted,
+708,11/03/2026,11:54:18 PM,ED,741,Media 59,Travis County Vote Center - 59,720,59,Polling place tabulator (DS200 media),Counted,
+709,11/03/2026,11:54:28 PM,ED,169,Media 52,Travis County Vote Center - 52,721,52,Polling place tabulator (DS200 media),Counted,
+710,11/03/2026,11:54:53 PM,ED,828,Media 10,Travis County Vote Center - 10,722,10,Polling place tabulator (DS200 media),Counted,
+711,11/03/2026,11:55:18 PM,ED,488,Media 23,Travis County Vote Center - 23,723,23,Polling place tabulator (DS200 media),Counted,
+712,11/03/2026,11:55:28 PM,ED,943,Media 99,Travis County Vote Center - 99,724,99,Polling place tabulator (DS200 media),Counted,
+713,11/03/2026,11:55:47 PM,ED,223,Media 7,Travis County Vote Center - 7,725,7,Polling place tabulator (DS200 media),Counted,
+714,11/03/2026,11:56:02 PM,ED,629,Media 163,Travis County Vote Center - 163,726,163,Polling place tabulator (DS200 media),Counted,
+715,11/03/2026,11:56:41 PM,ED,393,Media 106,Travis County Vote Center - 106,727,106,Polling place tabulator (DS200 media),Counted,
+716,11/03/2026,11:57:12 PM,ED,193,Media 180,Travis County Vote Center - 180,728,180,Polling place tabulator (DS200 media),Counted,
+717,11/03/2026,11:57:40 PM,ED,808,Media 135,Travis County Vote Center - 135,729,135,Polling place tabulator (DS200 media),Counted,
+718,11/03/2026,11:58:11 PM,ED,361,Media 166,Travis County Vote Center - 166,730,166,Polling place tabulator (DS200 media),Counted,
+719,11/03/2026,11:58:37 PM,ED,204,Media 134,Travis County Vote Center - 134,731,134,Polling place tabulator (DS200 media),Counted,
+720,11/03/2026,11:59:04 PM,ED,449,Media 81,Travis County Vote Center - 81,732,81,Polling place tabulator (DS200 media),Counted,
+721,11/03/2026,11:59:36 PM,ED,970,Media 8,Travis County Vote Center - 8,733,8,Polling place tabulator (DS200 media),Counted,
+722,11/04/2026,12:00:09 AM,ED,352,Media 36,Travis County Vote Center - 36,734,36,Polling place tabulator (DS200 media),Counted,
+723,11/04/2026,12:00:47 AM,ED,1712,Media 21,Travis County Vote Center - 21,735,21,Polling place tabulator (DS200 media),Counted,
+724,11/04/2026,12:01:33 AM,ED,801,Media 64,Travis County Vote Center - 64,736,64,Polling place tabulator (DS200 media),Counted,
+725,11/04/2026,01:56:47 AM,ED,560,Media 53,Travis County Vote Center - 53,737,53,Polling place tabulator (DS200 media),Counted,
+726,11/04/2026,01:58:00 AM,ED,461,Media 159,Travis County Vote Center - 159,738,159,Polling place tabulator (DS200 media),Counted,
+727,11/04/2026,01:58:31 AM,ED,391,Media 35,Travis County Vote Center - 35,739,35,Polling place tabulator (DS200 media),Counted,
+728,11/04/2026,01:59:26 AM,ED,445,Media 188,Travis County Vote Center - 188,740,188,Polling place tabulator (DS200 media),Counted,
+729,11/04/2026,02:00:12 AM,ED,224,Media 113,Travis County Vote Center - 113,741,113,Polling place tabulator (DS200 media),Counted,
+730,11/04/2026,02:00:36 AM,ED,535,Media 158,Travis County Vote Center - 158,742,158,Polling place tabulator (DS200 media),Counted,
+731,11/04/2026,02:01:13 AM,ED,481,Media 143,Travis County Vote Center - 143,743,143,Polling place tabulator (DS200 media),Counted,
+732,11/04/2026,02:01:42 AM,ED,582,Media 129,Travis County Vote Center - 129,744,129,Polling place tabulator (DS200 media),Counted,
+733,11/04/2026,02:02:14 AM,ED,727,Media 45,Travis County Vote Center - 45,745,45,Polling place tabulator (DS200 media),Counted,
+734,11/04/2026,02:02:46 AM,ED,568,Media 164,Travis County Vote Center - 164,746,164,Polling place tabulator (DS200 media),Counted,
+735,11/04/2026,02:03:22 AM,ED,977,Media 191,Travis County Vote Center - 191,747,191,Polling place tabulator (DS200 media),Counted,
+736,11/04/2026,02:04:03 AM,ED,1242,Media 179,Travis County Vote Center - 179,748,179,Polling place tabulator (DS200 media),Counted,
+737,11/04/2026,02:04:46 AM,ED,773,Media 150,Travis County Vote Center - 150,749,150,Polling place tabulator (DS200 media),Counted,
+738,11/04/2026,02:05:24 AM,ED,742,Media 122,Travis County Vote Center - 122,750,122,Polling place tabulator (DS200 media),Counted,
+739,11/04/2026,02:06:05 AM,ED,290,Media 40,Travis County Vote Center - 40,751,40,Polling place tabulator (DS200 media),Counted,
+740,11/04/2026,02:06:45 AM,ED,440,Media 139,Travis County Vote Center - 139,752,139,Polling place tabulator (DS200 media),Counted,
+741,11/04/2026,02:07:14 AM,ED,329,Media 199,Travis County Vote Center - 199,753,199,Polling place tabulator (DS200 media),Counted,
+742,11/04/2026,02:07:51 AM,ED,365,Media 67,Travis County Vote Center - 67,754,67,Polling place tabulator (DS200 media),Counted,
+743,11/04/2026,02:08:29 AM,ED,938,Media 55,Travis County Vote Center - 55,755,55,Polling place tabulator (DS200 media),Counted,
+744,11/04/2026,02:09:04 AM,ED,504,Media 131,Travis County Vote Center - 131,756,131,Polling place tabulator (DS200 media),Counted,
+745,11/04/2026,02:09:35 AM,ED,192,Media 30,Travis County Vote Center - 30,757,30,Polling place tabulator (DS200 media),Counted,
+746,11/04/2026,02:09:52 AM,ED,12,E0002,E0002-Travis County Vote Center - 1,758,1,Central count scanner,Counted,ED ballots scanned at central count
+747,11/04/2026,02:51:32 AM,BBM,290,F0018,F0018-Vote By Mail - 6,759,6,Central count scanner,Counted,
+748,11/04/2026,02:51:41 AM,BBM,188,F0020,F0020-Vote By Mail - 6,760,6,Central count scanner,Counted,
+749,11/04/2026,02:51:49 AM,BBM,101,F0017,F0017-Vote By Mail - 6,761,6,Central count scanner,Counted,
+750,11/04/2026,02:51:54 AM,BBM,118,F0019,F0019-Vote By Mail - 6,762,6,Central count scanner,Counted,
+751,11/04/2026,02:52:10 AM,BBM,156,A0008,A0008-Vote By Mail - 4,763,4,Central count scanner,Counted,
+752,11/04/2026,02:52:14 AM,BBM,62,A0009,A0009-Vote By Mail - 4,764,4,Central count scanner,Counted,
+753,11/10/2026,05:17:16 PM,EV Prov,497,E0001,E0001-EV Provisional - 1,768,1,Central count scanner,Counted,
+754,11/10/2026,05:17:32 PM,ED Prov,182,E0002,E0002-ED Provisional - 1,769,1,Central count scanner,Counted,
+755,11/10/2026,05:17:34 PM,ED Prov,111,E0001,E0001-ED Provisional - 1,770,1,Central count scanner,Counted,
+756,11/10/2026,05:17:35 PM,ED Prov,203,E0003,E0003-ED Provisional - 1,771,1,Central count scanner,Counted,
+757,11/10/2026,05:17:49 PM,BBM,55,F0024,F0024-Vote By Mail - 6,772,6,Central count scanner,Deleted at scanner,Removed by 'Machine Deleted' record at 05:19:24 PM (scanner SN 9522090625); rescanned as F0031
+758,11/10/2026,05:17:54 PM,BBM,78,F0025,F0025-Vote By Mail - 6,773,6,Central count scanner,Deleted at scanner,Removed by 'Machine Deleted' record at 05:19:28 PM (scanner SN 9522090625); rescanned as F0029
+759,11/10/2026,05:17:59 PM,BBM,70,F0022,F0022-Vote By Mail - 6,774,6,Central count scanner,Deleted at scanner,Removed by 'Machine Deleted' record at 05:19:33 PM (scanner SN 9522090625); rescanned as F0028
+760,11/10/2026,05:18:03 PM,BBM,47,F0023,F0023-Vote By Mail - 6,775,6,Central count scanner,Deleted at scanner,Removed by 'Machine Deleted' record at 05:19:42 PM (scanner SN 9522090625); rescanned as F0030
+761,11/10/2026,05:18:37 PM,BBM,117,F0021,F0021-Vote By Mail - 6,776,6,Central count scanner,Deleted at scanner,Removed by 'Machine Deleted' record at 05:19:20 PM (scanner SN 9522090625); rescanned as F0032
+762,11/10/2026,05:19:36 PM,BBM,225,F0026,F0026-Vote By Mail - 6,781,6,Central count scanner,Counted,
+763,11/10/2026,05:33:48 PM,BBM,84,F0027,F0027-Vote By Mail - 6,783,6,Central count scanner,Counted,
+764,11/10/2026,09:03:14 PM,BBM,70,F0028,F0028-Vote By Mail - 6,785,6,Central count scanner,Counted,"Rescan of F0022, which was deleted at the scanner"
+765,11/10/2026,09:03:20 PM,BBM,78,F0029,F0029-Vote By Mail - 6,786,6,Central count scanner,Counted,"Rescan of F0025, which was deleted at the scanner"
+766,11/10/2026,09:03:26 PM,BBM,47,F0030,F0030-Vote By Mail - 6,787,6,Central count scanner,Counted,"Rescan of F0023, which was deleted at the scanner"
+767,11/10/2026,09:03:31 PM,BBM,55,F0031,F0031-Vote By Mail - 6,788,6,Central count scanner,Counted,"Rescan of F0024, which was deleted at the scanner"
+768,11/10/2026,09:03:44 PM,BBM,117,F0032,F0032-Vote By Mail - 6,789,6,Central count scanner,Counted,"Rescan of F0021, which was deleted at the scanner"

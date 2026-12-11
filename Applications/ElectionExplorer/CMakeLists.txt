@@ -28,6 +28,10 @@ endif()
 set(EE_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}.${CMAKE_MATCH_4}")
 # (the Mac's bundle versions take at most three numbers; the Store's fourth is always 0)
 set(EE_VERSION_MAC "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}")
+# a new version in the .rc configures again at the next build (else a build folder configured
+# before the bump keeps the old version: ee_version.h, the Info.plist)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             "${CMAKE_CURRENT_SOURCE_DIR}/res/ElectionExplorer.rc")
 set(EE_APP_ID "com.wheelgrouptech.ElectionExplorer")
 set(EE_COPYRIGHT "Copyright © 2024–2026 WheelGroupTech. MIT License.")
 

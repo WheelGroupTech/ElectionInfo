@@ -30,6 +30,12 @@ a bullet each.
 
 ## Unreleased: 1.6.5.0 (after 1.6.1.0)
 
+### 2026-12-11 — macOS and Linux: a version bump reaches an existing build folder
+- **What:** A Mac build made after the 1.6.5.0 bump still reported 1.6.1.0 (`--version`, About, the Info.plist's 1.6.1). CMake reads the version from `res/ElectionExplorer.rc` only when it configures, and `cmake --build` did not configure again when only the `.rc` changed. The `.rc` is now a configure dependency, so the next build configures again and takes the new version.
+- **Where:** `CMakeLists.txt` (`CMAKE_CONFIGURE_DEPENDS` on `res/ElectionExplorer.rc`); `docs/versioning.md`.
+- **Checked:** Mac, configured at 1.6.1.0, then the `.rc` changed to 1.6.5.0 and `cmake --build` alone: CMake ran again, `--version` printed 1.6.5.0 and the bundle versions were 1.6.5. A build with nothing changed did not configure again. `ctest` passes on the Mac and Linux, and Linux Release builds at 1.6.5.0.
+- **Details:** [versioning.md](docs/versioning.md).
+
 ### 2026-12-11 — Version 1.6.5.0 on Windows, macOS and Linux; versioning.md
 - **What:**
   - **The version is 1.6.5.0** on all three platforms (the Mac's bundle versions are 1.6.5).

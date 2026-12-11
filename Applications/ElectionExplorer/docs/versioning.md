@@ -35,7 +35,7 @@ Current version: **1.6.5.0** (set 2026-12-11).
 | Where | How | Shows up as |
 |---|---|---|
 | **Windows About box** | `main.c` `App_GetVersionString` reads the running exe's version resource with `GetFileVersionInfoW` | "Version 1.6.5.0" |
-| **CMake** (`CMakeLists.txt`, before `project()`) | Reads the `.rc`'s `PRODUCTVERSION` line into `EE_VERSION` (`1.6.5.0`) and `EE_VERSION_MAC` (`1.6.5`). Configuring stops with an error if the line is missing. | The configure line "Election Explorer 1.6.5.0", and `project(... VERSION ...)` |
+| **CMake** (`CMakeLists.txt`, before `project()`) | Reads the `.rc`'s `PRODUCTVERSION` line into `EE_VERSION` (`1.6.5.0`) and `EE_VERSION_MAC` (`1.6.5`). Configuring stops with an error if the line is missing. The `.rc` is a configure dependency (`CMAKE_CONFIGURE_DEPENDS`), so the next `cmake --build` configures again after a bump. | The configure line "Election Explorer 1.6.5.0", and `project(... VERSION ...)` |
 | `src/ui/ee_version.h.in` → `generated/ee_version.h` | `configure_file`, as `EE_VERSION_STRING` | The Mac's About panel, the Linux About window, and `--version` on both ("Election Explorer 1.6.5.0") |
 | `res/macos/Info.plist.in` → the bundle's `Info.plist` | `configure_file` with `EE_VERSION_MAC` | `CFBundleShortVersionString` and `CFBundleVersion` (`1.6.5`): the Finder's Get Info and the App Store |
 | **The MSIX file names** | The `.wapproj` build, from `Package.appxmanifest` | `Build/msix/ElectionExplorer.Package_1.6.5.0_x64_arm64_bundle.msixupload` |
@@ -64,6 +64,10 @@ Current version: **1.6.5.0** (set 2026-12-11).
    Run from `Applications/ElectionExplorer/`, with the old version in the pattern. The only line
    it should list is the metainfo's previous `<release>`.
 5. **Build and check each platform:**
+   - **macOS and Linux build folders:** `cmake --build` configures again by itself when the
+     `.rc` changes. A build folder last configured before 2026-12-11 (before that dependency
+     was added) keeps the old version until `cmake --preset <name>` is run once. Check the
+     version every time: `--version`, or the configure line "Election Explorer 1.6.5.0".
    - **Windows:** build Release x64 and ARM64 (`ElectionExplorer.vcxproj`). The exe's
      Properties > Details and Help > About show 1.6.5.0.
    - **The Store bundle:** an incremental build can pack an `AppxManifest.xml` still at the

@@ -30,6 +30,33 @@ a bullet each.
 
 ## Unreleased: 1.6.5.0 (after 1.6.1.0)
 
+### 2026-12-11 — Bexar G26: an audit log printed oldest first, unnamed L&A decks, a cut-off precinct-report row
+- **What:**
+  - **Audit logs printed oldest first** (Bexar) are read in the right order. Bexar's Election log had given 312 official ballots and 894 clock anomalies; it now gives 664,135 ballots in 820 batches and no anomalies. A row printed across a page break is still matched in such a copy.
+  - **L&A test decks loaded under real poll place names** are recognised. These are a session loaded before Election Day − 45 days (when the first mail ballots go out), or a later session loading the same batches. Bexar's 27 "Results output before Election Day" red flags are now testing, and its "ballots loaded early" notes are gone.
+  - **ES&S precinct reports:** a precinct's last row printed just above the footer (54.3 pt from the page bottom) is no longer dropped. Bexar G26's Chief Justice, 4th and 15th Courts of Appeals undervotes now read 30,831 and 31,287, as printed (they had read 28,756 and 31,255).
+- **Where:**
+  - `src/ee_audit.c`: `au_newest_first` (new, called by `au_load_pdf`); `EeAudit_LastOnPage` (new, also used by `au_pair_partial`); `au_mark_unnamed_decks`, `au_session_deck` and `au_cmp_batch_ptr` (new, called by `EeAudit_Accounting`); `au_notes_election` (uses the replay's test flags); `EeAudit_Timeline` (another election's loads).
+  - `src/ee_audit.h`: `EeAudit_LastOnPage`, `EE_AUDIT_BALLOTS_OUT_DAYS`.
+  - `src/main.c`: the Copies Check page-break text.
+  - `src/ee_results_pdf.c`: `RP_FOOTER_Y` is now 48 pt (was 55). Footers reach 44.1 pt and body rows go down to 54.3 pt.
+- **Checked:**
+  - **New smoke tests:** `auditold` and `auditdeck`. `respdf` now has a precinct on two pages whose first page ends with an Undervotes row at 54.3 pt; it fails with the old reader. The full `smoke_load` suite passes.
+  - **Audit regression:** data_check `audit`, old vs new, on every county's logs. Travis, Dallas, Hays, Parker and Burnet are unchanged.
+  - **Results regression:** 623 ES&S/JasperReports results PDFs, old vs new, comparing every contest's totals, over/under votes and a hash of the per-precinct counts. Only Bexar G26's two contests changed.
+- **Details:** [audit-log-design.md](docs/audit-log-design.md) "Bexar G26: a log printed oldest first, and unnamed test decks"; the review `State_Election_Info/Texas_Election_Info/Bexar_County_G26_CVR_Results_Audit_Log_Review_2026-12-11.md`.
+
+### 2026-12-11 — macOS packaging, step 3: the DMG and Mac App Store scripts
+- **What:**
+  - **`packaging/macos/make-dmg.sh`:** signs a copy of the app with the user's Developer ID Application identity (App Sandbox entitlements, hardened runtime, timestamp), notarizes and staples it, then makes a DMG and signs, notarizes and staples that, and checks both with Gatekeeper (`spctl`).
+  - **`packaging/macos/make-appstore-pkg.sh`:** checks and embeds the Mac App Store provisioning profile, adds its application and team identifiers to the entitlements, signs with Apple Distribution, and builds the installer package signed with Mac Installer Distribution, for Transporter.
+  - **Both** build and test `mac-universal-release`, check the version against the `.rc`, sign a copy in `Build/mac-dist/<version>/`, and add Xcode's build keys (`DTXcode`, `DTSDKName` and the rest) to the copy's Info.plist. `--adhoc` tries either one with no certificates.
+  - **The App Store listing draft** (`packaging/macos/app-store-listing.md`), within Apple's limits, and the setup and release steps (`packaging/macos/README.md`).
+  - **`PRIVACY.md`:** settings are kept in the registry on Windows and in a settings file on macOS and Linux.
+- **Where:** `packaging/macos/common.sh`, `make-dmg.sh`, `make-appstore-pkg.sh`, `README.md`, `app-store-listing.md` (new); `PRIVACY.md`; `docs/packaging-design.md` (step 3).
+- **Checked:** on the Intel Mac with `--adhoc`. Both scripts build 1.6.5.0 (universal) and make the DMG and the package. The app in each verifies. The DMG mounts with the app and an Applications link. The app copied out of it runs sandboxed and has the build keys. The package installs to `/Applications`. Missing or wrong options stop with a message. Real signing, notarization and the profile check wait for the user's certificates.
+- **Details:** [packaging-design.md, step 3](docs/packaging-design.md#step-3-the-macs-distribution-scripts-2026-12-11).
+
 ### 2026-12-11 — macOS and Linux: a version bump reaches an existing build folder
 - **What:** A Mac build made after the 1.6.5.0 bump still reported 1.6.1.0 (`--version`, About, the Info.plist's 1.6.1). CMake reads the version from `res/ElectionExplorer.rc` only when it configures, and `cmake --build` did not configure again when only the `.rc` changed. The `.rc` is now a configure dependency, so the next build configures again and takes the new version.
 - **Where:** `CMakeLists.txt` (`CMAKE_CONFIGURE_DEPENDS` on `res/ElectionExplorer.rc`); `docs/versioning.md`.

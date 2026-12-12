@@ -12809,7 +12809,7 @@ static int test_results_pdf(void)
     wchar_t dir[MAX_PATH], p_sum[MAX_PATH], p_pre[MAX_PATH], p_hcum[MAX_PATH], p_hcan[MAX_PATH], p_new[MAX_PATH],
         p_num[MAX_PATH], p_nof[MAX_PATH], p_a85s[MAX_PATH] = L"", p_a85p[MAX_PATH] = L"";
     wchar_t err[512] = L"";
-    TBuf sum = {0}, pre[2] = {{0}, {0}}, hcum = {0}, hcan[2] = {{0}, {0}}, newp[2] = {{0}, {0}}, nof = {0};
+    TBuf sum = {0}, pre[3] = {{0}, {0}, {0}}, hcum = {0}, hcan[2] = {{0}, {0}}, newp[2] = {{0}, {0}}, nof = {0};
     TBuf nump[2] = {{0}, {0}};
     EeResults *res = NULL;
     uint32_t nres = 0;
@@ -12873,17 +12873,20 @@ static int test_results_pdf(void)
          rpdf_text(&pre[1], 20.0, 609.0, 8.0, "Registered Voters - Total") &&
          rpdf_right(&pre[1], 302.0, 594.3, 8.0, "40") && rpdf_right(&pre[1], 357.0, 594.3, 8.0, "60") &&
          rpdf_right(&pre[1], 248.0, 592.0, 8.0, "100") && rpdf_text(&pre[1], 20.0, 590.0, 8.0, "Ballots Cast - Total");
-    ok = ok && ess_contest(&pre[1], 560.0, "President/Vice President") &&
-         ess_row(&pre[1], 490.0, 20.0, "REP Alice Smith", "60", "61.86%", "20", "40", NULL) &&
-         ess_row(&pre[1], 470.0, 20.0, "DEM Bob Jones", "35", "36.08%", NULL, NULL, "17 18") &&
-         ess_row(&pre[1], 450.0, 20.0, "Write-In Totals", "2", "2.06%", "1", "1", NULL) &&
-         ess_row(&pre[1], 431.0, 30.0, "  Not Assigned", "2", "2.06%", "1", "1", NULL) &&
-         ess_row(&pre[1], 412.0, 20.0, "Total Votes Cast", "97", "100.00%", "38", "59", NULL) &&
-         ess_row(&pre[1], 393.0, 30.0, "Overvotes", "0", NULL, "0", "0", NULL) &&
-         ess_row(&pre[1], 374.0, 30.0, "Undervotes", "3", NULL, "2", "1", NULL);
-    ok = ok && ess_contest(&pre[1], 340.0, "Council District 1") &&
-         ess_row(&pre[1], 270.0, 20.0, "Ann Lee", "70", "77.78%", "40", "30", NULL) &&
-         ess_row(&pre[1], 250.0, 20.0, "Dan Roe", "20", "22.22%", "10", "10", NULL);
+    /* 102 runs onto a second page; its first ends with President's Undervotes row just above
+     * the footer (Bexar G26: 54.27 pt from the bottom) */
+    ok = ok && ess_contest(&pre[1], 240.0, "President/Vice President") &&
+         ess_row(&pre[1], 170.0, 20.0, "REP Alice Smith", "60", "61.86%", "20", "40", NULL) &&
+         ess_row(&pre[1], 150.0, 20.0, "DEM Bob Jones", "35", "36.08%", NULL, NULL, "17 18") &&
+         ess_row(&pre[1], 130.0, 20.0, "Write-In Totals", "2", "2.06%", "1", "1", NULL) &&
+         ess_row(&pre[1], 111.0, 30.0, "  Not Assigned", "2", "2.06%", "1", "1", NULL) &&
+         ess_row(&pre[1], 92.0, 20.0, "Total Votes Cast", "97", "100.00%", "38", "59", NULL) &&
+         ess_row(&pre[1], 73.0, 30.0, "Overvotes", "0", NULL, "0", "0", NULL) &&
+         ess_row(&pre[1], 54.3, 30.0, "Undervotes", "3", NULL, "2", "1", NULL);
+    ok = ok && ess_page(&pre[2], "Precinct Summary Results Report", "102") &&
+         ess_contest(&pre[2], 650.0, "Council District 1") &&
+         ess_row(&pre[2], 580.0, 20.0, "Ann Lee", "70", "77.78%", "40", "30", NULL) &&
+         ess_row(&pre[2], 560.0, 20.0, "Dan Roe", "20", "22.22%", "10", "10", NULL);
 
     /* Hart cumulative report */
     ok = ok && hart_page_head(&hcum, "Cumulative Results Report") &&
@@ -12920,7 +12923,7 @@ static int test_results_pdf(void)
     ok = ok && ess3_page(&nof);
 
     g_tpdf_producer = "iText 2.1.7 by 1T3XT";
-    ok = ok && tpdf_write(p_sum, &sum, 1, FALSE) && tpdf_write(p_pre, pre, 2, FALSE) &&
+    ok = ok && tpdf_write(p_sum, &sum, 1, FALSE) && tpdf_write(p_pre, pre, 3, FALSE) &&
          tpdf_write(p_new, newp, 2, FALSE) && tpdf_write(p_num, nump, 2, FALSE);
     g_tpdf_creator = "JasperReports \\(02 CBR Sum\\)";
     ok = ok && tpdf_write(p_nof, &nof, 1, FALSE);
@@ -12957,7 +12960,8 @@ static int test_results_pdf(void)
         rpdf_cell(&res[0], ct, 0, L"101", 1) != 80 || ct->over_total != 1 || ct->under_total != 4 ||
         ct->ballots != 300 || res[0].registered_total != 1000 || res[0].ballots_total != 300 ||
         res[0].precincts[0].registered != 600 || res[0].prec_ballots_vt == NULL ||
-        res[0].prec_ballots_vt[0] != 60 || !rpdf_no_diffs(&res[0]))
+        res[0].prec_ballots_vt[0] != 60 || ct->under == NULL || ct->npre != 2 ||
+        ct->under[wcscmp(res[0].precincts[ct->pre[0]].name, L"102") == 0 ? 0 : 1] != 3 || !rpdf_no_diffs(&res[0]))
     {
         wprintf(L"respdf: ess result (contests %u, precincts %u, vt %u, issues %u)\n", res[0].ncontests,
                 res[0].nprecincts, res[0].nvt, res[0].nissues);
@@ -12972,7 +12976,7 @@ static int test_results_pdf(void)
     g_tpdf_producer = "iText 2.1.7 by 1T3XT";
     StringCchPrintfW(p_a85s, MAX_PATH, L"%sRPDF_a85_sum.pdf", dir);
     StringCchPrintfW(p_a85p, MAX_PATH, L"%sRPDF_a85_pre.pdf", dir);
-    ok = tpdf_write(p_a85s, &sum, 1, FALSE) && tpdf_write(p_a85p, pre, 2, FALSE);
+    ok = tpdf_write(p_a85s, &sum, 1, FALSE) && tpdf_write(p_a85p, pre, 3, FALSE);
     g_tpdf_a85 = FALSE;
     g_tpdf_producer = NULL;
     paths[0] = p_a85s;
@@ -13164,6 +13168,7 @@ done:
     free(sum.p);
     free(pre[0].p);
     free(pre[1].p);
+    free(pre[2].p);
     free(hcum.p);
     free(hcan[0].p);
     free(hcan[1].p);
@@ -16473,6 +16478,130 @@ done:
     return rc;
 }
 
+/* A report printed oldest first (Bexar G26) is kept newest first like the others, and the row
+ * that runs onto the next page is still found as its page's last (tag: auditold). */
+static int test_audit_oldest(void)
+{
+    wchar_t dir[MAX_PATH], p_el[MAX_PATH];
+    wchar_t err[512] = L"";
+    TBuf el[2] = {{0}, {0}};
+    EeAuditCopy c;
+    BOOL ok;
+    int rc = 1, bad = 0;
+
+    EeAudit_InitCopy(&c);
+    GetTempPathW(MAX_PATH, dir);
+    StringCchPrintfW(p_el, MAX_PATH, L"%sAUD_oldest.pdf", dir);
+    ok = aud_page(&el[0], "Election Audit Events Report", 1, 2) &&
+         aud_row(&el[0], 115.1, "Info", "Election Opened: PR26 Canvass CC 3rd", "05/26/2026 08:00:00AM", "dgrant",
+                 "Home") &&
+         aud_row(&el[0], 519.0, "Info", "Committing new Batch A0005-EV Vote Center - 33 ID 2,669 Number of",
+                 "05/26/2026 08:00:05AM", "dgrant", "Reporting");
+    ok = ok && aud_page(&el[1], "Election Audit Events Report", 2, 2) && aud_text(&el[1], 115.4, 95.0, "Ballots 13") &&
+         aud_row(&el[1], 134.1, "Info", "Results successfully cleared", "05/26/2026 08:00:10AM", "dgrant", "Reporting");
+    g_tpdf_producer = "iText 2.1.7 by 1T3XT";
+    g_tpdf_creator = "JasperReports \\(AuditEventsReport\\)";
+    ok = ok && tpdf_write(p_el, el, 2, FALSE);
+    g_tpdf_producer = NULL;
+    g_tpdf_creator = NULL;
+    if (!ok || EeAudit_LoadCopy(p_el, &c, NULL, NULL, NULL, err, ARRAYSIZE(err)) != EeLoadStatus_Ok || c.nevents != 3)
+    {
+        wprintf(L"auditold: load (%u events) %s\n", c.nevents, err);
+        goto done;
+    }
+    bad |= aud_check(&c, 0, "Info", "Results successfully cleared", "05/26/2026 08:00:10AM", "dgrant", "Reporting", 2);
+    bad |= aud_check(&c, 1, "Info", "Committing new Batch A0005-EV Vote Center - 33 ID 2,669 Number of Ballots 13",
+                     "05/26/2026 08:00:05AM", "dgrant", "Reporting", 1);
+    bad |= aud_check(&c, 2, "Info", "Election Opened: PR26 Canvass CC 3rd", "05/26/2026 08:00:00AM", "dgrant", "Home",
+                     1);
+    if (bad || !EeAudit_LastOnPage(&c, 1) || EeAudit_LastOnPage(&c, 0) || EeAudit_LastOnPage(&c, 2))
+    {
+        wprintf(L"auditold: order or last-on-page\n");
+        goto done;
+    }
+    rc = 0;
+
+done:
+    EeAudit_FreeCopy(&c);
+    free(el[0].p);
+    free(el[1].p);
+    DeleteFileW(p_el);
+    wprintf(L"auditold: %s\n", rc == 0 ? L"OK" : L"FAILED");
+    return rc;
+}
+
+/* L&A test decks loaded under real poll-place names (Bexar G26): a session loaded before the
+ * first ballots go out (Election Day - 45 days) is a test deck, and so is a later session that
+ * loads the same batches; one that differs in a count is not (tag: auditdeck). */
+static int test_audit_decks(void)
+{
+#define D 86400
+    static const AudRow k_rows[] = {
+        {-50 * D, "Info", "Committing new Batch EV Vote Center - 3 ID 1 Number of Ballots 20"},
+        {-50 * D + 1, "Info", "Committing new Batch ED Vote Center - 7 ID 2 Number of Ballots 15"},
+        {-50 * D + 60, "Info", "Election Summary was printed successfully."},
+        {-50 * D + 70, "Warning", "All Electionware election results will be cleared. Do you want to continue?"},
+        {-50 * D + 71, "Warning", "User Response: Yes"},
+        {-50 * D + 72, "Info", "Results successfully cleared"},
+        /* the deck again, in another order */
+        {-20 * D, "Info", "Committing new Batch ED Vote Center - 7 ID 3 Number of Ballots 15"},
+        {-20 * D + 1, "Info", "Committing new Batch EV Vote Center - 3 ID 4 Number of Ballots 20"},
+        {-20 * D + 60, "Info", "Election Summary was printed successfully."},
+        {-20 * D + 70, "Warning", "All Electionware election results will be cleared. Do you want to continue?"},
+        {-20 * D + 71, "Warning", "User Response: Yes"},
+        {-20 * D + 72, "Info", "Results successfully cleared"},
+        /* the count: one batch's ballots differ */
+        {-2 * D, "Info", "Committing new Batch EV Vote Center - 3 ID 5 Number of Ballots 20"},
+        {-2 * D + 1, "Info", "Committing new Batch ED Vote Center - 7 ID 6 Number of Ballots 16"},
+        {3600, "Info", "Election Summary was printed successfully."}};
+#undef D
+    AudRow rows[ARRAYSIZE(k_rows)];
+    EeAuditCopy copy;
+    EeAuditElection *els = NULL;
+    uint32_t nels = 0, i;
+    EeAuditAccounting a;
+    EeAuditNotes notes;
+    int rc = 1;
+
+    memset(&a, 0, sizeof(a));
+    memset(&notes, 0, sizeof(notes));
+    for (i = 0; i < ARRAYSIZE(k_rows); i++)
+    {
+        rows[i] = k_rows[ARRAYSIZE(k_rows) - 1 - i];
+    }
+    if (!aud_copy(&copy, EE_AUDIT_ELECTION, "Bexar", 20241105, 9, rows, ARRAYSIZE(rows)) ||
+        !EeAudit_GroupCopies(&copy, 1, &els, &nels) || nels != 1 ||
+        !EeAudit_Accounting(EeAudit_Log(&els[0], EE_AUDIT_ELECTION), &a) || !EeAudit_Notable(&els[0], &notes))
+    {
+        wprintf(L"auditdeck: setup\n");
+        goto done;
+    }
+    if (a.nsessions != 3 || !a.sessions[0].test || !a.sessions[1].test || a.sessions[2].test ||
+        a.election_session != 2 || a.sessions[2].ballots != 36)
+    {
+        wprintf(L"auditdeck: %u sessions, test %d %d %d, election %d\n", a.nsessions,
+                a.nsessions > 0 && a.sessions[0].test, a.nsessions > 1 && a.sessions[1].test,
+                a.nsessions > 2 && a.sessions[2].test, a.election_session);
+        goto done;
+    }
+    if (notes.per_category[EE_AUDIT_N_RESULTS_EARLY] != 0 || notes.per_category[EE_AUDIT_N_RESULTS_TEST] != 2 ||
+        notes.per_category[EE_AUDIT_N_LOADED_EARLY] != 0)
+    {
+        wprintf(L"auditdeck: notes: results early %u, testing %u, loaded early %u\n",
+                notes.per_category[EE_AUDIT_N_RESULTS_EARLY], notes.per_category[EE_AUDIT_N_RESULTS_TEST],
+                notes.per_category[EE_AUDIT_N_LOADED_EARLY]);
+        goto done;
+    }
+    rc = 0;
+
+done:
+    EeAudit_FreeNotes(&notes);
+    EeAudit_FreeAccounting(&a);
+    EeAudit_FreeElections(els, nels);
+    wprintf(L"auditdeck: %s\n", rc == 0 ? L"OK" : L"FAILED");
+    return rc;
+}
+
 /* Notable events and the L&A timeline (tag: auditnote): Election Day is November 5, 2024
  * (times are seconds from 08:00 that day). */
 static int test_audit_notable(void)
@@ -17327,6 +17456,8 @@ int wmain(void)
     failed |= test_audit_partial();
     failed |= test_audit_build();
     failed |= test_audit_accounting();
+    failed |= test_audit_oldest();
+    failed |= test_audit_decks();
     failed |= test_audit_notable();
     failed |= test_audit_export();
     failed |= test_audit_hart();

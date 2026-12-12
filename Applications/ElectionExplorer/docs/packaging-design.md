@@ -22,11 +22,11 @@ signing identity's name and a notarytool keychain profile, never a password or k
 
 1. **The app's identity** (done, below): version, icons, About box, the Mac's Info.plist, the
    Linux desktop entry, AppStream data and install rules.
-2. **The Mac's App Sandbox** (built and checked, below; the panels are still to try by hand):
+2. **The Mac's App Sandbox** (done, below; tried by hand by the user, 2026-12-11):
    entitlements (`com.apple.security.app-sandbox`, `files.user-selected.read-write`), the
    hardened runtime, and a privacy manifest (`PrivacyInfo.xcprivacy`). The app is run ad-hoc
    signed and sandboxed on the Intel Mac, and each way it reads or writes a file is tried.
-3. **Mac distribution scripts** (`packaging/macos/`):
+3. **Mac distribution scripts** (`packaging/macos/`; written and tried ad hoc, below):
    - **DMG:** sign with the Developer ID Application identity, notarize (`xcrun notarytool`
      with the user's keychain profile), staple, and make the DMG.
    - **Mac App Store:** sign with Apple Distribution and build the `.pkg` with the Mac Installer
@@ -51,9 +51,9 @@ signing identity's name and a notarytool keychain profile, never a password or k
 - Add a `<release>` to the AppStream data: the `metainfo_version` test fails until it is there.
 - Add the note to `RELEASES.md`.
 - Build all three from the same commit.
-- **Open question (step 3):** the Mac App Store needs a new `CFBundleVersion` for every upload,
-  and it takes at most three numbers. A rejected Mac build cannot be uploaded again as the same
-  1.6.1, so it would need the next version for all three.
+- **The Mac App Store needs a new `CFBundleVersion` for every upload**, and it takes at most
+  three numbers. A rejected Mac build cannot be uploaded again at the same version, so it takes
+  the next version on all three platforms (settled in step 3; [versioning.md](versioning.md)).
 
 ## Step 1: the app's identity (2026-12-07)
 
@@ -213,7 +213,7 @@ signing identity's name and a notarytool keychain profile, never a password or k
     and the after-build target: Debug, Release and sandbox with no warnings, `ctest`, and a
     rebuild after an Info.plist-only change signed again.
   - **Linux:** Debug and Release; `ctest`; the install and its validation; every CI step.
-- **Still to try by hand** (the sandboxed build):
+- **Tried by hand** (the sandboxed build; the user, 2026-12-11):
   - the open panels: voter list, roster, results, CVRs and audit logs;
   - every save panel: exports and reports;
   - a voter list opened with Open With, and one dropped on the Dock icon;
@@ -221,3 +221,57 @@ signing identity's name and a notarytool keychain profile, never a password or k
   - Show in Maps and Open link;
   - the Windows… dialog's sizes and dates;
   - an option change kept after a restart (the settings file in the container).
+
+## Step 3: the Mac's distribution scripts (2026-12-11)
+
+`packaging/macos/` ([README.md](../packaging/macos/README.md) is the how-to):
+
+- **`make-dmg.sh`:** for download, signed with the user's Developer ID Application identity.
+  - Signs a copy of the app, notarizes it (`notarytool submit --wait` with the user's keychain
+    profile) and staples it, so a copy dragged out of the DMG opens with no network.
+  - Then makes the DMG (HFS+, UDZO, the app and an Applications link), signs, notarizes and
+    staples it, and has `spctl` check that Gatekeeper accepts the app and the DMG.
+  - A refused notarization prints Apple's log (`notarytool log`) and stops.
+- **`make-appstore-pkg.sh`:** for the Mac App Store.
+  - Embeds the user's Mac App Store provisioning profile (`embedded.provisionprofile`), after
+    checking its app ID (`<TEAMID>.com.wheelgrouptech.ElectionExplorer`), team, type (no device
+    list) and expiry.
+  - Adds the identifiers it grants (`com.apple.application-identifier`,
+    `com.apple.developer.team-identifier`) to the entitlements and signs with Apple Distribution.
+  - Builds the package with `productbuild --component ... /Applications`, signed with Mac
+    Installer Distribution, and checks the app inside it. The user uploads it with Transporter.
+- **Shared (`common.sh`):**
+  - **One build for both:** configures, builds and tests `mac-universal-release` (P1), and checks
+    the app is universal and the `.rc`'s version (configuring every time: the stale-version
+    lesson in [versioning.md](versioning.md)).
+  - **A copy is signed** (`ditto`, extended attributes cleared) in `Build/mac-dist/<version>/`,
+    never the build folder's app. Both are signed with the step 2 entitlements, the hardened
+    runtime and a secure timestamp.
+  - **Xcode's build keys** (`DTXcode`, `DTXcodeBuild`, `DTSDKName`, `DTSDKBuild`,
+    `DTPlatformVersion`, `BuildMachineOSBuild`, `CFBundleSupportedPlatforms` and the rest) go in
+    the copy's Info.plist, read from the Xcode and SDK that built it. Every app Xcode builds has
+    them, and App Store Connect reads the SDK and Xcode from them.
+  - **No secrets:** identities are named on the command line and checked against the keychain
+    (`security find-identity`); notarytool uses the user's stored profile. With none given, the
+    scripts list the keychain's identities and stop.
+  - **`--adhoc`:** the whole run signed ad hoc, not notarized, named `-adhoc-test`, to try the
+    scripts with no certificates.
+- **The App Store listing** ([app-store-listing.md](../packaging/macos/app-store-listing.md)):
+  the Microsoft Store text cut to Apple's limits (the description to 3,643 of 4,000 characters)
+  and made true for the Mac. It also has the keywords, URLs, App Privacy ("Data Not
+  Collected"), the screenshot sizes, and the App Review note.
+- **The privacy policy** (`PRIVACY.md`, the URL the listing gives) said settings are kept in the
+  Windows registry; it now names the settings file on macOS and Linux too.
+- **Checked** (Intel Mac, `--adhoc`, as the Mac has no certificates yet):
+  - **Both scripts** build, check the version (1.6.5.0, bundle 1.6.5, x86_64 and arm64), sign
+    and verify the copy, and make the DMG (3.9 MB) and the package (3.1 MB).
+  - **The DMG:** mounted, it holds the app and the Applications link. The app in it verifies, has
+    the build keys (`DTXcode` 2630, `DTSDKName` macosx26.2), and, copied out, runs sandboxed
+    (`--version` 1.6.5.0).
+  - **The package:** installs to `/Applications`, and the app in it is 1.6.5 and verifies.
+  - **Without the right options** (no identity, the wrong kind of identity, no notary profile,
+    an identity not in the keychain, an unknown option), each stops with a message.
+  - **Not yet:** a real signing, notarization, the profile check and an upload, which need the
+    user's certificates.
+- **Open questions for the user:** the Support URL (the GitHub issues page is suggested), the
+  secondary category, and the Mac screenshots.

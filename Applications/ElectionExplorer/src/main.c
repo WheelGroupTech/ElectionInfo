@@ -22950,9 +22950,9 @@ static BOOL AudRep_BuildCopies(AudReportWindow *r)
                         continue;
                     }
                     we = EeAudit_MergedEvent(log, i, &wc);
-                    for (h = 0; h + 1 < pc->nevents && page == 0; h++)
+                    for (h = 0; h < pc->nevents && page == 0; h++)
                     {
-                        if (pc->events[h].ts == we->ts && pc->events[h + 1].page > pc->events[h].page)
+                        if (pc->events[h].ts == we->ts && EeAudit_LastOnPage(pc, h))
                         {
                             page = pc->events[h].page;
                         }

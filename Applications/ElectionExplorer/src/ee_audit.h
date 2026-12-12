@@ -66,7 +66,7 @@ extern "C"
         uint32_t pages;
         char *component;       /* Hart: the header's Component ("VerityCount 2.7.5"); NULL for ES&S */
         uint32_t missing_rows; /* Hart: row numbers missing from the report's 1..N */
-        EeAuditEvent *events;  /* in report order: newest first */
+        EeAuditEvent *events;  /* newest first (a report printed oldest first is reversed) */
         uint32_t nevents;
         uint32_t cap_events;
         char *pool; /* descriptions */
@@ -90,6 +90,13 @@ extern "C"
 
     /** An event's description. */
     const char *EeAudit_Desc(const EeAuditCopy *c, const EeAuditEvent *e);
+
+    /**
+     * TRUE when event @p i of @p c is the last row that starts on its page as printed: the
+     * next printed row is on a later page. A copy printed oldest first is kept reversed, so
+     * its next printed row is the one before it.
+     */
+    BOOL EeAudit_LastOnPage(const EeAuditCopy *c, uint32_t i);
 
     /**
      * TRUE when the PDF's Creator or first page shows an Electionware audit events report or
@@ -265,7 +272,9 @@ extern "C"
         uint32_t deleted; /* EE_AUDIT_BATCH_DELETED: the deletion that removed it (in deletions) */
         uint32_t load;    /* merged event of the "Starting Load of Results" it came in, UINT32_MAX */
         int vote_type;  /* EE_AUDIT_VT_* */
-        BOOL test;     /* a logic and accuracy test deck ("Logic EV", "LA-Mail") */
+        BOOL test;     /* a logic and accuracy test deck: named so ("Logic EV", "LA-Mail"), or
+                        * in a session loaded before any ballot was out, or in a later session
+                        * that loads exactly that session's batches again (Bexar G26) */
         uint32_t revision;
     } EeAuditBatch;
 
@@ -470,6 +479,11 @@ extern "C"
 
 /** Tabulation may start this many days before Election Day (Texas, counties of 100,000 or more). */
 #define EE_AUDIT_EARLY_COUNT_DAYS 3
+
+/** No ballot is out before this many days before Election Day: the first mail ballots (to
+ *  military and overseas voters) go out on the 45th day (TEC 86.004). Batches loaded before
+ *  then can only be a test deck, whatever their names. */
+#define EE_AUDIT_BALLOTS_OUT_DAYS 45
 
     /** One notable event. */
     typedef struct EeAuditNote

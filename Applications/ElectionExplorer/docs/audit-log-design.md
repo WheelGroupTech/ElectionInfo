@@ -865,6 +865,36 @@ Found in Travis G26. The replay counted 554,596 ballots, 367 more than the offic
   longer shows as Printed Incomplete.
 - **Smoke test:** `auditpart`.
 
+### Bexar G26: a log printed oldest first, and unnamed test decks (done 2026-12-11)
+
+- **Printed oldest first:** Bexar's Nov2026_FinalElectionAudit.pdf (58,661 events, 2,838
+  pages) runs oldest first; every other county's report runs newest first. Read as newest first,
+  the replay found 312 official ballots and 894 clock anomalies.
+  - **The fix:** `au_newest_first` (end of `au_load_pdf`) compares each event's time with the
+    next one's. When more pairs rise than fall, it reverses the copy, so every copy is kept
+    newest first and the merge and replay are unchanged.
+  - **Page breaks:** in a reversed copy, the next printed row is the previous index.
+    `EeAudit_LastOnPage` says which row is last on its page, either way.
+    `au_pair_partial` and the Copies Check text in `main.c` use it.
+- **Unnamed L&A decks:** Bexar's test decks use the real poll place names (`EV Vote Center -
+  3`), with no `Logic` or `LA` in them. So 27 summaries printed after the tests read as red-flag
+  "Results output before Election Day", and the deck batches read as ballots loaded early.
+  - **The fix:** `au_mark_unnamed_decks` (in `EeAudit_Accounting`) marks two kinds of session
+    as test decks:
+    - a session whose batches were all loaded before Election Day − 45 days
+      (`EE_AUDIT_BALLOTS_OUT_DAYS`: TEC 86.004 sends the first mail ballots then, so nothing
+      real can be counted earlier);
+    - any later session that loads the same batches (name and ballots, in any order).
+  - `au_notes_election` uses the replay's test flags for the early-results and early-load notes.
+  - **The timeline:** it still counts another election's loads (the database's earlier life)
+    unless their names are test names, as before.
+- **Validation:** Bexar now replays 664,135 ballots in 820 batches, equal to an independent
+  replay (`replay.py`). It shows 0 clock anomalies, 0 red-flag early results (27 testing) and 0
+  early loads. Travis, Dallas, Hays, Parker and Burnet read exactly as before (data_check
+  `audit`, old vs new).
+- **Smoke tests:** `auditold` (a two-page oldest-first PDF), `auditdeck`.
+- **Review:** `State_Election_Info/Texas_Election_Info/Bexar_County_G26_CVR_Results_Audit_Log_Review_2026-12-11.md`.
+
 ## Implementation plan (proposed)
 
 1. **Reader `src/ee_audit.{c,h}`: one PDF → one copy.**

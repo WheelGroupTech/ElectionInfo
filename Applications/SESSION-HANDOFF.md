@@ -4,7 +4,7 @@
 > Update this at the end of each session; read it at the start of the next.
 > Keep it short and current — git history is the permanent record.
 
-**Last updated:** 2026-12-07. **OCR on poor scans: Apple Vision and Tesseract re-read the counts they leave out, Tesseract drops leader-dot junk, and the shared reader takes a one-letter "%" heading as the percentage column (uncommitted until the user commits it).**
+**Last updated:** 2026-12-11. **Bexar G26 review and three reader fixes (uncommitted until the user commits them):** an ES&S audit log printed oldest first is reversed on load (`au_newest_first`, `EeAudit_LastOnPage`); L&A decks under real poll-place names are recognised (`au_mark_unnamed_decks`: sessions before Election Day − 45 days, and later sessions loading the same batches); the ES&S results-PDF footer line is now 48 pt (`RP_FOOTER_Y`), so a page-final row at 54.3 pt is read. Smoke `auditold`, `auditdeck` and `respdf` cover them, and the suite passes. Every other county's audit logs and 623 ES&S PDFs read as before. Review: `State_Election_Info/Texas_Election_Info/Bexar_County_G26_CVR_Results_Audit_Log_Review_2026-12-11.md`. Open question there: the ~1,513 EV ballots the CVR files under six precincts the results do not (limited ballots?). Ask Bexar. Earlier (2026-12-07): OCR on poor scans. Apple Vision and Tesseract re-read the counts they leave out, Tesseract drops leader-dot junk, and the shared reader takes a one-letter "%" heading as the percentage column.
 - **UI decision (user, 2026-11-22):** AppKit (Objective-C) on macOS and GTK 4 (C) on Linux, not
   wxWidgets. Recorded as X7 in `ElectionExplorer/docs/cross-platform-design.md`.
 - **Voter list window prototype** (`src/ui/`, CMake target `ee_app`):
@@ -215,16 +215,18 @@
   Store version and the Windows icon. Step 1 (version from the `.rc`, icons, About, Info.plist,
   desktop entry, AppStream data, install rules, `--version`, ctest `metainfo_version`) is done
   and tried by hand on both. Step 2 (the Mac's App Sandbox: entitlements, privacy manifest, the
-  `mac-universal-sandbox` preset) is built and checked by script on the Intel Mac (2026-12-08).
-  The Mac has Xcode 26.3 but no signing identities yet (the user installs them and runs all
-  signing).
+  `mac-universal-sandbox` preset, document types for voter lists) is done and was tried by hand
+  (2026-12-11). Step 3 (`ElectionExplorer/packaging/macos/`: `make-dmg.sh`, `make-appstore-pkg.sh`,
+  the README with the one-time setup, the App Store listing draft) is written and tried with
+  `--adhoc` on the Intel Mac (2026-12-11). The Mac has Xcode 26.3 but no signing identities yet
+  (the user installs them and runs all signing, notarizing and uploads).
 - **Next steps:**
-  - try the sandboxed Mac app by hand (`cmake --preset mac-universal-sandbox`, build, `open`
-    the app in `Build/mac-universal-sandbox/`): every open and save panel, Load and Export
-    Filter, Show in Maps, Open link, the Windows… dialog, an option kept after a restart, and a
-    voter list opened with Open With and dropped on the Dock icon (document types added 12/08)
-    (packaging-design.md step 2 lists them);
-  - packaging step 3: the Mac DMG and App Store scripts (`packaging/macos/`);
+  - the user: the certificates, app ID, App Store provisioning profile, App Store Connect app and
+    notary profile (`packaging/macos/README.md`, "One-time setup"), then the first real
+    `make-dmg.sh` and `make-appstore-pkg.sh` runs; decide the Support URL, secondary category,
+    and the Mac screenshots (`packaging/macos/app-store-listing.md`);
+  - packaging step 4: the Flatpak (`packaging/flatpak/`; installing flatpak-builder in WSL needs
+    the user's OK first);
   - try the new OCR in the GUI on a Cameron ERM scan on Linux and the Mac;
   - optional: Cameron's L21 Brownsville precinct report pairs poorly by name with Windows (titles
     OCR'd differently page to page); Henderson's S21 canvass report (below).

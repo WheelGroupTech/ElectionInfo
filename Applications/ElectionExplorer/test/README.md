@@ -101,7 +101,9 @@ with Bexar G20's precinct report:
 `respdf` covers results report PDFs (`src\ee_results_pdf.c`):
 - an ES&S Electionware summary report and a two-precinct report load as one result with no
   differences. The fixtures have two-line column headings, a party code before the name, write-in
-  rows, two numbers shown as one string, and contests met in another order precinct by precinct;
+  rows, two numbers shown as one string, and contests met in another order precinct by precinct.
+  Precinct 102 runs onto a second page, and its first page ends with an Undervotes row 54.3 pt from
+  the bottom, just above the footer (Bexar G26), which is read;
 - the same pair written with `/Filter [/ASCII85Decode /FlateDecode]` content streams (as Cameron's
   ReportLab reports are) loads the same;
 - a precinct report in the newer Electionware template loads alone. The fixture has a 12 pt heading,
@@ -227,6 +229,14 @@ file name.
   reload notice, sheet load errors
   (three, two sheet IDs), a batch ID loaded again (replacing the first), and an L&A test after
   counting: three sessions, the middle one the election's, 1,394 ballots by vote type.
+`auditold` covers a report printed oldest first (Bexar G26): a two-page Election report loads
+newest first, with the row whose description runs onto page 2 joined back. `EeAudit_LastOnPage`
+finds that row as its page's last.
+`auditdeck` covers L&A decks loaded under real poll place names:
+- a session loaded before Election Day − 45 days is a test deck, and so is a later session loading
+  the same batches in another order;
+- a session with one count different is the election's;
+- the summaries printed after the decks are testing, not red flags, and nothing is "loaded early".
 `auditexp` covers the reloadable Events export (`EeAudit_FormatExportUtf8`, reloaded through
 `EeAudit_LoadFiles`): three Election copies and one Admin copy merged, exported and reloaded with
 the same merged events, copy masks, pages and checks. It also checks the quoting of a description

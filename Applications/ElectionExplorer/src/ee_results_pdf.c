@@ -45,7 +45,9 @@
 #include <wctype.h>
 #include <strsafe.h>
 
-#define RP_FOOTER_Y   55.0f /* runs below this are the footer */
+#define RP_FOOTER_Y   48.0f /* runs below this are the footer: footers reach 44.1 pt, the lowest
+                             * body row 54.3 (Bexar G26 precinct report, whose page-final
+                             * "Undervotes" row sits at 54.27 and was cut at 55) */
 #define RP_LINE_TOL   1.5f  /* runs this close in y share a line */
 #define RP_ATTACH_TOL 6.0f  /* a line of numbers this close to a labelled row belongs to it */
 #define RP_TITLE_SIZE 11.5f /* contest titles are 12 pt */

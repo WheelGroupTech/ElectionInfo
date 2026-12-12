@@ -301,6 +301,19 @@ const char *EeAudit_Desc(const EeAuditCopy *c, const EeAuditEvent *e)
     return e->desc < c->pool_len ? c->pool + e->desc : "";
 }
 
+BOOL EeAudit_LastOnPage(const EeAuditCopy *c, uint32_t i)
+{
+    /* pages rise along a copy kept in print order; one printed oldest first runs backwards */
+    BOOL rev = c->nevents > 1 && c->events[0].page > c->events[c->nevents - 1].page;
+    uint32_t next;
+    if (i >= c->nevents || (rev ? i == 0 : i + 1 >= c->nevents))
+    {
+        return FALSE;
+    }
+    next = rev ? i - 1 : i + 1;
+    return c->events[next].page > c->events[i].page;
+}
+
 static uint32_t au_hash(const char *s, size_t n)
 {
     uint32_t h = 2166136261u;
@@ -890,6 +903,34 @@ BOOL EeAudit_IsAuditPdf(const wchar_t *path)
 }
 
 /* Read an opened audit log PDF into @p out (initialized, its path set). */
+/* Copies are kept newest first, as Electionware prints them by default. A report printed
+ * oldest first (Bexar G26) is reversed: its times mostly rise from one event to the next. */
+static void au_newest_first(EeAuditCopy *c)
+{
+    uint32_t i, up = 0, down = 0;
+    for (i = 1; i < c->nevents; i++)
+    {
+        if (c->events[i].ts > c->events[i - 1].ts)
+        {
+            up++;
+        }
+        else if (c->events[i].ts < c->events[i - 1].ts)
+        {
+            down++;
+        }
+    }
+    if (up <= down)
+    {
+        return;
+    }
+    for (i = 0; i < c->nevents / 2; i++)
+    {
+        EeAuditEvent t = c->events[i];
+        c->events[i] = c->events[c->nevents - 1 - i];
+        c->events[c->nevents - 1 - i] = t;
+    }
+}
+
 static EeLoadStatus au_load_pdf(EePdf *pdf,
                                 const wchar_t *path,
                                 EeAuditCopy *out,
@@ -975,6 +1016,10 @@ static EeLoadStatus au_load_pdf(EePdf *pdf,
     free(f.p);
     free(tmp.p);
     EePdf_PageTextFree(&pt);
+    if (st == EeLoadStatus_Ok)
+    {
+        au_newest_first(out);
+    }
     return st;
 }
 
@@ -1359,8 +1404,7 @@ static BOOL au_pair_partial(EeAuditLog *log)
         const EeAuditEvent *e = &c->events[m->index];
         size_t na;
         uint32_t j, lo, hi;
-        if (m->copies == 0 || (m->copies & (m->copies - 1)) != 0 || m->index + 1 >= c->nevents ||
-            c->events[m->index + 1].page <= e->page)
+        if (m->copies == 0 || (m->copies & (m->copies - 1)) != 0 || !EeAudit_LastOnPage(c, m->index))
         {
             continue; /* not held by one copy alone, or not the last row starting on its page there */
         }
@@ -2575,6 +2619,119 @@ static BOOL au_finish_deletions(EeAuditAccounting *a)
     return TRUE;
 }
 
+static int au_cmp_batch_ptr(const void *pa, const void *pb)
+{
+    const EeAuditBatch *a = *(const EeAuditBatch *const *)pa;
+    const EeAuditBatch *b = *(const EeAuditBatch *const *)pb;
+    int c = strcmp(a->name, b->name);
+    return c != 0 ? c : (a->ballots < b->ballots ? -1 : (a->ballots > b->ballots ? 1 : 0));
+}
+
+/* A session's batches sorted by name and ballots, for comparing two sessions' decks. */
+static const EeAuditBatch **au_session_deck(const EeAuditAccounting *a, const EeAuditSession *s)
+{
+    const EeAuditBatch **v = (const EeAuditBatch **)malloc(((size_t)s->nbatches + 1) * sizeof(*v));
+    uint32_t i;
+    if (v == NULL)
+    {
+        return NULL;
+    }
+    for (i = 0; i < s->nbatches; i++)
+    {
+        v[i] = &a->batches[s->first_batch + i];
+    }
+    qsort(v, s->nbatches, sizeof(*v), au_cmp_batch_ptr);
+    return v;
+}
+
+/* Test decks that are not named as tests (Bexar G26 loads its deck as "Early Vote - 1",
+ * "C0020-Absentee - 1", ...): a session whose batches were all loaded before any ballot was
+ * out (EE_AUDIT_BALLOTS_OUT_DAYS before Election Day, the date in the copies' headers) is a
+ * test; so is a later session that loads exactly the same batches (same names and ballots)
+ * as such a session, the same deck run again. */
+static BOOL au_mark_unnamed_decks(EeAuditAccounting *a, const EeAuditLog *log)
+{
+    int64_t cutoff = 0;
+    uint32_t si, sj, i;
+    uint8_t *deck;
+    for (i = 0; i < log->ncopies && cutoff == 0; i++)
+    {
+        int d = log->copies[i].election_date;
+        if (d > 0)
+        {
+            cutoff = EeAudit_MakeTime(d / 10000, d / 100 % 100, d % 100, 0, 0, 0) -
+                     (int64_t)EE_AUDIT_BALLOTS_OUT_DAYS * 86400;
+        }
+    }
+    if (cutoff == 0 || a->nsessions == 0)
+    {
+        return TRUE;
+    }
+    deck = (uint8_t *)calloc(a->nsessions, 1);
+    if (deck == NULL)
+    {
+        return FALSE;
+    }
+    for (si = 0; si < a->nsessions; si++)
+    {
+        const EeAuditSession *s = &a->sessions[si];
+        BOOL before = s->nbatches > 0;
+        for (i = s->first_batch; i < s->first_batch + s->nbatches && before; i++)
+        {
+            before = a->batches[i].ts < cutoff;
+        }
+        deck[si] = (uint8_t)before;
+    }
+    for (si = 0; si < a->nsessions; si++)
+    {
+        const EeAuditBatch **vi;
+        if (!deck[si])
+        {
+            continue;
+        }
+        vi = au_session_deck(a, &a->sessions[si]);
+        if (vi == NULL)
+        {
+            free(deck);
+            return FALSE;
+        }
+        for (sj = si + 1; sj < a->nsessions; sj++)
+        {
+            const EeAuditBatch **vj;
+            BOOL same;
+            if (deck[sj] || a->sessions[sj].nbatches != a->sessions[si].nbatches)
+            {
+                continue;
+            }
+            vj = au_session_deck(a, &a->sessions[sj]);
+            if (vj == NULL)
+            {
+                free(vi);
+                free(deck);
+                return FALSE;
+            }
+            same = TRUE;
+            for (i = 0; i < a->sessions[si].nbatches && same; i++)
+            {
+                same = au_cmp_batch_ptr(&vi[i], &vj[i]) == 0;
+            }
+            free(vj);
+            deck[sj] = (uint8_t)same;
+        }
+        free(vi);
+    }
+    for (si = 0; si < a->nsessions; si++)
+    {
+        const EeAuditSession *s = &a->sessions[si];
+        for (i = s->first_batch; deck[si] && i < s->first_batch + s->nbatches; i++)
+        {
+            a->batches[i].test = TRUE;
+        }
+    }
+    free(deck);
+    return TRUE;
+}
+
 static void au_finish_sessions(EeAuditAccounting *a)
 {
     uint32_t si, i;
@@ -2703,6 +2860,10 @@ BOOL EeAudit_Accounting(const EeAuditLog *log, EeAuditAccounting *out)
     if (ok)
     {
         ok = au_finish_deletions(out);
+    }
+    if (ok)
+    {
+        ok = au_mark_unnamed_decks(out, log);
     }
     if (!ok)
     {
@@ -3005,10 +3166,24 @@ static BOOL au_notes_election(const EeAuditElection *el, EeAuditNotes *n, size_t
     uint32_t i, real = 0, test = 0;
     int64_t real_ballots = 0;
     BOOL pending_media = FALSE; /* (a clear not for one media's results is a full clear) */
+    uint8_t *deck = NULL;       /* batch commits the replay found to be a test deck */
+    EeAuditAccounting acct;
     uint8_t *era = au_election_eras(el, &n->other_election);
     if (era == NULL)
     {
         return FALSE;
+    }
+    if (log->nevents > 0 && EeAudit_Accounting(log, &acct))
+    {
+        deck = (uint8_t *)calloc(log->nevents, 1);
+        for (i = 0; deck != NULL && i < acct.nbatches; i++)
+        {
+            if (acct.batches[i].test && acct.batches[i].event < log->nevents)
+            {
+                deck[acct.batches[i].event] = 1;
+            }
+        }
+        EeAudit_FreeAccounting(&acct);
     }
     for (i = log->nevents; i-- > 0;) /* oldest first */
     {
@@ -3026,7 +3201,7 @@ static BOOL au_notes_election(const EeAuditElection *el, EeAuditNotes *n, size_t
         if (strncmp(d, "Committing new Batch ", 21) == 0 &&
             au_parse_batch(d, "Committing new Batch ", &name, &id, &ballots, &rev))
         {
-            if (EeAudit_IsTestDeck(name))
+            if (EeAudit_IsTestDeck(name) || (deck != NULL && deck[i]))
             {
                 test++;
             }
@@ -3131,10 +3306,12 @@ static BOOL au_notes_election(const EeAuditElection *el, EeAuditNotes *n, size_t
         }
         if (cat >= 0 && !au_add_note(n, cap, cat, 0, i, batches, value))
         {
+            free(deck);
             free(era);
             return FALSE;
         }
     }
+    free(deck);
     free(era);
     return TRUE;
 }
@@ -3606,13 +3783,18 @@ BOOL EeAudit_Timeline(const EeAuditElection *el, const EeAuditAccounting *acct, 
     {
         const EeAuditBatch *x = &acct->batches[order[oi]];
         uint32_t nt = next_test;
-        if (x->test)
-        {
-            continue;
-        }
         if (era[x->event] == AU_ERA_OTHER)
         {
-            out->other_loads++; /* another election's history */
+            /* another election's history: its loads predate this election's ballots, so only
+             * the name tells a test deck there */
+            if (!EeAudit_IsTestDeck(x->place))
+            {
+                out->other_loads++;
+            }
+            continue;
+        }
+        if (x->test)
+        {
             continue;
         }
         while (nt < out->ntests && out->tests[nt].start <= x->ts)

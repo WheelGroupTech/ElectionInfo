@@ -5,7 +5,7 @@ permalink: /Applications/ElectionExplorer/PRIVACY
 
 # Election Explorer — Privacy Policy
 
-_Last updated: September 11, 2026_
+_Last updated: December 11, 2026_
 
 Election Explorer is a desktop application published by WheelGroupTech. We
 designed it to run entirely on your computer.
@@ -21,8 +21,9 @@ and the app makes no background network connections.
 - **Voter lists and files you open** are read and processed locally, in memory,
   on your computer. They are never uploaded or sent anywhere.
 - **Application settings** (such as zoom level, preferred map provider, and
-  name/copy formatting) are saved locally in the Windows registry on your
-  device. They are not transmitted to us or anyone else.
+  name/copy formatting) are saved locally on your device: in the Windows
+  registry on Windows, and in a settings file in your user folder on macOS and
+  Linux. They are not transmitted to us or anyone else.
 
 ## Opening addresses in a map service
 

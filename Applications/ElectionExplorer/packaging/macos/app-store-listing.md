@@ -1,0 +1,94 @@
+# Mac App Store listing (draft)
+
+The App Store Connect fields for Election Explorer, from the Microsoft Store listing
+(`STORE-LISTING.txt`), cut to Apple's limits and made true for the Mac. The limits are App Store
+Connect's, in parentheses; the text is within them (2026-12-11: subtitle 30, promotional text 166,
+keywords 98, description 3,643 characters).
+
+## App information
+
+| Field | Value |
+|---|---|
+| Name (30) | Election Explorer |
+| Subtitle (30) | View and compare election data |
+| Bundle ID | com.wheelgrouptech.ElectionExplorer |
+| Primary category | Productivity |
+| Secondary category | Utilities (optional) |
+| Content rights | Does not contain, show, or access third-party content |
+| Age rating | 4+ (no to every question) |
+| Privacy Policy URL | https://wheelgrouptech.github.io/ElectionInfo/Applications/ElectionExplorer/PRIVACY |
+| Support URL | https://github.com/WheelGroupTech/ElectionInfo/issues |
+| Marketing URL (optional) | https://github.com/WheelGroupTech/ElectionInfo |
+| Copyright | 2024–2026 WheelGroupTech |
+| App Privacy | Data Not Collected |
+| Encryption | None (`ITSAppUsesNonExemptEncryption` is false in the Info.plist) |
+| Price | Free (as on the Microsoft Store) |
+
+## Promotional text (170)
+
+```
+Open the voter lists, voter rosters, cast vote records, official results, and audit logs counties publish, and browse, filter, tabulate, and compare them on your Mac.
+```
+
+## Keywords (100, comma-separated)
+
+```
+election,voter,roster,ballot,CVR,results,audit,canvass,precinct,tabulate,county,ES&S,Hart,Dominion
+```
+
+## Description (4000)
+
+```
+Election Explorer is a fast, private tool for the election data counties publish: voter-registration lists, voter rosters (who has voted), cast vote records (CVRs), official election results, and voting system audit logs. Open files with millions of voters or hundreds of thousands of ballots, and browse, filter, tabulate, and compare them in seconds, on your own Mac.
+
+Everything happens locally. There are no accounts, no ads, and no telemetry, and your files are never uploaded.
+
+VOTER LISTS
+Open the large CSV, TSV, and Excel files counties publish, even with millions of voters and hundreds of columns, in a grid that keeps Voter ID, Precinct, Name, and Address in view. Columns are recognized by name and addresses are normalized, so lists from different counties line up. Sort by any column, narrow the list with rule-based filters, and save a filter to use again. Find duplicate Voter IDs, or duplicate voters who share a name and date of birth, and count voters per precinct or per address.
+
+COMPARE TWO LISTS
+Compare two versions of a list by Voter ID to see who was added, removed, or changed, with name and address edits graded as minor or major and precinct changes flagged, and review every changed field side by side.
+
+VOTER ROSTERS
+Load the rosters of who has voted published by 35 Texas counties and the Texas Secretary of State: ZIP, Excel, CSV, and TSV files, and rosters printed to PDF. The load summary lists the clerical errors found and handled. The Voting Totals report counts voters per day and voting method, and a roster can be compared with a later roster or with the voter list.
+
+CAST VOTE RECORDS
+Load the cast vote records of ES&S, Hart InterCivic, and Dominion (now Liberty Vote) voting systems, including multi-gigabyte archives and scanned Hart PDF reports, read with the text recognition built into macOS. Combine early voting, Election Day, and mail ballots into one view, filter on any value, and tabulate every contest with write-ins, overvotes, and undervotes. Ranked-choice contests run round by round. Reports count ballots by batch, precinct, ballot style, polling place, voting device, and voting type.
+
+OFFICIAL RESULTS
+Load the results counties publish: Clarity Elections files, Dominion reports, and ES&S and Hart results reports, including scanned reports. Several files from one election are checked against each other. See each contest's totals or every precinct's, by vote type, with a Turnout report, and compare the results with an earlier snapshot or with the tabulation of the cast vote records, precinct by precinct.
+
+AUDIT LOGS
+Load the audit logs of ES&S Electionware and Hart Verity printed to PDF. Every printed copy is merged, so each event appears once and events missing from the final copy stand out. Replay the ballot batches, check the copies against each other, lay out the logic and accuracy tests and the counting periods, list each user's activity, and sort notable events by severity. Check the audit log's ballot count against the cast vote records or the official results.
+
+WORK YOUR WAY
+Copy rows, or export any list, ballot view, or report to CSV or TSV. Show any address in Apple Maps, Google Maps, Bing Maps, or OpenStreetMap. A universal app for Apple silicon and Intel Macs, on macOS 13 Ventura or later. Also on Windows and Linux.
+
+Election Explorer is open source under the MIT license: https://github.com/WheelGroupTech/ElectionInfo
+
+ES&S, Electionware, Hart InterCivic, Verity, Dominion Voting Systems, Democracy Suite, Liberty Vote, and Clarity Elections are trademarks of their respective owners. Election Explorer is not affiliated with or endorsed by them.
+```
+
+## What's New (4000; for 1.6.5, the first Mac release)
+
+```
+The first Mac release of Election Explorer: voter lists, voter rosters, cast vote records, official results, and audit logs, as on Windows. Scanned reports are read with the text recognition built into macOS.
+```
+
+## Screenshots
+
+1 to 10 images at 16:10: 1280 × 800, 1440 × 900, 2560 × 1600 or 2880 × 1800, PNG or JPEG, of the
+Mac app. The Microsoft Store's (`docs/Screenshots/`) show the Windows app, so they can't be used.
+Suggested, with the public data the Windows ones use:
+1. A voter list with a filter.
+2. Compare: two voter lists.
+3. A voter roster's load summary or Voting Totals.
+4. The CVR window with a tabulation.
+5. Election results with the Turnout report.
+6. An audit log's Ballot Accounting.
+
+## App Review notes
+
+```
+Election Explorer opens files the user chooses (File > Open Voter List and the other File menu commands); it has no account and makes no network connections. A sample voter list to try: https://github.com/WheelGroupTech/ElectionInfo/tree/main/Applications/ElectionExplorer/test (sample_voters.csv).
+```

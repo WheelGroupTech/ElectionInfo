@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G26 Travis County audit logs: what they show</title>
+<meta name="claude:search" content="A fact-based review of the items raised in a social media post about the Travis County November 2026 (G26) ElectionWare audit logs, checked against the published audit reports and other county records. It goes item by item, with tables, a chart of Paper Ballot timestamp errors, a bar chart of idle gaps, a match of audit-log ballot IDs to the cast vote record, an account of a canvass-night rescan, and a history of the election setup machine. Similar to an audit memo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&family=Sofia+Sans+Condensed:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#111111,#f3eeeb);--soft:light-dark(#5a5552,#b7aea9);--line:light-dark(#dedad7,#3a312d);--panel:light-dark(#f4f2f0,#1d1613);--red:light-dark(#e23a0e,#ff5a30);--ok:light-dark(#111111,#f3eeeb)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5.2vw,54px);letter-spacing:-.01em}
+h2{font-size:clamp(28px,3.6vw,40px);margin-bottom:14px}
+h3{font-size:24px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+a{color:var(--red)}
+small,.note{font-size:14px;color:var(--soft)}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;overflow-wrap:anywhere;background:var(--panel);padding:1px 5px;border-radius:3px}
+
+/* hero */
+.hero{background:var(--bg);border-bottom:1px solid var(--line)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,4vw,56px);align-items:start}
+.lede{font-size:18px;margin-top:16px}
+.figs{display:flex;flex-wrap:wrap;gap:14px 28px;margin-top:22px}
+.figs div{display:flex;flex-direction:column}
+.figs b{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-size:44px;line-height:1}
+.figs span{font-size:14px;color:var(--soft)}
+.match{margin-top:12px;font-weight:600}
+
+/* paper ballot chart */
+.chart{background:var(--panel);padding:18px 16px 14px;border-radius:6px}
+.chart h3{font-size:22px}
+.chart p{font-size:15px;color:var(--soft)}
+.pb{position:relative;margin-top:10px;padding-top:24px}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;height:22px}
+.row i{font-style:normal;font-size:13px;color:var(--soft)}
+.track{position:relative;height:100%;border-top:1px solid var(--line)}
+.dot{position:absolute;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:var(--ink)}
+.dot.bad{background:var(--red);width:15px;height:15px;margin:-7.5px 0 0 -7.5px}
+.axis{display:grid;grid-template-columns:44px minmax(0,1fr);margin-top:6px}
+.ticks{position:relative;height:18px;font-size:13px;color:var(--soft)}
+.ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.cut{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--red)}
+.cutlab{position:absolute;top:0;font-size:13px;font-weight:700;color:var(--red);white-space:nowrap;transform:translateX(-100%);padding-right:6px}
+
+/* nav */
+nav.scroll{display:flex;gap:6px 22px;overflow-x:auto;white-space:nowrap;padding:14px max(5vw,16px);border-bottom:1px solid var(--line);font-weight:600;font-size:15px}
+nav a{color:var(--ink);text-decoration:none;flex:none}
+nav a:hover,nav a:focus-visible{color:var(--red);text-decoration:underline}
+
+/* tables */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--line)}
+th{font-size:14px;color:var(--soft);font-weight:600}
+td.n,th.n{text-align:right;white-space:nowrap}
+td.y{font-weight:700}
+td.r{color:var(--red);font-weight:700}
+
+/* claims */
+.claims{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:0 48px}
+.claim{padding:20px 0;border-top:1px solid var(--line)}
+.verdict{display:inline-block;font-size:14px;font-weight:700;margin-bottom:6px}
+.verdict.bad{color:var(--red)}
+.srcs{margin:0;padding-left:20px;max-width:70ch}.srcs li{margin-bottom:10px}
+.claim q{display:block;font-size:15px;color:var(--soft);margin-bottom:8px;quotes:"\201C" "\201D"}
+
+/* bars */
+.bars{display:grid;gap:7px;margin-top:10px}
+.bar{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:14.5px}
+.bar .t{height:16px;background:var(--line);border-radius:2px;position:relative}
+.bar .t b{position:absolute;inset:0 auto 0 0;background:var(--ink);border-radius:2px;min-width:3px}
+.bar.hot .t b{background:var(--red)}
+.bar.hot{font-weight:700;color:var(--red)}
+.bar .h{text-align:right;font-variant-numeric:tabular-nums}
+
+/* steps */
+.steps{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:0}
+.steps li{padding:12px 14px 12px 0;border-top:3px solid var(--ink)}
+.steps li.r{border-top-color:var(--red)}
+.steps b{display:block;font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-size:26px;line-height:1.1}
+.steps span{font-size:15px}
+
+.quote{background:var(--panel);padding:20px 22px;border-radius:6px;margin:6px 0 20px;max-width:900px}
+.quote ul{margin:8px 0 0;padding-left:20px}
+.quote li{margin-bottom:8px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:24px 48px}
+.alt{background:var(--panel)}
+.alt .chart{background:var(--bg)}
+footer{font-size:14px;color:var(--soft)}
+footer p{max-width:none}
+
+@media(max-width:860px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+ table{font-size:14px}
+ .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}
+ .stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8.5em;text-align:start}
+ .stack td::before{content:attr(data-l);float:inline-start;width:8em;margin-inline-start:-8.5em;white-space:normal;color:var(--soft);font-weight:400}
+ .stack td:empty{display:none}
+ .stack td.n{text-align:start}
+ .bar{grid-template-columns:minmax(0,1fr) 4em}.bar .t{grid-column:1/-1;grid-row:2}
+ .figs b{font-size:38px}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+ <div class="wrap">
+  <div>
+   <h1>The G26 audit log counts hold up. Here is what the entries show.</h1>
+   <p class="lede">A social media post listed possible anomalies in Travis County's ElectionWare audit reports for the November 3, 2026 joint general and special elections. This report checks each item against the 13 published G26 audit reports and against other county records that explain them.</p>
+   <div class="figs">
+    <div><b>5,849</b><span>errors</span></div>
+    <div><b>760</b><span>warnings</span></div>
+    <div><b>1</b><span>fatal</span></div>
+   </div>
+   <p class="match">The post's totals match the logs exactly. Each item it raised has an explanation in the entries logged around it or in other county records.</p>
+  </div>
+
+  <figure class="chart" style="margin:0">
+   <h3>The +24 hour jumps come from one date-stamping issue</h3>
+   <p>Each dot is one Paper Ballot session, by the time it started. Every session started before 7:00 PM Central was stamped correctly. All three started after 7:00 PM, which is midnight UTC, were stamped one day ahead.</p>
+   <div class="pb" id="pb"></div>
+   <div class="axis"><span></span><div class="ticks" id="ticks"></div></div>
+   <figcaption class="note" style="margin-top:8px">Black dot: date stamped correctly. Red dot: date stamped one day ahead. Source: Election Audit Events Report 11.11, the "Paper Ballot Application" sub-module.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+ <a href="#sources">Sources</a>
+ <a href="#counts">The counts</a>
+ <a href="#claims">Item by item</a>
+ <a href="#clocks">Clocks</a>
+ <a href="#gaps">Gaps</a>
+ <a href="#judge">At central count</a>
+ <a href="#cvr">Cast vote record</a>
+ <a href="#rescan">Rescan</a>
+ <a href="#setup">Setup machine</a>
+ <a href="#open">Open questions</a>
+ <a href="#method">Method</a>
+</nav>
+
+<section class="band" id="sources">
+ <div class="wrap two">
+  <div>
+   <h2>This report draws on more than the audit reports</h2>
+   <p>The post's counts match the county's published G26 audit reports. Several of the items it flagged can't be explained from the audit reports alone, because the explanation is in other records. Along with all 13 published G26 audit reports, this report uses:</p>
+  </div>
+  <ul class="srcs">
+   <li><b>The county's cast vote record</b>, obtained through a public records request. It ties the audit log's ballot IDs to recorded votes.</li>
+   <li><b>The official canvass results</b>, including write-in totals.</li>
+   <li><b>63 audit reports from 11 other Travis County elections</b> since 2020. They show how the county's setup machine and clocks behaved over time.</li>
+   <li><b>Firsthand observation</b> by the Republican judge present at central count during tabulation, and the central count station's notes of the November 10 rescan.</li>
+  </ul>
+ </div>
+</section>
+
+<section class="band alt" id="counts">
+ <div class="wrap">
+  <h2>The counts in the post match the logs</h2>
+  <p>The post's figures match the final pair of reports, the Admin and Election Audit Events Reports exported 11/12/2026. Each export includes everything before it, so this pair covers the whole election. Only the WORKSTATION-11 count differs, by 12.</p>
+  <div class="scroll">
+   <table class="stack">
+    <thead><tr><th>Item</th><th class="n">In the post</th><th class="n">In the logs</th><th>Match</th></tr></thead>
+    <tbody id="countRows"></tbody>
+   </table>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="claims">
+ <div class="wrap">
+  <h2>Item by item: what the surrounding entries show</h2>
+  <div class="claims" id="claimList"></div>
+ </div>
+</section>
+
+<section class="band alt" id="clocks">
+ <div class="wrap">
+  <h2>The computers' clocks were not synchronized, and the logs show it</h2>
+  <div class="two">
+   <div>
+    <h3>The setup PC's clock ran about 7 minutes ahead</h3>
+    <p>The Election log is stored inside the election database, so when an election built on the setup PC is restored onto the central system, the setup PC's own entries come with it. Each restored database contains the setup PC's backup entry. The restore had to happen after that backup, so each handoff sets a minimum for how far apart the two clocks were.</p>
+    <p>All four handoffs fit one steady gap of roughly 7 minutes or more. The &minus;5m 21s jump listed in the post is the G26 handoff. Measured from when the restore actually started (12:43:25 PM), the gap was at least 7m 10s.</p>
+   </div>
+   <div class="scroll">
+    <table class="stack">
+     <thead><tr><th>Handoff</th><th>Setup PC backup</th><th>Central restore began</th><th>Setup PC ahead by at least</th></tr></thead>
+     <tbody id="offRows"></tbody>
+    </table>
+   </div>
+  </div>
+  <div class="two" style="margin-top:28px">
+   <div>
+    <h3>The central system's own timestamps are consistent with each other</h3>
+    <p>After the September 4 restore, the Election log has about 150,000 entries in recorded order. In 1,190 places, two different users logged entries in the same second. Apart from the three Paper Ballot sessions above, the time never steps backward. The Admin log has no backward steps at all.</p>
+   </div>
+   <div>
+    <h3>What that does and doesn't show</h3>
+    <p>Either one source assigns the timestamps or the workstations' clocks agreed with each other. Neither the logs nor this check can say how far all of them were from true time. No time zone appears anywhere in the reports; times here are as printed, presumably Central.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="gaps">
+ <div class="wrap">
+  <h2>The multi-hour gaps line up with idle periods</h2>
+  <p>The log has 53 gaps of two hours or more; 41 of them run overnight or longer. The three listed in the post are among the shorter ones. The Admin log independently accounts for each one. On November 2, one county user's Load Results tab sat open on WORKSTATION-11 from 10:57 AM to 5:22 PM, and the Team1 and Team2 accounts stayed logged in until 5:34 PM, with nothing logged in between. On November 3, staff were working in a separate test election for part of the gap. On November 10, nothing was logged between 3:04 and 5:17 PM.</p>
+  <div class="bars" id="gapBars"></div>
+  <p class="note" style="margin-top:10px">Red bars: the three gaps listed in the post. Black bars: the longest gaps in the same log. Hours between consecutive entries in the Election log.</p>
+ </div>
+</section>
+
+<section class="band alt" id="judge">
+ <div class="wrap">
+  <h2>What the Republican judge at central count observed, and what the log recorded</h2>
+  <div class="quote">
+   <strong>Statement from the Republican judge present during tabulation</strong>
+   <ul>
+    <li>The clock time on the three Windows 10 workstations and the Windows Server 2016 server were all incorrect due to lack of Internet connectivity. I am unaware of any mechanism ES&amp;S might have implemented to sync time between the 4 systems.</li>
+    <li>Team 1 and Team 2 were accounts used by paired clerks from both major political parties to perform write-in adjudication. We did encounter errors where two of the workstations were logged into the ES&amp;S software using those two accounts and the third workstation was used by county tabulation personnel to perform other actions. The action was blocked until the two teams were logged out.</li>
+   </ul>
+  </div>
+  <h3>November 10, 2026: a backup blocked by the adjudication teams, exactly as described</h3>
+  <ol class="steps" id="steps"></ol>
+  <p style="margin-top:16px">The same locking appears elsewhere. "The election is locked by another user" appears twice on September 4, and a backup was refused on September 14 because the election was in use. Six times on November 10, the Team1 and Team2 sessions were told "Administrator has made changes. Please close the election and open back again."</p>
+ </div>
+</section>
+
+<section class="band" id="cvr">
+ <div class="wrap">
+  <h2>The log's ballot IDs are the county's cast vote record numbers, and every failed sheet was counted</h2>
+  <p>Travis County released its cast vote record (CVR) export for this election under a public records request. It has 568,711 records, one per ballot sheet; batch, precinct and ballot style are redacted. Each record's number is the same ID the audit log uses for a ballot or ballot sheet. The log's adjudication entries match the CVR's review status exactly:</p>
+  <div class="scroll">
+   <table class="stack">
+    <thead><tr><th>Audit log</th><th>CVR</th><th>Match</th></tr></thead>
+    <tbody id="idRows"></tbody>
+   </table>
+  </div>
+  <div class="figs" style="margin-top:28px">
+   <div><b>311</b><span>sheets that failed to display, all present in the CVR with their votes recorded</span></div>
+   <div><b>307</b><span>of them carry a write-in vote, compared with 0.9% of all sheets</span></div>
+   <div><b>4</b><span>others were reviewed and "Approved with Changes"</span></div>
+  </div>
+  <p style="margin-top:18px">The display errors happened during write-in review, which loads only ballots with write-ins, so the high share of write-ins is expected. Those write-ins are in the official totals. Each contest's write-in count in the CVR equals its official write-in total exactly. The log's "Write-in name updated" counts match or slightly exceed them; the extras are probably re-edits.</p>
+  <div class="scroll">
+   <table class="stack">
+    <thead><tr><th>Contest</th><th class="n">Write-ins in CVR</th><th class="n">Official write-in total</th><th class="n">Name updates in log</th><th class="n">On failed sheets</th></tr></thead>
+    <tbody id="wiRows"></tbody>
+   </table>
+  </div>
+  <p class="note" style="margin-top:10px">For Lieutenant Governor and District 27, name updates equal write-ins exactly, which fits every write-in being reviewed, including the 15 Lieutenant Governor write-ins on failed sheets. The "name updated" entries carry no ballot ID, so this can't be confirmed ballot by ballot. The 307 sheets show "Not Reviewed" in the CVR, but that is the ballot-review status, which 567,823 of the 568,711 sheets have; it doesn't refer to write-in review.</p>
+ </div>
+</section>
+
+<section class="band alt" id="rescan">
+ <div class="wrap">
+  <h2>The 552 missing CVR numbers come from one rescan and eight abandoned loads. No ballot is missing.</h2>
+  <p>The EMS gives out record numbers in the order media is loaded. The CVR runs from 1 to 569,263, but 552 numbers are absent. One sheet per ballot carries the statewide contests; there are exactly 554,229 of those, the official count, plus 14,482 second sheets of two-sheet mail ballots. The batch totals in the audit log also come to exactly 554,229 once the deleted ballots are removed.</p>
+
+  <h3 style="margin-top:22px">544 numbers: two mail bins deleted on a scanner, then rescanned</h3>
+  <p>The central count station's notes and the audit log agree. During the November 10 canvass, the first two mail bins (117 and 250 ballots, five batches) were scanned on a DS950 and exported to media, but left in the scanner's memory. They were then deleted on the scanner before the next bin of 225 was exported. That bin's media carried "deleted" markers for the five batches, so the EMS removed the 367 ballots it had loaded two minutes earlier. The judges caught the shortfall on the reconciliation form, and the two bins were rescanned.</p>
+  <ol class="steps" id="rsteps"></ol>
+  <div class="scroll" style="margin-top:20px">
+   <table class="stack">
+    <thead><tr><th>CVR record numbers</th><th>Contents</th><th class="n">Ballots</th><th class="n">Sheets</th></tr></thead>
+    <tbody id="rRows"></tbody>
+   </table>
+  </div>
+  <p class="note" style="margin-top:10px">The deleted block and the rescan are the same size: 544 sheets each, so 177 of the 367 ballots had two sheets. The rescanned ballots were adjudicated from 9:06 to 9:08 PM, minutes after the 9:03 PM commit. No log entry refers to any record in the deleted block.</p>
+
+  <h3 style="margin-top:28px">8 numbers: one for each batch ID the EMS skipped</h3>
+  <p>Each batch the EMS commits is logged with an internal batch ID. These run from 1 to 789 with exactly eight skipped, and the eight small CVR gaps fall at those same places, one record number per skipped batch ID. Each gap sits on the boundary between two batches, and the ballot count runs straight through it.</p>
+  <div class="scroll">
+   <table class="stack">
+    <thead><tr><th>Missing records</th><th>Between batches</th><th>Skipped batch IDs</th><th>In that window, the log shows</th></tr></thead>
+    <tbody id="gRows"></tbody>
+   </table>
+  </div>
+  <p style="margin-top:14px">This fits a load the EMS started and then abandoned: it reserved a batch ID and one sheet number, then discarded both, as databases commonly do. Two windows contain failed or refused loads, though not one per skipped number. The other two show no load attempt at all, so what used those numbers wasn't logged. That is a question for ES&amp;S; either way, the CVR, the batch commits and the official total all agree at 554,229 ballots.</p>
+ </div>
+</section>
+
+<section class="band" id="setup">
+ <div class="wrap">
+  <h2>TCC185170 is the county's separate election setup PC, used since March 2026</h2>
+  <p>All 76 Travis County audit reports in the archive, from the July 2020 primary runoff through the December 2026 runoff, name only four machines: WORKSTATION-11, -12 and -13 and TCC185170. TCC185170 appears only from the May 2026 election on, always under a local "admin" account. Its activity never appears in the central system's Admin log, which shows it is a separate ElectionWare installation and not part of the central system.</p>
+  <div class="scroll">
+   <table class="stack">
+    <thead><tr><th>Election</th><th>Where the election was built</th><th>Machines named</th></tr></thead>
+    <tbody id="setupRows"></tbody>
+   </table>
+  </div>
+  <p class="note" style="margin-top:10px">"Restored &hellip; from machine X" in these logs names the machine that performed the restore, not the machine the backup came from. The May 2026 runoff shows this: a backup made on the central system was restored on TCC185170, and the log records it "from machine TCC185170".</p>
+ </div>
+</section>
+
+<section class="band alt" id="open">
+ <div class="wrap">
+  <h2>Records that could answer the remaining questions</h2>
+  <div class="two">
+   <div>
+    <h3>The raw ElectionWare log files</h3>
+    <p>Every login prints "Log files will be located at: <code>c:\Election Systems and Software\Electionware\logs</code>". These PDF reports summarize events; those files would have more detail, such as the "Status Detail" behind the media and ballot-sheet errors.</p>
+    <h3 style="margin-top:18px">What "Q:" is</h3>
+    <p>The reports name Q: as the place results and images are looked for, but never say whether it is a USB reader, a shared folder or a mapped drive. The ballot results themselves were read from E:\ through the Removable Media Service.</p>
+   </div>
+   <div>
+    <h3>Why 311 ballot sheets failed to display</h3>
+    <p>The CVR shows they were counted, but not why their images failed to load or which scanner, batch or location they came from, because batch, precinct and ballot style are redacted. Unredacted batch IDs for just those 311 record numbers, or the county's write-in report, would settle it.</p>
+    <h3 style="margin-top:18px">What used eight record numbers</h3>
+    <p>Eight CVR numbers and eight batch IDs were skipped, two windows of them with no load attempt logged. ES&amp;S could explain what the EMS does that reserves numbers without committing a batch.</p>
+    <h3 style="margin-top:18px">What TCC185170 is</h3>
+    <p>"TCC" is probably a Travis County asset-tag prefix, but the logs don't say. County IT could confirm what the machine is and how it is secured. The origin of the pre-2026 election templates is also not recorded.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<footer class="band" id="method">
+ <div class="wrap">
+  <h2 style="color:var(--ink)">Method</h2>
+  <p>Sources: the 13 G26 Admin and Election Audit Events Reports (exported 10/31 through 11/12/2026), plus the 63 reports from the other Travis County elections in the same archive (PR20, P24, G24, GR24, L25, G25, GR25, P26, L26, PR26 and GR26). These are ElectionWare JasperReports PDFs.</p>
+  <p>Plain text extraction misaligns the timestamp column, so each page was parsed by word position: event level, description, timestamp, user and module, with page footers removed. Each event was read in its recorded order. The final G26 pair yields 151,753 events, and its Error, Warning and Fatal totals match the post's figures exactly. All counts on this page come from that parse.</p>
+  <p>Cast vote record: the county's CVR export dated 11/13/2026, released under a public records request (568,711 records; batch, precinct and ballot style redacted). Each record is one ballot sheet. A record with any vote in the statewide contests starts a ballot; that gives 554,229 ballots, the official total, and 14,482 second sheets. Ballot IDs from the audit log were matched to CVR record numbers, and record numbers were placed against the logged batch commits in load order. Write-in totals come from the official canvass detail results. The account of the November 10 rescan comes from the central count station's notes of November 13, 2026, checked against the audit log.</p>
+  <p>Individual county staff are referred to by role, not by name. Times are as printed in the reports. This report was prepared in December 2026 to add context to a public post about the county's published audit reports; the post's author did careful work with the records available to them.</p>
+ </div>
+</footer>
+
+<script>
+{
+ const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+ // Paper Ballot sessions: [date, start hour (local, decimal), stamped a day ahead]
+ const pb=[["09/04",9.65,0],["09/04",12.42,0],["09/04",12.47,0],["09/04",12.75,0],["09/04",13.15,0],["09/04",13.88,0],["09/04",13.9,0],["09/04",14.32,0],["09/04",14.6,0],["09/04",14.68,0],["09/04",15.12,0],["09/04",15.22,0],["09/04",15.53,0],["09/04",16.98,0],["09/04",17.15,0],["09/05",9.9,0],["09/05",11.37,0],["09/05",13.72,0],["09/05",14.3,0],["09/05",15.78,0],["09/05",16.13,0],["09/05",17.8,0],["09/05",19.57,1],["09/05",20.42,1],["09/05",21.47,1],["09/08",9.88,0],["09/08",10.25,0],["09/08",10.52,0],["09/08",10.9,0],["09/08",11.73,0],["09/08",11.8,0],["09/08",12.4,0],["09/08",13.3,0],["09/08",15.42,0],["09/08",15.98,0],["09/08",16.2,0],["09/08",16.63,0],["09/08",18.25,0],["09/09",7.85,0],["09/09",8.75,0],["09/09",10.07,0],["09/09",11.75,0],["09/09",11.97,0],["09/09",13.58,0],["09/09",13.9,0],["09/09",14.83,0],["09/09",15.3,0],["09/09",15.62,0],["09/10",10.4,0],["09/10",10.98,0],["09/10",13.92,0],["09/10",16.5,0],["09/10",17.07,0],["09/11",7.93,0],["09/11",8.65,0],["09/11",9.4,0],["09/11",10.05,0],["09/11",10.27,0],["09/11",10.33,0],["09/11",12.7,0],["09/11",13.7,0],["09/11",16.42,0],["09/17",11.37,0],["09/17",14.15,0],["09/18",11.3,0],["09/18",11.65,0],["09/24",9.38,0],["09/24",11.3,0],["09/25",16.28,0],["09/30",11.95,0]];
+ const H0=7,H1=22.6,x=h=>((h-H0)/(H1-H0)*100).toFixed(2)+"%";
+ const days=[...new Set(pb.map(r=>r[0]))];
+ const fmt=h=>{const hh=Math.floor(h),mm=Math.round((h-hh)*60),ap=hh>=12?"PM":"AM";return ((hh+11)%12+1)+":"+String(mm).padStart(2,"0")+" "+ap};
+ document.getElementById("pb").innerHTML=days.map(d=>`<div class="row"><i>${esc(d.replace(/^0/,""))}</i><div class="track">${pb.filter(r=>r[0]===d).map(r=>`<span class="dot${r[2]?" bad":""}" style="left:${x(r[1])}" title="${esc(d)} ${fmt(r[1])}${r[2]?", stamped one day ahead":""}"></span>`).join("")}</div></div>`).join("")
+  +`<div class="cut" style="left:calc(44px + (100% - 44px) * ${(19-H0)/(H1-H0)})"><span class="cutlab">7 PM Central = midnight UTC</span></div>`;
+ document.getElementById("ticks").innerHTML=[8,10,12,14,16,18,20,22].map(h=>`<span style="left:${x(h)}">${h===12?"noon":(h>12?h-12+" PM":h+" AM")}</span>`).join("");
+
+ const counts=[
+  ["Errors / Warnings / Fatal","5,849 / 760 / 1","5,849 / 760 / 1",1],
+  ["WORKSTATION-11 references","144","156",0],
+  ["WORKSTATION-13 / -12 / TCC185170","4 / 2 / 1","4 / 2 / 1",1],
+  ['"Q:" references',"176","176",1],
+  ["SFTP / DataComm warnings","53","53",1],
+  ["Log-folder path references","228","228",1],
+  ['"IO Exception log\\election.log" (Oct 31)',"5","5",1],
+  ["Java / script errors (Sep 10)","3","3 pairs",1],
+  ["Column-count errors (Oct 31)","736","736",1],
+  ["Ballot-sheet load errors","4,356","4,356",1],
+  ["Gaps of 4.55h, 3.25h, 2.21h","3","3, of 53 gaps over 2h",1]
+ ];
+ document.getElementById("countRows").innerHTML=counts.map(c=>`<tr><td>${esc(c[0])}</td><td class="n">${esc(c[1])}</td><td class="n">${esc(c[2])}</td><td class="${c[3]?"y":"r"}">${c[3]?"Yes":"Differs by 12"}</td></tr>`).join("");
+
+ const claims=[
+  ["Four machine names","Routine entries",0,
+   "WORKSTATION-11, -12 and -13 appear almost entirely in routine entries: \"Load Results activated by [user] on WORKSTATION-xx\", backups and commit locks. TCC185170 appears once, when the county's setup PC backed up \"G26 Setup Election\" on September 4. That backup was then restored onto the central system as the November election. See the setup machine section below."],
+  ["\u22125m 21s cross-machine clock jump","Unsynchronized clocks",0,
+   "The setup PC logged its backup at 12:50:35 PM by its own clock. The central system logged the restore at 12:45:14 PM by its clock. The restore must have come after the backup, so the setup PC's clock was ahead, by at least 7m 10s when measured from the restore's start. That is consistent with two computers whose clocks were set separately, which the judge's statement below also describes."],
+  ["Three exact +24h 00m 00s jumps (Sep 5\u20136)","Paper Ballot date stamp",0,
+   "All three come from the Paper Ballot sub-module during sessions started after 7:00 PM on September 5. In each one, the clock time matches the parent \"Paper Ballot launched\" entry to the second, and only the date is one day ahead. The date returns to normal when the session closes. Every session started before 7 PM is correct, and 7 PM Central is midnight UTC: the sub-module takes the date from UTC and the time from local."],
+  ["+11h 32m 23s jump on Sep 4","Same date-stamp issue",0,
+   "The first entries in the log are a Paper Ballot session stamped 8:39 PM on September 4, followed by entries at 9:33 AM that morning. A session on the evening of September 3, stamped one day ahead by the same issue, fits exactly."],
+  ["Multi-hour gaps on Nov 2, 3 and 10","Idle periods",0,
+   "The durations match the log (4h 33m, 3h 15m, 2h 13m). But the log has 53 gaps of two hours or more, up to 263 hours. The Admin log, which records logins and which election is open, accounts for each one cited. On Nov 2 and Nov 10 nothing happened during the gap. On Nov 3, a county user was working in a separate test election, \"G26 EV CC 3rd Tab Test 11.2\", from 11:50 AM to 12:56 PM; its activity is logged in that election, not this one."],
+  ["\"Q:\" drive, 176 references","Loads came from E:\\",0,
+   "Every reference is \"Start Load for Results and Images Q:\" or \"Finished looking for Results in Q:\". Each load then reads \"Starting to look for Results in Removable Media Service\", and all 431 actual results loads came from E:\\. The reports don't say what Q: is."],
+  ["53 SFTP / DataComm alerts","No SFTP client installed",0,
+   "Each alert follows a \"Yes\" to \"All Electionware election results will be cleared\", during L&A test clean-up on September 14\u201316 and October 31. The message says the SFTP client software is not installed, so ElectionWare can't contact a DataComm server and asks staff to delete any transmitted results by hand. That indicates results were not sent over a network from this system."],
+  ["228 references to the logs folder","Standard login message",0,
+   "\"Log files will be located at: c:\\Election Systems and Software\\Electionware\\logs\" is printed twice at each of 114 logins in the Admin log. The post's suggestion to request those raw log files is a good one; see the last section."],
+  ["5 \"IO Exception log\\election.log\" (Oct 31)","Media read failures",0,
+   "log\\election.log here is a file on the results media in E:\\, not the C:\\ logs folder. Each exception is followed by \"Media validation unsuccessful\" and \"Error loading results\" in the same second, and staff retried the load. ElectionWare refused to load media it couldn't validate."],
+  ["3 Java / script errors (Sep 10)","Failed audio import",0,
+   "An accessible-ballot audio spreadsheet (ElectionAudio_English_Spanish_198.xlsx) failed to import from E:\\ after a sound file was \"Not imported\". These happened during ballot setup, eight weeks before the election."],
+  ["1 \"Fatal\" termination (Sep 15)","Election closed by a user",0,
+   "At 8:32:49 PM a user closed the election and answered \"Yes\". ElectionWare logged \"Election is closed. Background operations (such as timed reports) are terminated.\" as both Fatal and Error, and the user logged out three seconds later. The sequence is a normal close rather than a crash."],
+  ["736 column-count errors (Oct 31)","One rejected file import",0,
+   "\"Invalid number of columns\" was logged for lines 3 through 738 of a single file, all at 10:31:09 AM, followed by \"Import process stopped due to errors.\" 736 is also the county's precinct count. Nothing from the file was imported."],
+  ["4,356 ballot-sheet load errors (Nov 2\u201310)","Image display errors in write-in review",0,
+   "These cover 311 distinct ballot sheet IDs, each repeated 3 to 34 times. They occur only during write-in review (Team1 1,070; Team2 2,335; county staff 951), in bursts after \"Write-in name updated\" or a filter refresh. They are failures to display a sheet image for review, not tabulation errors. The county's cast vote record confirms it: all 311 sheets are there with their votes recorded, and their write-ins are in the official totals. The cause of the display errors isn't logged."]
+ ];
+ document.getElementById("claimList").innerHTML=claims.map(c=>`<article class="claim"><span class="verdict">${esc(c[1])}</span><h3>${esc(c[0])}</h3><p>${esc(c[3])}</p></article>`).join("");
+
+ const off=[["L26, Mar 5, 2026","6:20:44 PM","6:20:22 PM","22 s"],["PR26, Mar 25, 2026","12:49:57 PM","12:42:53 PM","7 min 04 s"],["G26, Sep 4, 2026","12:50:35 PM","12:43:25 PM","7 min 10 s"],["GR26, Nov 12, 2026","2:55:31 PM","2:57:22 PM","no reversal"]];
+ document.getElementById("offRows").innerHTML=off.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td class="${r[0].startsWith("G26")?"r":""}">${esc(r[3])}</td></tr>`).join("");
+
+ const gaps=[["Oct 16 \u2192 Oct 27",263.17,0],["Oct 9 \u2192 Oct 12",74.64,0],["Nov 6 \u2192 Nov 9",74.63,0],["Sep 18 \u2192 Sep 21",71.82,0],["Oct 2 \u2192 Oct 5",71.27,0],["Sep 11 \u2192 Sep 14",69.36,0],["Nov 2, 12:49 \u2192 5:22 PM",4.55,1],["Nov 3, 9:40 AM \u2192 12:56 PM",3.25,1],["Nov 10, 3:04 \u2192 5:17 PM",2.21,1]];
+ const gmax=gaps[0][1];
+ document.getElementById("gapBars").innerHTML=gaps.map(g=>`<div class="bar${g[2]?" hot":""}"><span>${esc(g[0])}</span><span class="t"><b style="width:${(g[1]/gmax*100).toFixed(2)}%"></b></span><span class="h">${g[1]>=10?Math.round(g[1]):g[1].toFixed(2)} h</span></div>`).join("");
+
+ const steps=[["6:20:32 PM","Backup refused: \"The election is in use by other users: Team Two. Please try again later.\"",1],["6:21:07 PM","Team1 logs out",0],["6:21:10 PM","Team2 logs out",0],["6:21:22 PM","Backup starts",0],["6:30:20 PM","Backup file created",0]];
+ document.getElementById("steps").innerHTML=steps.map(s=>`<li class="${s[2]?"r":""}"><b>${esc(s[0])}</b><span>${esc(s[1])}</span></li>`).join("");
+
+ const idm=[["\"Ballot approved: ballot id \u2026\", 885 distinct IDs","885 records \"Approved with Changes\" or \"Approved with No Changes\"","Same 885 IDs"],["\"Ballot put on hold\u2026\": 437,787, 441,234, 441,333","3 records \"On Hold\"","The same three"],["\"Ballot marked for edit\u2026\", 30 IDs","\"Approved with Changes\"","29 of 30"],["\"Ballot Sheet ID\" in 4,356 display errors, 311 distinct IDs","Records with those numbers","All 311 present"]];
+ document.getElementById("idRows").innerHTML=idm.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td class="y">${esc(r[2])}</td></tr>`).join("");
+
+ const wi=[["County Clerk","3,717","3,717","3,765","250"],["U.S. Senator","947","947","958","44"],["Governor","390","390","392","21"],["Lieutenant Governor","246","246","246","15"],["U.S. Representative, District 27","24","24","24","0"]];
+ document.getElementById("wiRows").innerHTML=wi.map(r=>`<tr><td>${esc(r[0])}</td><td class="n">${esc(r[1])}</td><td class="n y">${esc(r[2])}</td><td class="n">${esc(r[3])}</td><td class="n">${esc(r[4])}</td></tr>`).join("");
+
+ const rsteps=[["5:17\u20135:18 PM","Five mail batches F0021\u2013F0025 load: 367 ballots",0],["5:19 PM","The next bin's media (F0026, 225 ballots) carries deletion markers; the EMS removes the 367",1],["About 7:00 PM","Reconciliation form shows 367 fewer ballots than the judges' count",1],["8:29 and 9:00 PM","Reloading the original media is refused: \"A more recent version of this batch was previously loaded\"",0],["9:03 PM","Rescan batches F0028\u2013F0032 committed: the same 367 ballots",0],["10:16\u201310:30 PM","Canvass reports printed",0]];
+ document.getElementById("rsteps").innerHTML=rsteps.map(s=>`<li class="${s[2]?"r":""}"><b>${esc(s[0])}</b><span>${esc(s[1])}</span></li>`).join("");
+
+ const rr=[["566,814\u2013567,806","EV and ED provisional ballots, loaded 5:17 PM","993","993"],["567,807\u2013568,350","Deleted batches F0021\u2013F0025, now missing","367","544"],["568,351\u2013568,718","F0026 (5:19 PM) and F0027 (5:33 PM)","309","368"],["568,719","One skipped number (see below)","",""],["568,720\u2013569,263","Rescan F0028\u2013F0032, loaded 9:03 PM","367","544"]];
+ document.getElementById("rRows").innerHTML=rr.map((r,i)=>`<tr><td class="${i===1?"r":""}">${esc(r[0])}</td><td>${esc(r[1])}</td><td class="n">${esc(r[2])}</td><td class="n">${esc(r[3])}</td></tr>`).join("");
+
+ const gr=[["320,982\u2013983","EV Center 25 (10/31 5:21 PM) and EV Center 58 (11/2 10:59 AM)","38, 39","Four failed media loads on 10/31: \"IO Exception log\\election.log\", \"Media validation unsuccessful\""],["427,278\u2013279","A0032 EV Center 2 (11/2 11:23 AM) and W0001 EV Center 1 (11/3 2:15 PM)","304, 305","No load attempt logged"],["566,811\u2013813","A0009 Vote By Mail 4 (11/4 2:52 AM) and EV provisional (11/10 5:17 PM)","765, 766, 767","No load attempt logged"],["568,719","F0027 (11/10 5:33 PM) and rescan F0028 (9:03 PM)","784","The refused reloads of the deleted batches' original media"]];
+ document.getElementById("gRows").innerHTML=gr.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(r[3])}</td></tr>`).join("");
+
+ const setup=[["PR20 (Jul 2020)","Single report; no creation or restore recorded","WORKSTATION-11"],["P24, G24 (2024)","Created directly on the central system (\"New Election created\")","WORKSTATION-11 / -13"],["GR24 (Dec 2024)","Restored onto the central system; the log starts at the restore, so where it was built isn't recorded","WORKSTATION-11"],["L25, G25 (2025)","An \"L25 Template\" or \"G25 Template\" restored onto the central system, then the election created there","WORKSTATION-11 / -13"],["GR25, P26","Restored onto the central system, then the election created there","WORKSTATION-11"],["L26 (May 2026)","Built on TCC185170 as \"L26 Setup Election\", restored onto the central system Mar 5, 2026","TCC185170"],["PR26 (May 2026 runoff)","March primary backed up on the central system, restored on TCC185170 as \"PR26 Prep Election\", results cleared and unused contests deleted, then restored onto the central system Mar 25","TCC185170"],["G26 (Nov 2026)","Built on TCC185170 as \"G26 Setup Election\", restored onto the central system Sep 4, 2026","TCC185170"],["GR26 (Dec 2026)","Built on TCC185170 as \"GR26 Set Up Election\", restored onto the central system Nov 12, 2026","TCC185170"]];
+ document.getElementById("setupRows").innerHTML=setup.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td class="${r[2]==="TCC185170"?"r":""}">${esc(r[2])}</td></tr>`).join("");
+}
+</script>
+</body>
+</html>

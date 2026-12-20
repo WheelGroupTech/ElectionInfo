@@ -31,6 +31,7 @@ For why election records are so hard to work with, and what each kind of record 
 | [`Applications/`](Applications/) | **Election Explorer** desktop app (Visual Studio solution, build outputs under `Build/`) |
 | [`Scripts/`](Scripts/) | Python scripts for analyzing ES&S CVRs, results tapes, and Travis County voter/property data |
 | [`State_Election_Info/`](State_Election_Info/) | Reference dataset of each state's election code, election-administration agency, and voter portal |
+| [`Reports/`](Reports/) | Published analysis reports, such as the [Travis County G26 audit log review](https://wheelgrouptech.github.io/ElectionInfo/Reports/TX_Travis_County/G26_Audit_Log_Review.html) |
 
 Local-only sample data for Election Explorer (`Election_CVRs/`, `Voter_Lists/`,
 `Voter_Rosters/`, `Election_Results/`, `Audit_Logs/`) is `.gitignore`d and not part of the

@@ -21,7 +21,7 @@ The text to paste names no other platform: App Review has refused listings that 
 | Age rating | 4+ (no to every question) |
 | Privacy Policy URL | https://wheelgrouptech.github.io/ElectionInfo/Applications/ElectionExplorer/PRIVACY |
 | Support URL | https://wheelgrouptech.github.io/ElectionInfo/Applications/ElectionExplorer/SUPPORT |
-| Marketing URL (optional) | https://github.com/WheelGroupTech/ElectionInfo |
+| Marketing URL (optional) | Leave blank |
 | Copyright | 2024–2026 WheelGroupTech |
 | App Privacy | Data Not Collected |
 | Encryption | None (`ITSAppUsesNonExemptEncryption` is false in the Info.plist) |
@@ -90,8 +90,29 @@ The set to upload is in `docs/Screenshots/Mac App Store/` (1440 × 900):
 5. Election results (Parker County G24).
 6. An audit log's Ballot Accounting (Parker County G24).
 
-## App Review notes
+## App Review notes (4000)
 
 ```
-Election Explorer opens files the user chooses (File > Open Voter List and the other File menu commands); it has no account and makes no network connections. A sample voter list to try: https://github.com/WheelGroupTech/ElectionInfo/tree/main/Applications/ElectionExplorer/test (sample_voters.csv).
+Election Explorer is a viewer for election data files that counties publish. It opens files the user chooses. There is no account, sign-in, purchase or subscription, and the app itself makes no network connections.
+
+The app starts with no data, so please use our small sample files. All the people in them are made up. On each page, click "Download raw file":
+
+Voter list: https://github.com/WheelGroupTech/ElectionInfo/blob/main/Applications/ElectionExplorer/test/sample_voters.csv
+Later voter list: https://github.com/WheelGroupTech/ElectionInfo/blob/main/Applications/ElectionExplorer/test/sample_voters_later.csv
+Voter roster: https://github.com/WheelGroupTech/ElectionInfo/blob/main/Applications/ElectionExplorer/test/sample_roster.csv
+Cast vote records: https://github.com/WheelGroupTech/ElectionInfo/blob/main/Applications/ElectionExplorer/test/sample_cvr.csv
+Election results: https://github.com/WheelGroupTech/ElectionInfo/blob/main/Applications/ElectionExplorer/test/sample_results_detail.xml
+Audit logs: https://github.com/WheelGroupTech/ElectionInfo/blob/main/Applications/ElectionExplorer/test/sample_audit.csv
+
+To try the main features:
+1. File > Open Voter List: open sample_voters.csv. Click a column heading to sort.
+2. File > Open Voter List: open sample_voters_later.csv. Then use the Compare menu to compare it with the first list.
+3. File > Open Voter Roster: open sample_roster.csv. Then choose Reports > Display Voting Totals.
+4. File > Open Cast Vote Records: open sample_cvr.csv. Then choose Reports > Tabulate All CVR Votes.
+5. File > Open Election Results: open sample_results_detail.xml.
+6. File > Open Audit Logs: open sample_audit.csv.
+
+"Show in Maps" (right-click an address) opens the address in a map service outside the app, only when the user chooses it.
+
+Apart from its own settings, the app reads and saves only files the user picks in the Open and Save panels. It is not affiliated with any government agency or voting system vendor. The county files shown in the screenshots are public records and are not included in the app.
 ```

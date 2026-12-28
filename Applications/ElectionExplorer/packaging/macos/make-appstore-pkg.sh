@@ -90,6 +90,8 @@ if [ "$adhoc" != 1 ]; then
     pexp_s="$(date -j -f "%a %b %d %T %Z %Y" "$pexp" +%s 2> /dev/null || echo 0)"
     [ "$pexp_s" = 0 ] || [ "$pexp_s" -gt "$(date +%s)" ] || ee_die "the profile expired on $pexp"
     cp "$profile" "$EE_APP/Contents/embedded.provisionprofile"
+    # cp keeps the browser's quarantine attribute, which App Store Connect refuses in an app
+    xattr -c "$EE_APP/Contents/embedded.provisionprofile"
 
     # the entitlements, with the app and team identifiers the profile grants
     entitlements="$work/appstore.entitlements"
@@ -106,6 +108,8 @@ else
     codesign --force --sign "$app_identity" --options runtime --timestamp --entitlements "$entitlements" "$EE_APP"
 fi
 ee_check_signature "$EE_APP"
+quarantined="$(xattr -r "$EE_APP" | grep com.apple.quarantine || true)"
+[ -z "$quarantined" ] || ee_die "files in the app are quarantined: $quarantined"
 
 ee_step "Making the installer package"
 if [ "$adhoc" = 1 ]; then

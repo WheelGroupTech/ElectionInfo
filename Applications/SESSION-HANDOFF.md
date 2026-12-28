@@ -218,11 +218,12 @@
   `mac-universal-sandbox` preset, document types for voter lists) is done and was tried by hand
   (2026-12-11). Step 3 (`ElectionExplorer/packaging/macos/`: `make-dmg.sh`, `make-appstore-pkg.sh`,
   the README with the one-time setup, the App Store listing draft) is written and tried with
-  `--adhoc` on the Intel Mac (2026-12-11). The Mac has Xcode 26.3 but no signing identities yet
-  (the user installs them and runs all signing, notarizing and uploads).
+  `--adhoc` on the Intel Mac (2026-12-11). The Mac has Xcode 26.3, the three signing identities
+  and the App Store profile (checked 2026-12-28; the user runs all signing, notarizing and uploads,
+  in Terminal on the Mac: its keychain is locked over ssh).
 - **Next steps:**
-  - the user: the certificates, app ID, App Store provisioning profile, App Store Connect app and
-    notary profile (`packaging/macos/README.md`, "One-time setup"), then the first real
+  - the user: the App Store Connect app, the notary profile (for the DMG;
+    `packaging/macos/README.md`, "One-time setup") and Transporter, then the first real
     `make-dmg.sh` and `make-appstore-pkg.sh` runs; decide the Support URL, secondary category,
     and the Mac screenshots (`packaging/macos/app-store-listing.md`);
   - packaging step 4: the Flatpak (`packaging/flatpak/`; installing flatpak-builder in WSL needs

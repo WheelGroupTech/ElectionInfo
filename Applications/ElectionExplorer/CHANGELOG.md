@@ -30,6 +30,15 @@ a bullet each.
 
 ## Unreleased: 1.6.5.0 (after 1.6.1.0)
 
+### 2026-12-28 — Mac App Store package: no quarantined profile; listing names no other platform
+- **What:**
+  - **The package script** clears the provisioning profile's extended attributes after embedding it. A profile downloaded in a browser is quarantined, `cp` keeps that, and App Store Connect refuses quarantined files in an app. It also stops if any file in the signed app is quarantined.
+  - **The App Store listing draft** no longer mentions Windows or Linux (App Review guideline 2.3.10).
+  - **`.gitignore`** has `*.provisionprofile` and `*.mobileprovision`.
+- **Where:** `packaging/macos/make-appstore-pkg.sh`, `packaging/macos/app-store-listing.md`; `../../.gitignore`; `docs/packaging-design.md` (step 3).
+- **Checked:** on the Intel Mac, in a scratch copy, signed ad hoc with the user's real profile embedded. Cleared, the package builds with no quarantined file in it; not cleared, the new check stops the script and names the profile. `--adhoc` works as before. A run with the real identities has not been made.
+- **Details:** [packaging-design.md, step 3](docs/packaging-design.md#step-3-the-macs-distribution-scripts-2026-12-11).
+
 ### 2026-12-11 — Bexar G26: an audit log printed oldest first, unnamed L&A decks, a cut-off precinct-report row
 - **What:**
   - **Audit logs printed oldest first** (Bexar) are read in the right order. Bexar's Election log had given 312 official ballots and 894 clock anomalies; it now gives 664,135 ballots in 820 batches and no anomalies. A row printed across a page break is still matched in such a copy.

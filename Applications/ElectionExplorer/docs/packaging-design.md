@@ -235,7 +235,8 @@ signing identity's name and a notarytool keychain profile, never a password or k
 - **`make-appstore-pkg.sh`:** for the Mac App Store.
   - Embeds the user's Mac App Store provisioning profile (`embedded.provisionprofile`), after
     checking its app ID (`<TEAMID>.com.wheelgrouptech.ElectionExplorer`), team, type (no device
-    list) and expiry.
+    list) and expiry, and clears its extended attributes: a downloaded profile is quarantined,
+    `cp` keeps that, and App Store Connect refuses it (2026-12-28).
   - Adds the identifiers it grants (`com.apple.application-identifier`,
     `com.apple.developer.team-identifier`) to the entitlements and signs with Apple Distribution.
   - Builds the package with `productbuild --component ... /Applications`, signed with Mac
@@ -257,9 +258,10 @@ signing identity's name and a notarytool keychain profile, never a password or k
   - **`--adhoc`:** the whole run signed ad hoc, not notarized, named `-adhoc-test`, to try the
     scripts with no certificates.
 - **The App Store listing** ([app-store-listing.md](../packaging/macos/app-store-listing.md)):
-  the Microsoft Store text cut to Apple's limits (the description to 3,643 of 4,000 characters)
-  and made true for the Mac. It also has the keywords, URLs, App Privacy ("Data Not
-  Collected"), the screenshot sizes, and the App Review note.
+  the Microsoft Store text cut to Apple's limits (the description to 3,616 of 4,000 characters)
+  and made true for the Mac, naming no other platform (App Review guideline 2.3.10). It
+  also has the keywords, URLs, App Privacy ("Data Not Collected"), the screenshot sizes, and the
+  App Review note.
 - **The privacy policy** (`PRIVACY.md`, the URL the listing gives) said settings are kept in the
   Windows registry; it now names the settings file on macOS and Linux too.
 - **Checked** (Intel Mac, `--adhoc`, as the Mac has no certificates yet):

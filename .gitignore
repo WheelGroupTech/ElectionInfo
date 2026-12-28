@@ -207,6 +207,10 @@ ipch/
 # *_TemporaryKey.pfx next to the packaging project; never commit key material.
 *.pfx
 
+# Apple provisioning profiles, downloaded for the Mac App Store package
+*.provisionprofile
+*.mobileprovision
+
 # Voter registration lists — raw county exports, too large to push to GitHub
 Voter_Lists/
 

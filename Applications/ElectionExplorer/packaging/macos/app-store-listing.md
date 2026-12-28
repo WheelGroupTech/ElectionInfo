@@ -2,8 +2,11 @@
 
 The App Store Connect fields for Election Explorer, from the Microsoft Store listing
 (`STORE-LISTING.txt`), cut to Apple's limits and made true for the Mac. The limits are App Store
-Connect's, in parentheses; the text is within them (2026-12-11: subtitle 30, promotional text 166,
-keywords 98, description 3,643 characters).
+Connect's, in parentheses; the text is within them (2026-12-28: subtitle 30, promotional text 166,
+keywords 98, description 3,616 characters).
+
+The text to paste names no other platform: App Review has refused listings that do (guideline
+2.3.10).
 
 ## App information
 
@@ -62,7 +65,7 @@ AUDIT LOGS
 Load the audit logs of ES&S Electionware and Hart Verity printed to PDF. Every printed copy is merged, so each event appears once and events missing from the final copy stand out. Replay the ballot batches, check the copies against each other, lay out the logic and accuracy tests and the counting periods, list each user's activity, and sort notable events by severity. Check the audit log's ballot count against the cast vote records or the official results.
 
 WORK YOUR WAY
-Copy rows, or export any list, ballot view, or report to CSV or TSV. Show any address in Apple Maps, Google Maps, Bing Maps, or OpenStreetMap. A universal app for Apple silicon and Intel Macs, on macOS 13 Ventura or later. Also on Windows and Linux.
+Copy rows, or export any list, ballot view, or report to CSV or TSV. Show any address in Apple Maps, Google Maps, Bing Maps, or OpenStreetMap. A universal app for Apple silicon and Intel Macs, on macOS 13 Ventura or later.
 
 Election Explorer is open source under the MIT license: https://github.com/WheelGroupTech/ElectionInfo
 
@@ -72,7 +75,7 @@ ES&S, Electionware, Hart InterCivic, Verity, Dominion Voting Systems, Democracy 
 ## What's New (4000; for 1.6.5, the first Mac release)
 
 ```
-The first Mac release of Election Explorer: voter lists, voter rosters, cast vote records, official results, and audit logs, as on Windows. Scanned reports are read with the text recognition built into macOS.
+The first Mac release of Election Explorer: voter lists, voter rosters, cast vote records, official results, and audit logs. Scanned reports are read with the text recognition built into macOS.
 ```
 
 ## Screenshots

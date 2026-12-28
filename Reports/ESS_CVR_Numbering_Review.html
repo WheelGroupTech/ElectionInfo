@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How ES&amp;S numbers cast vote records, and where the gaps come from</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600;700&family=Sofia+Sans+Condensed:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#111111,#f3eeeb);--soft:light-dark(#5a5552,#b7aea9);--line:light-dark(#dedad7,#3a312d);--panel:light-dark(#f4f2f0,#1d1613);--red:light-dark(#e23a0e,#ff5a30)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px);border-bottom:1px solid var(--line)}
+.wrap{max-width:1180px;margin:0 auto}
+h1,h2,h3{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(28px,3.4vw,38px);margin-bottom:14px}
+h3{font-size:23px;margin:22px 0 6px}
+p,li{max-width:74ch}
+p{margin:0 0 12px}
+.lede{font-size:18.5px;margin-top:16px}
+.note,small{font-size:14px;color:var(--soft)}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;background:var(--panel);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+.figs{display:flex;flex-wrap:wrap;gap:14px 34px;margin-top:22px}
+.figs div{display:flex;flex-direction:column}
+.figs b{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-size:44px;line-height:1}
+.figs span{font-size:14px;color:var(--soft);max-width:22ch}
+.steps{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:0 18px}
+.steps li{padding:12px 0;border-top:3px solid var(--ink)}
+.steps b{display:block;font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-size:24px;line-height:1.1;margin-bottom:4px}
+.steps span{font-size:15px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:8px 12px 8px 0;border-bottom:1px solid var(--line)}
+th{font-size:13.5px;color:var(--soft);font-weight:600}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.ok{font-weight:700}
+td.r{color:var(--red);font-weight:700}
+.cause{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:0 40px}
+.cause>div{padding:16px 0;border-top:1px solid var(--line)}
+.cause b.big{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-size:34px;display:block;line-height:1}
+.comb{font-family:ui-monospace,Consolas,monospace;font-size:13px;line-height:1.35;background:var(--panel);padding:12px 14px;border-radius:6px;overflow-x:auto;white-space:pre}
+.comb i{font-style:normal;color:var(--red)}
+.panel{background:var(--panel);padding:16px 20px;border-radius:6px;margin:8px 0 16px}
+</style>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap">
+<h1>How ES&amp;S numbers cast vote records, and where the gaps come from</h1>
+<p class="lede">The ES&amp;S Electionware EMS gives each ballot sheet a number from a single counter when the sheet's batch is committed during a results load. Every gap we found in 11 elections traces to an event in the audit log. Most single missing numbers line up one-for-one with database backups made during the count. Every larger block is a batch that was loaded and later removed.</p>
+<div class="figs">
+<div><b>11</b><span>elections with both an ES&amp;S CVR and an ES&amp;S audit log</span></div>
+<div><b>56 = 56</b><span>missing batch IDs = election backups during the count</span></div>
+<div><b>48,929</b><span>missing CVR numbers in total, beside 4.21 million records</span></div>
+<div><b>48,926</b><span>of them explained by a logged event (the other 3 are in loads no log covers)</span></div>
+</div>
+</div>
+</header>
+
+<section class="band">
+<div class="wrap">
+<h2>The numbering method</h2>
+<p>These rules hold in every one of the 11 elections:</p>
+<ol class="steps">
+<li><b>One number per sheet</b><span>A record is a ballot <em>sheet</em>, not a ballot. Dallas G24 has 873,455 records for 858,562 ballots; Travis G26 has 568,711 for 554,229. The log's "Number of Ballots" counts ballots.</span></li>
+<li><b>One counter per election database</b><span>In a joint primary both parties share it: Travis P24's Republican file holds numbers 2, 9, … up to 153,594, and the Democratic sheets fill the numbers in between.</span></li>
+<li><b>Reset to 1 by a full clear</b><span>"All Electionware election results will be cleared" restarts both the CVR number and the batch ID at 1. That is why the L&amp;A test decks loaded earlier leave no trace in the numbering. A clear of one media does not reset either counter.</span></li>
+<li><b>Assigned at batch commit</b><span>Sheets are numbered as each batch is committed ("Committing new Batch … ID k"), so CVR order follows batch-ID order. When several workstations load at once, their sheets interleave.</span></li>
+<li><b>Never reused</b><span>A number belonging to a removed batch stays empty. Reloaded ballots get new numbers at the end of the sequence.</span></li>
+</ol>
+<p class="note" style="margin-top:16px">Within a batch, record order is not necessarily scan order. ES&amp;S told San Francisco (RFI REG2015-01, 2015) that DS200 images are stored "with random names and timestamps" for voter anonymity, while DS850 central count uses a sequenced serial number. Some log lines also name an internal "Ballot id" that is not the CVR number (Travis G26: <code>Commit cvr - 565. Ballot id - 141809 batch id - 1</code>). That internal ID is not reset by a clear.</p>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>Every pair of CVR and audit log</h2>
+<p>We matched each ES&amp;S CVR in <code>Election_CVRs</code> with the ES&amp;S Election Audit Events Report for the same election in <code>Audit_Logs</code>. Eleven elections have both. Burnet, Hays and Parker logs are Hart Verity, not ES&amp;S. The other ES&amp;S CVRs (Collin, Fort Bend, Coleman, Smith, Walker, Webb, Cooke, Dallas L26 and P26, Travis G20) have no matching log, and Travis GR24, L25, G25, PR20 and GR26 have logs but no CVR here.</p>
+<div class="scroll">
+<table>
+<thead><tr><th>Election</th><th class="n">CVR records</th><th class="n">Highest number</th><th class="n">Missing numbers</th><th class="n">Skipped batch IDs</th><th class="n">Backups during count</th><th class="n">Removed-batch sheets</th><th>Other</th></tr></thead>
+<tbody>
+<tr><td>Bexar G26</td><td class="n">696,972</td><td class="n">696,974</td><td class="n">2</td><td class="n">0</td><td class="n ok">0</td><td class="n">0</td><td>2 numbers (684,066–67) fall in the canvass loads, which neither published log covers</td></tr>
+<tr><td>Dallas G24</td><td class="n">873,455</td><td class="n">921,082</td><td class="n">47,627</td><td class="n">10</td><td class="n ok">10</td><td class="n">47,617</td><td>Four "Central Count Media-N" clears on 11/14</td></tr>
+<tr><td>Dallas G26</td><td class="n">812,466</td><td class="n">812,467</td><td class="n">1</td><td class="n">1</td><td class="n ok">1</td><td class="n">0</td><td>2 machine-deleted batch markers (nothing had been loaded)</td></tr>
+<tr><td>Dallas P24</td><td class="n">231,465</td><td class="n">231,469</td><td class="n">4</td><td class="n">3</td><td class="n ok">3</td><td class="n">0</td><td>1 more at 231,468, just before the last record, which is not in the log</td></tr>
+<tr><td>Travis G24</td><td class="n">587,090</td><td class="n">587,812</td><td class="n">722</td><td class="n">13</td><td class="n ok">13</td><td class="n">709</td><td>"Central Count Media-1" clear on 11/13</td></tr>
+<tr><td>Travis G26</td><td class="n">568,711</td><td class="n">569,263</td><td class="n">552</td><td class="n">8</td><td class="n ok">8</td><td class="n">544</td><td>Two mail bins deleted on the scanner on 11/10 and rescanned; 13 deleted-batch markers</td></tr>
+<tr><td>Travis GR25</td><td class="n">7,212</td><td class="n">7,215</td><td class="n">3</td><td class="n">3</td><td class="n ok">3</td><td class="n">0</td><td></td></tr>
+<tr><td>Travis L26</td><td class="n">12,710</td><td class="n">12,715</td><td class="n">5</td><td class="n">5</td><td class="n ok">5</td><td class="n">0</td><td></td></tr>
+<tr><td>Travis P24 (Rep. file)</td><td class="n">52,183</td><td class="n">153,594</td><td class="n">4*</td><td class="n">4</td><td class="n ok">4</td><td class="n">0</td><td>*153,594 minus the log's 153,590 ballots; the Democratic file is not here</td></tr>
+<tr><td>Travis P26</td><td class="n">274,443</td><td class="n">274,447</td><td class="n">4</td><td class="n">4</td><td class="n ok">4</td><td class="n">0</td><td></td></tr>
+<tr><td>Travis PR26</td><td class="n">97,460</td><td class="n">97,465</td><td class="n">5</td><td class="n">5</td><td class="n ok">5</td><td class="n">0</td><td></td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">The counting session is the one after the last full clear that loaded the election's ballots; later L&amp;A test sessions are left out. "Backups during count" counts "Backup initiated for election" events between that session's first and last batch commit. Every session also has one backup after its last commit (Bexar has two). Such a backup leaves no visible gap unless something is loaded after it.</p>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>Why numbers are missing</h2>
+<div class="cause">
+<div>
+<b class="big">1. Database backups</b>
+<p>Each election backup made during the count uses up exactly one batch ID and one CVR number. Over the 11 elections there are 37 runs of skipped batch IDs (56 IDs). The number of backups logged between the neighbouring commits equals the run length in all 37: three backups overnight give three skipped IDs, two give two. Of 10,842 stretches between consecutive commits, the 37 with a backup are exactly the 37 with a skip.</p>
+<p>The CVR gap sits exactly where the skipped batch ID falls. For single-sheet elections loaded from one station, we predicted each gap's CVR number by adding up the ballot counts of the batches before it, plus one per earlier skip. The predicted number was missing every time: all 3 in GR25, 5 in L26, 4 in P26, 5 in PR26 and 13 in Travis G24. In Dallas G24, the first pair (IDs 29–30) was predicted at 183,104–183,105 and both are missing. The other Dallas G24 and Travis G26 gaps fall in batch-ID order with matching group sizes (2, 2, 3, 1 for Travis G26).</p>
+<p class="note">This explains the eight Travis G26 numbers that the earlier audit-log review left open. That review found failed or refused loads in two of the four windows and nothing in the other two. All four windows contain backups, matching their sizes. Failed loads, "This batch was previously loaded" refusals, stopped loads, election close and reopen, and Acquire Server restarts appear in many intervals without skips, so they don't use numbers.</p>
+</div>
+<div>
+<b class="big">2. Removed batches</b>
+<p>When results are removed after loading, their numbers stay empty and the reloaded ballots get new ones.</p>
+<p><b>Travis G24, 709:</b> "Central Count Media-1 will be cleared" on 11/13 at 11:39 removed the EV Provisional media-1 batches. F0003/F0005/F0004 (149 + 157 + 126 = 432, first loaded 11/02, CVR 23,229–23,660) and F0006 (265, loaded 11/05, CVR 483,993–484,257) were reloaded minutes later as IDs 321–324. F0007 (12, loaded at 11:13, CVR 586,196–586,207) was not; 12 ballots were then loaded as F0001-ED Provisional, possibly the same ballots rescanned as ED provisionals. The log's batch total minus these 709 is 587,090, the CVR count.</p>
+<p><b>Travis G26, 544:</b> on 11/10, two mail bins (367 ballots, 544 sheets) were deleted on the DS950 after export. The next export's "Machine Deleted Batch" markers removed them, and they were rescanned. This is the 544-number block 567,807–568,350 from the earlier review.</p>
+<p><b>Dallas G24, 47,617:</b> on 11/14, four "Central Count Media-N" clears (86, 24, 29, 67) removed EV Vote Center batches that workstation CCS1 had loaded on 11/04 and 11/05. Those from 11/05 total 35,354, which equals the CVR's missing numbers in that range exactly. Those from 11/04 total 12,273 in the log against 12,263 missing numbers, a difference of 10 that is open.</p>
+</div>
+<div>
+<b class="big">3. Interleaving</b>
+<p>Removing a batch leaves one solid block only if it was loaded alone. Dallas loaded central-count media on several workstations at once, so their sheets took turns on the counter. The CCS1 batches later cleared were spread through those ranges, which left 3,049 small holes rather than four blocks:</p>
+<div class="comb">CVR 380,478 -> #<i>....</i>#<i>...</i>#<i>...</i>#<i>...</i>#<i>..</i>#<i>...</i>#<i>...</i>#<i>...</i>#<i>.....</i>#<i>..</i>#<i>...</i>#<i>...</i>#<i>..</i>#<i>...</i>#<i>...</i>#<i>.</i>
+                <i>.</i> = number of a cleared CCS1 sheet   # = record in the CVR</div>
+<p>The same thing shows in Bexar's canvass: batch "B0001-Vote Center - 1" has 196 records spread over CVR 683,888–685,817, interleaved with other canvass batches. Deleted-batch markers (Travis G26, Dallas G26) use a batch ID but no CVR number.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>What's still open</h2>
+<ul>
+<li><b>Bexar G26, 684,066–684,067.</b> Both numbers are in the canvass loads, between the start of "B0001-Vote Center - 1" and a new "B0008-Early Vote - 1". The Election and Admin logs (printed 12/07) both end on 11/09, so the canvass is not in them. A canvass-day backup would explain it, but we can't check that. Bexar's two backups after its last logged commit (11/04 03:29, 11/09 14:48) left no gap where the canvass numbering begins at 683,888.</li>
+<li><b>Dallas P24, 231,468.</b> The CVR's last record, 231,469 (precinct 2037D, Democratic), follows this gap. No load is logged after the last commit at 19:41 on 3/11. A backup at 19:56 is followed by a full clear at 20:37 for the post-canvass test. The record therefore came from a load this log doesn't show, which accounts for the known one-ballot difference between the log (231,464) and the CVR and official count (231,465).</li>
+<li><b>Dallas G24, 10 sheets.</b> For the media-29 batches loaded on 11/04, the log's count is 10 more than the CVR's missing numbers in that range.</li>
+<li><b>Why a backup uses a number.</b> The logs show the pattern but not the cause. One likely mechanism is a row inserted and then rolled back during the backup, because database counters don't roll back. That is a question for ES&amp;S.</li>
+</ul>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>Method</h2>
+<p>Audit logs: each Election Audit Events Report PDF was read in event order with PyMuPDF (copies printed newest first are reversed). Batch commits, deleted-batch markers, full and media clears, backups and <code>Commit cvr</code> lines were taken from each event's text. For each election we used the last copy: Bexar <code>Nov2026_FinalElectionAudit</code>; Dallas G24 <code>Final Election Audit Events Log</code>, G26 <code>Election_Final</code>, P24 <code>Joint Primary</code>; Travis G24 <code>11132024</code>, G26 <code>11.11</code>, GR25 <code>12192025_3rd</code>, L26 <code>5.11.2026</code>, P24, P26 <code>03112026_Final</code>, PR26 <code>6.3.26</code>.</p>
+<p>CVRs: the "Cast Vote Record" column of every row, and the Batch column where it isn't redacted (Bexar). For Travis G26 we used the record numbers of the public-records CSV, which match the county's other export one for one. No result here depends on redacted fields.</p>
+<p>Tests: missing numbers = highest number − records. Skipped batch IDs come from the counting session's commits, with deleted-batch markers counted as used IDs. Each run of skips was matched against the events between the neighbouring commits. Predicted gap positions are cumulative ballot counts in batch-ID order. Removed batches come from each media clear and the batches of that media committed before it. Scripts: <code>Scripts/ES&amp;S/cvr_numbering/</code>.</p>
+<p class="note">Prepared December 21, 2026. Times are as printed in the logs.</p>
+</div>
+</section>
+
+</body>
+</html>

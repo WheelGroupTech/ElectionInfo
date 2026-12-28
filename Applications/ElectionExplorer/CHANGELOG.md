@@ -30,6 +30,15 @@ a bullet each.
 
 ## Unreleased: 1.6.5.0 (after 1.6.1.0)
 
+### 2026-12-28 — CVR contest and candidate names on two lines are shown on one
+- **What:** Hart writes some names as the ballot breaks them (Parker G24: "United States Representative,\r\nDistrict 12", "Donald J. Trump\r\nJD Vance"). The Mac's tables showed only the first line, so Districts 12 and 25 looked like one race; Windows ran the lines together ("TrumpJD Vance"); Linux kept them on one line. The loaders now put such names on one line, with one space, so the tables, Copy, exports, reports and filters all have "United States Representative, District 12". Doubled spaces in Hart names become one (Tarrant G26 "District  93"). A CVR filter saved with a two-line name still finds it.
+- **Where:** `src/hart_cvr.c` `arena_add_name`; `src/ee_cvr.c` `normalize_ws` (values) and `wstr_one_line` (titles); `src/filter.c` `filt_one_line` (is / is not filters only).
+- **Checked:** smoke tests `hart` (`cvr_two_line_names_ok`: a zip and a CSV) and `filterfile` on Windows, the Intel Mac and Linux. Every title and tally of 32 CVR files or sets (Hart, Dominion, ES&S; 17 counties) before and after: Parker G24 has about 30 names on one line, Tarrant G26 mail has two titles without a doubled space, the other 30 are byte-identical, and no count changed. Parker's Compare with its results is the same. Not yet looked at in the Mac's window.
+
+### 2026-12-28 — Mac App Store screenshots
+- **What:** six screenshots, 1440 × 900 with no transparency, of the Mac app: made-up voter lists and roster, and Parker County's public G24 CVR, results and audit log. Number 4 was taken before the two-line names fix and is to be taken again.
+- **Where:** `docs/Screenshots/Mac App Store/`; `packaging/macos/app-store-listing.md`.
+
 ### 2026-12-28 — Support page
 - **What:** a public support page with an email address, support@wheelgrouptech.com, for the App Store's Support URL, which was the GitHub issues page. The domain's mail goes through Cloudflare Email Routing. The privacy policy and the trademarks file give the same address.
 - **Where:** `SUPPORT.md` and `PRIVACY.md` (published by GitHub Pages); `TRADEMARKS.md`; `packaging/macos/app-store-listing.md`; `docs/packaging-design.md` (step 3).

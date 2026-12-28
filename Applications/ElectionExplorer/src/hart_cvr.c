@@ -491,6 +491,39 @@ static size_t arena_add(HartSheet *s, const char *src, size_t len)
     return off;
 }
 
+/* arena_add for a contest's or an option's name: every run of whitespace is one space and the
+ * ends are trimmed. Hart writes a name as the ballot breaks it, on two or more lines ("United
+ * States Representative,\r\nDistrict 12", "Donald J. Trump\r\nJD Vance"). */
+static size_t arena_add_name(HartSheet *s, const char *src, size_t len)
+{
+    size_t off = arena_add(s, src, len);
+    const char *r;
+    char *w;
+    if (off == (size_t)-1)
+    {
+        return off;
+    }
+    w = s->arena + off;
+    for (r = w; *r != '\0'; r++)
+    {
+        if (*r != ' ' && *r != '\t' && *r != '\r' && *r != '\n')
+        {
+            *w++ = *r;
+        }
+        else if (w > s->arena + off && w[-1] != ' ')
+        {
+            *w++ = ' ';
+        }
+    }
+    if (w > s->arena + off && w[-1] == ' ')
+    {
+        w--;
+    }
+    *w = '\0';
+    s->arena_len = (size_t)(w - s->arena) + 1;
+    return off;
+}
+
 /* Parse one Hart CVR XML buffer (NUL-terminated, BOM already skipped) into @p s.
  * Returns FALSE on OOM. */
 static BOOL parse_sheet(HartSheet *s, char *xml)
@@ -568,7 +601,7 @@ static BOOL parse_sheet(HartSheet *s, char *xml)
                 nmlen = 0;
                 nm = "";
             }
-            hc->name_off = arena_add(s, nm, nmlen);
+            hc->name_off = arena_add_name(s, nm, nmlen);
             if (hc->name_off == (size_t)-1)
             {
                 *cend = saved;
@@ -633,7 +666,7 @@ static BOOL parse_sheet(HartSheet *s, char *xml)
                     }
                     else
                     {
-                        voff = arena_add(s, onm, onmlen);
+                        voff = arena_add_name(s, onm, onmlen);
                     }
                     *o_end = osav;
                     if (voff == (size_t)-1)

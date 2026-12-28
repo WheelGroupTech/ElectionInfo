@@ -5419,6 +5419,78 @@ out:
     return ok;
 }
 
+/* Names a CVR breaks onto two lines, as Parker County's G24 Hart export writes them, are on one
+ * line, from a Hart zip and from a CSV: a table cell shows only the first line on macOS. */
+static BOOL cvr_two_line_names_ok(void)
+{
+#define HART_TWO(GUID, CNAME, CID, OPT)                                                        \
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?><Cvr><Contests><Contest><Name>" CNAME             \
+    "</Name><Id>" CID "</Id><Options><Option><Name>" OPT "</Name><Id>o</Id><Value>1</Value>"   \
+    "</Option></Options></Contest></Contests><SheetNumber>1</SheetNumber><PrecinctSplit>"      \
+    "<Name>101</Name><Id>x</Id></PrecinctSplit><BatchSequence>1</BatchSequence>"               \
+    "<BatchNumber>1</BatchNumber><CvrGuid>" GUID "</CvrGuid><IsBlank>false</IsBlank></Cvr>"
+    static const char *const k_xml[] = {
+        HART_TWO("G1", "United States Representative,\r\nDistrict 12", "r12", "Ann Lee"),
+        HART_TWO("G2", "United States Representative,\r\nDistrict 25", "r25", "Bo Diaz"),
+        HART_TWO("G3", "State Representative, \r\nDistrict 60", "s60", "Cy  Fox"),
+        HART_TWO("G4", "President", "p", "\r\nDee Hall\nEli Moss\r\n"),
+    };
+#undef HART_TWO
+    static const char *const k_names[] = {"1_G1.xml", "1_G2.xml", "1_G3.xml", "1_G4.xml"};
+    static const char *k_csv =
+        "Cast Vote Record,Precinct,Ballot Style,\"United States Representative,\r\nDistrict 12\",President\r\n"
+        "1,101,A,Ann Lee,\"Dee Hall\r\nEli Moss\"\r\n"
+        "2,101,A,Ann Lee,Dee Hall Eli Moss\r\n";
+    static const wchar_t *const k_files[] = {L"ee_two_line.zip", L"ee_two_line.csv"};
+    int pass;
+    for (pass = 0; pass < 2; pass++)
+    {
+        wchar_t path[MAX_PATH], err[512] = L"";
+        const wchar_t *one[1];
+        EeCvrTable t;
+        EeCvrTally *items = NULL;
+        uint32_t nt = 0;
+        EeLoadStatus st;
+        BOOL ok;
+        if (!cvr_temp_path(path, ARRAYSIZE(path), k_files[pass]) ||
+            !(pass == 0 ? hart_write_zip(path, k_names, k_xml, (int)ARRAYSIZE(k_xml))
+                        : cvr_write_bytes(path, k_csv, strlen(k_csv))))
+        {
+            wprintf(L"hart: two-line names: write failed\n");
+            return FALSE;
+        }
+        EeCvr_Init(&t);
+        one[0] = path;
+        st = pass == 0 ? EeCvr_LoadFromHartZips(one, 1, &t, NULL, NULL, NULL, err, ARRAYSIZE(err))
+                       : EeCvr_LoadFromFiles(one, 1, &t, NULL, NULL, NULL, err, ARRAYSIZE(err));
+        ok = st == EeLoadStatus_Ok && EeCvr_Tabulate(&t, TRUE, &items, &nt);
+        if (ok && pass == 0)
+        {
+            ok = hart_find_count(items, nt, L"United States Representative, District 12", L"Ann Lee") == 1 &&
+                 hart_find_count(items, nt, L"United States Representative, District 25", L"Bo Diaz") == 1 &&
+                 hart_find_count(items, nt, L"State Representative, District 60", L"Cy Fox") == 1 &&
+                 hart_find_count(items, nt, L"President", L"Dee Hall Eli Moss") == 1;
+        }
+        else if (ok)
+        {
+            ok = hart_find_count(items, nt, L"United States Representative, District 12", L"Ann Lee") == 2 &&
+                 hart_find_count(items, nt, L"President", L"Dee Hall Eli Moss") == 2;
+        }
+        if (!ok)
+        {
+            wprintf(L"hart: two-line names: pass %d: %u rows %s\n", pass, t.nrows, err);
+        }
+        EeCvr_FreeTally(items, nt);
+        EeCvr_Clear(&t);
+        DeleteFileW(path);
+        if (!ok)
+        {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
 /* Hart CVR loader: a zip of per-sheet XML files -> one row each; category-ordered
  * contests; vote-for-N expansion; write-in/overvote/undervote; multi-card via
  * SheetNumber (tag: hart). */
@@ -5591,6 +5663,10 @@ static int test_hart_cvr(void)
         goto done;
     }
     if (!hart_shared_titles_ok())
+    {
+        goto done;
+    }
+    if (!cvr_two_line_names_ok())
     {
         goto done;
     }
@@ -11651,6 +11727,21 @@ static int test_filter_file(void)
     {
         wprintf(L"filterfile: same-column load %u rules %u skipped\n", got.count, nskip);
         goto done;
+    }
+    /* A CVR filter saved with a name on two lines (before 1.6.5) finds the name on one. */
+    {
+        static const EeFilterColumnRef k_cvr_cols[] = {{L"Precinct", 0}, {L"US Rep, District 12", 1}};
+        static const char *k_two = "Column,Column Number,Relation,Value,Action,Enabled\r\n"
+                                   "\"US Rep,\r\nDistrict 12\",9,is,\"Dee Hall \r\nEli Moss\",Include,Yes\r\n";
+        if (!cvr_write_bytes(bad, k_two, strlen(k_two)) ||
+            !EeFilter_LoadFile(bad, k_cvr_cols, ARRAYSIZE(k_cvr_cols), EE_FILTER_REL_EQUALITY, &got, &nskip, skipped,
+                               ARRAYSIZE(skipped), err, ARRAYSIZE(err)) ||
+            got.count != 1 || nskip != 0 || got.rules[0].column != 1 ||
+            wcscmp(got.rules[0].value, L"Dee Hall Eli Moss") != 0)
+        {
+            wprintf(L"filterfile: two-line names: %u rules %u skipped (%s) %s\n", got.count, nskip, skipped, err);
+            goto done;
+        }
     }
     if (!cvr_write_bytes(bad, "VUID,LAST_NAME\r\n1000000001,SMITH\r\n", 34) ||
         EeFilter_LoadFile(bad, k_save_cols, ARRAYSIZE(k_save_cols), EE_FILTER_REL_ALL, &got, &nskip, skipped,

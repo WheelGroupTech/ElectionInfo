@@ -82,13 +82,14 @@ The first Mac release of Election Explorer: voter lists, voter rosters, cast vot
 
 1 to 10 images at 16:10: 1280 × 800, 1440 × 900, 2560 × 1600 or 2880 × 1800, PNG or JPEG, of the
 Mac app. The Microsoft Store's (`docs/Screenshots/`) show the Windows app, so they can't be used.
-Suggested, with the public data the Windows ones use:
-1. A voter list with a filter.
-2. Compare: two voter lists.
-3. A voter roster's load summary or Voting Totals.
-4. The CVR window with a tabulation.
-5. Election results with the Turnout report.
-6. An audit log's Ballot Accounting.
+The set to upload is in `docs/Screenshots/Mac App Store/` (1440 × 900):
+1. A voter list (made-up voters).
+2. Compare: two voter lists (made-up voters).
+3. A voter roster (made-up voters).
+4. The CVR window with a tabulation (Parker County G24). **Take it again** with a build that has
+   the two-line names fix (2026-12-28).
+5. Election results (Parker County G24).
+6. An audit log's Ballot Accounting (Parker County G24).
 
 ## App Review notes
 

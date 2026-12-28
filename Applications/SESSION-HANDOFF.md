@@ -222,12 +222,13 @@
   and the App Store profile (checked 2026-12-28; the user runs all signing, notarizing and uploads,
   in Terminal on the Mac: its keychain is locked over ssh).
 - **Next steps:**
-  - the user: the App Store Connect app, the notary profile (for the DMG;
-    `packaging/macos/README.md`, "One-time setup") and Transporter, then upload the App Store
-    package (built with the real identities and checked 2026-12-28) and the first real
-    `make-dmg.sh` run; a test message to support@wheelgrouptech.com, the address on the
-    Support URL's page (`ElectionExplorer/SUPPORT.md`); decide the secondary category and the
-    Mac screenshots (`packaging/macos/app-store-listing.md`);
+  - the user: the App Store Connect app, Transporter, then upload the App Store package. The
+    package and the notarized DMG were built with the real identities and checked on 2026-12-28,
+    **before the two-line CVR names fix: build both again**, then take App Store screenshot 4
+    again (`ElectionExplorer/docs/Screenshots/Mac App Store/`); a test message to
+    support@wheelgrouptech.com, the address on the Support URL's page
+    (`ElectionExplorer/SUPPORT.md`); decide the secondary category
+    (`packaging/macos/app-store-listing.md`);
   - packaging step 4: the Flatpak (`packaging/flatpak/`; installing flatpak-builder in WSL needs
     the user's OK first);
   - try the new OCR in the GUI on a Cameron ERM scan on Linux and the Mac;

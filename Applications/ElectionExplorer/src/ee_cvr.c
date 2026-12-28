@@ -50,24 +50,30 @@ static wchar_t *utf8_to_wide_alloc(const char *s)
     return w;
 }
 
-/* Collapse runs of spaces/tabs to a single space and trim both ends, writing the
+/* A space, a tab or a line break. */
+static BOOL is_ws(char c)
+{
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+/* Collapse runs of whitespace to a single space and trim both ends, writing the
  * result to @p dst (which must hold at least strlen(src)+1 bytes). Returns the new
- * length. UTF-8 safe: only ASCII 0x20/0x09 are inspected, and those bytes never
- * occur inside a multibyte sequence. Fixes CVR values stored with stray internal
- * spacing (e.g. "John   Cornyn" -> "John Cornyn"). */
+ * length. UTF-8 safe: only ASCII bytes are inspected, and those never occur inside
+ * a multibyte sequence. Fixes CVR values stored with stray internal spacing (e.g.
+ * "John   Cornyn" -> "John Cornyn") or on two lines ("Donald J. Trump\r\nJD Vance"). */
 static size_t normalize_ws(const char *src, char *dst)
 {
     const char *s = src;
     char *d = dst;
-    while (*s == ' ' || *s == '\t')
+    while (is_ws(*s))
     {
         s++; /* trim leading */
     }
     while (*s != '\0')
     {
-        if (*s == ' ' || *s == '\t')
+        if (is_ws(*s))
         {
-            while (*s == ' ' || *s == '\t')
+            while (is_ws(*s))
             {
                 s++;
             }
@@ -83,6 +89,39 @@ static size_t normalize_ws(const char *src, char *dst)
     }
     *d = '\0';
     return (size_t)(d - dst);
+}
+
+/* Put a title written on two or more lines on one: each line break, with the spaces
+ * around it, becomes one space. Other spacing is left alone. */
+static void wstr_one_line(wchar_t *s)
+{
+    wchar_t *w = s;
+    const wchar_t *r = s;
+    if (wcspbrk(s, L"\r\n") == NULL)
+    {
+        return;
+    }
+    while (*r != L'\0')
+    {
+        if (*r != L'\r' && *r != L'\n')
+        {
+            *w++ = *r++;
+            continue;
+        }
+        while (*r == L'\r' || *r == L'\n' || *r == L' ' || *r == L'\t')
+        {
+            r++;
+        }
+        while (w > s && (w[-1] == L' ' || w[-1] == L'\t'))
+        {
+            w--;
+        }
+        if (w > s && *r != L'\0')
+        {
+            *w++ = L' ';
+        }
+    }
+    *w = L'\0';
 }
 
 /* -------------------------------------------------------------------------- */
@@ -409,6 +448,7 @@ static BOOL cvr_build_titles(const char *const *cells,
         {
             goto oom;
         }
+        wstr_one_line(w);
         /* Continuation of the current contest: a blank header, or (for now; the
          * ballots settle it) the same title repeated with its contest id. A repeated
          * identical title with no id is a distinct race (L26). */

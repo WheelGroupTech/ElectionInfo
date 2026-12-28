@@ -961,6 +961,34 @@ static void filt_trim(const wchar_t *s, wchar_t *out, size_t cch)
     }
 }
 
+/* Every line break in @p s, with the spaces around it, as one space. */
+static void filt_one_line(wchar_t *s)
+{
+    wchar_t *w = s;
+    const wchar_t *r = s;
+    while (*r != L'\0')
+    {
+        if (*r != L'\r' && *r != L'\n')
+        {
+            *w++ = *r++;
+            continue;
+        }
+        while (*r == L'\r' || *r == L'\n' || *r == L' ' || *r == L'\t')
+        {
+            r++;
+        }
+        while (w > s && (w[-1] == L' ' || w[-1] == L'\t'))
+        {
+            w--;
+        }
+        if (w > s && *r != L'\0')
+        {
+            *w++ = L' ';
+        }
+    }
+    *w = L'\0';
+}
+
 /* Append "@p line\r\n" to the skipped-rules text (cut short when full). */
 static void filt_note(wchar_t *skipped, size_t cch, const wchar_t *line)
 {
@@ -1086,6 +1114,13 @@ BOOL EeFilter_LoadFile(const wchar_t *path,
             num = wcstoul(f[idx[1]], NULL, 10);
         }
         StringCchCopyW(r.value, ARRAYSIZE(r.value), (uint32_t)idx[3] < nf ? f[idx[3]] : L"");
+        if (relation_mask == EE_FILTER_REL_EQUALITY)
+        {
+            /* CVR and results names are on one line; a filter saved before 1.6.5 may hold a Hart
+             * CVR's names on two */
+            filt_one_line(title);
+            filt_one_line(r.value);
+        }
         for (k = 0; k <= (uint32_t)EeRel_Excludes; k++)
         {
             if (_wcsicmp(rel, EeFilter_RelationText((EeFilterRelation)k)) == 0)

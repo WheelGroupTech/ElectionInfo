@@ -211,6 +211,9 @@ ipch/
 *.provisionprofile
 *.mobileprovision
 
+# Ignore Mac DS_Store files
+.DS_Store
+
 # Voter registration lists — raw county exports, too large to push to GitHub
 Voter_Lists/
 

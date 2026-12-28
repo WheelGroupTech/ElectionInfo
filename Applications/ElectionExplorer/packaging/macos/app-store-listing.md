@@ -86,8 +86,7 @@ The set to upload is in `docs/Screenshots/Mac App Store/` (1440 × 900):
 1. A voter list (made-up voters).
 2. Compare: two voter lists (made-up voters).
 3. A voter roster (made-up voters).
-4. The CVR window with a tabulation (Parker County G24). **Take it again** with a build that has
-   the two-line names fix (2026-12-28).
+4. The CVR window with a tabulation (Parker County G24).
 5. Election results (Parker County G24).
 6. An audit log's Ballot Accounting (Parker County G24).
 

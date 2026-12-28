@@ -223,9 +223,9 @@
   in Terminal on the Mac: its keychain is locked over ssh).
 - **Next steps:**
   - the user: the App Store Connect app, Transporter, then upload the App Store package. The
-    package and the notarized DMG were built with the real identities and checked on 2026-12-28,
-    **before the two-line CVR names fix: build both again**, then take App Store screenshot 4
-    again (`ElectionExplorer/docs/Screenshots/Mac App Store/`); a test message to
+    package and the notarized DMG were built with the real identities from 39deae9 and checked
+    on 2026-12-28; the six App Store screenshots are ready
+    (`ElectionExplorer/docs/Screenshots/Mac App Store/`); a test message to
     support@wheelgrouptech.com, the address on the Support URL's page
     (`ElectionExplorer/SUPPORT.md`); decide the secondary category
     (`packaging/macos/app-store-listing.md`);

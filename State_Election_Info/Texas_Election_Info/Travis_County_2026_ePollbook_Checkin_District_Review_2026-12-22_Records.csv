@@ -1,0 +1,190 @@
+election,category,vuid,address,checkin_precinct,ballot_style,correct_precinct,differing_districts,checkin_precinct_CD,correct_CD,checkin_date,note,provisional
+P26,1 Checked in under a precinct that does not match the address,2158994141,3101 CEDAR ST 202 78705,105,105D,203,HD CC JP,37,37,3/3/2026,corroborated,N
+P26,1 Checked in under a precinct that does not match the address,2173363199,402 OAK RIDGE DR 78660,322,322D,173,CD HD CC JP,10,11,3/3/2026,corroborated,N
+P26,1 Checked in under a precinct that does not match the address,2193970872,422 E RIVERSIDE DR 604 78704,411,411D,303,CD CC,37,10,3/3/2026,address master only,N
+P26,1 Checked in under a precinct that does not match the address,2201381547,422 E RIVERSIDE DR 520 78704,411,411D,303,CD CC,37,10,3/3/2026,corroborated,N
+P26,1 Checked in under a precinct that does not match the address,1140986884,601 REDBUD TRL 78748,322,322D,337,CD,10,27,3/3/2026,address master only,N
+P26,1 Checked in under a precinct that does not match the address,2212346129,3335 CASEYBRIDGE CT 1103 78744,424,424D,464,,37,37,3/3/2026,corroborated,N
+P26,1 Checked in under a precinct that does not match the address,1006241429,2005 E 13TH ST 78702,100,100D,102,,37,37,3/3/2026,address master only,N
+P26,1 Checked in under a precinct that does not match the address,2151578257,422 E RIVERSIDE DR 603 78704,411,411D,303,CD CC,37,10,2/27/2026,address master only,N
+P26,1 Checked in under a precinct that does not match the address,2215688679,1411 GRACY FARMSLN 130 78758,246,246D,243,,37,37,2/26/2026,address master only,N
+P26,1 Checked in under a precinct that does not match the address,1133064706,501 REDBUD TRL 78748,322,322D,337,CD,10,27,2/25/2026,address master only,N
+P26,1 Checked in under a precinct that does not match the address,1140437667,501 REDBUD TRL 78748,322,322R,337,CD,10,27,2/25/2026,address master only,N
+P26,1 Checked in under a precinct that does not match the address,2151911248,11001 S 1ST ST 78748,450,450D,442,CD,37,27,2/25/2026,corroborated,N
+P26,1 Checked in under a precinct that does not match the address,1136975262,20125 CHAYTON CIR 78660,158,158R,154,CD JP,10,11,2/25/2026,corroborated,N
+P26,1 Checked in under a precinct that does not match the address,2214574121,1010 SPRINGDALE RD 523 78721,405,405R,403,,37,37,2/24/2026,address master only,N
+P26,1 Checked in under a precinct that does not match the address,1144798787,401 S CONGRESS AVE 2700 78701,411,411R,301,CD HD CC JP,37,10,2/23/2026,corroborated,N
+P26,1 Checked in under a precinct that does not match the address,2128307506,701 VALLEY VIEW DR A 78660,324,324D,173,CD HD CC JP,10,11,2/22/2026,address master only,N
+P26,1 Checked in under a precinct that does not match the address,1140661131,805 VALLEY VIEW DR B 78660,324,324D,173,CD HD CC JP,10,11,2/22/2026,address master only,N
+P26,1 Checked in under a precinct that does not match the address,1136673659,402 OAK RIDGE DR 78660,322,322D,173,CD HD CC JP,10,11,2/20/2026,corroborated,N
+P26,1 Checked in under a precinct that does not match the address,2190832098,6400 RIVERSIDE 5527 78741,427,427D,424,,37,37,2/19/2026,corroborated,N
+P26,1 Checked in under a precinct that does not match the address,2195823098,14204 SUSSMAN CT B 78728,331,331D,191,CD HD CC JP,37,11,2/17/2026,corroborated,N
+L26,1 Checked in under a precinct that does not match the address,1133285901,5 LOST MEADOW CV 78738,376,376A,374,JP,10,10,4/24/2026,corroborated,N
+L26,1 Checked in under a precinct that does not match the address,1133272325,5 LOST MEADOW CV 78738,376,376A,374,JP,10,10,4/24/2026,corroborated,N
+PR26,1 Checked in under a precinct that does not match the address,2193970872,422 E RIVERSIDE DR 604 78704,411,411D,303,CD CC,37,10,5/26/2026,address master only,N
+PR26,1 Checked in under a precinct that does not match the address,2195823098,14204 SUSSMAN CT B 78728,331,331D,191,CD HD CC JP,37,11,5/26/2026,corroborated,N
+PR26,1 Checked in under a precinct that does not match the address,2127381050,705 VALLEY VIEW DR 78660,324,324D,173,CD HD CC JP,10,11,5/26/2026,corroborated,N
+PR26,1 Checked in under a precinct that does not match the address,1217980324,705 VALLEY VIEW DR 78660,324,324D,173,CD HD CC JP,10,11,5/26/2026,corroborated,N
+PR26,1 Checked in under a precinct that does not match the address,2151578257,422 E RIVERSIDE DR 603 78704,411,411D,303,CD CC,37,10,5/26/2026,corroborated,N
+PR26,1 Checked in under a precinct that does not match the address,2214574121,1010 SPRINGDALE RD 523 78721,405,405R,403,,37,37,5/19/2026,address master only,N
+PR26,1 Checked in under a precinct that does not match the address,1144798787,401 S CONGRESS AVE 2700 78701,411,411R,301,CD HD CC JP,37,10,5/19/2026,corroborated,N
+PR26,1 Checked in under a precinct that does not match the address,1133272325,5 LOST MEADOW CV 78738,376,376D,374,JP,10,10,5/18/2026,corroborated,N
+PR26,1 Checked in under a precinct that does not match the address,1133285901,5 LOST MEADOW CV 78738,376,376D,374,JP,10,10,5/18/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2217451345,10701 GONZALES RANGER PASS 78754,246,246C,138,CC JP,37,37,10/19/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1061075074,10127 MIDDLE FISKVILLE RD 336 78753,434,434A,131,SD HD CC JP,37,37,10/19/2026,corroborated,Y
+G26,1 Checked in under a precinct that does not match the address,2190832098,6400 RIVERSIDE 5527 78741,427,427B,424,,37,37,10/19/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1212011349,3816 S LAMAR BLVD 2302 78704,234,234A,307,HD CC JP,37,37,10/19/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2162925313,7880 E US 290 HWY 2309 78736,131,131B,357,HD CC JP,37,37,10/19/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2128122718,900 S 1ST ST 421 78704,307,307A,410,HD CC JP,37,37,10/19/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1174276802,912 E LIVE OAK ST 78704,413,413A,410,,37,37,10/20/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2194767204,904 W JOHANNA ST B 78704,234,234A,410,HD CC JP,37,37,10/20/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2214679606,8225 N FM 620 RD 827 78726,445,445A,381,CD HD CC JP,37,10,10/20/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2159755694,3501 SHORELINE DR 1317 78728,171,171A,193,HD,11,11,10/20/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1144798787,401 S CONGRESS AVE 2700 78701,411,411A,301,CD HD CC JP,37,10,10/20/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1171089446,10801 N MOPAC EXPY 4506 78759,270,270B,260,CD HD JP,10,37,10/21/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1181243309,5701 S MOPAC EXPY 823 78749,427,427B,330,SD HD CC JP,37,37,10/21/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2141700786,422 E RIVERSIDE DR 209 78704,411,411A,303,CD CC,37,10,10/21/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,1199253401,422 E RIVERSIDE DR 209 78704,411,411A,303,CD CC,37,10,10/21/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,2171879495,14300 TANDEM BLVD 255 78728,193,193C,196,CD,11,10,10/21/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2159948956,4505 DUVAL RD 152 78751,261,261A,207,HD JP,37,37,10/21/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1074778554,1329 MARINA GRAND TER 78641,390,390C,394,CD,11,10,10/21/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1131425224,7400 N LAMAR BLVD 78752,214,214A,225,JP,37,37,10/22/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2126510521,2201 ARPDALE ST 4101 78704,382,382B,306,CD HD JP,10,37,10/22/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1168777889,4305 TEXOMA DR 78660,127,127A,150,CD JP,37,11,10/22/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2190368903,422 E RIVERSIDE DR 405 78704,411,411A,303,CD CC,37,10,10/22/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,2120540625,19620 TRANQUILITY FALLS PATH 78645,280,280A,281,,10,10,10/23/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2147213523,2303 HARWICK DR 78745,439,439B,331,SD HD CC,37,37,10/23/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1189720363,2303 HARWICK DR 78745,439,439B,331,SD HD CC,37,37,10/23/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1212772021,8000 E US 290 HWY 4106 78736,131,131B,357,HD CC JP,37,37,10/23/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2199155910,2717 LYONS RD 2 78702,394,394B,403,CD SD HD CC JP,10,37,10/23/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,2215688679,1411 GRACY FARMSLN 130 78758,246,246C,243,,37,37,10/23/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,1213162262,1201 CASTLE HILL ST 302 78703,324,324J,208,CD HD CC JP,10,37,10/23/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2159505410,13309 CERISE QUEEN WAY 78610,460,460A,475,CD,37,27,10/23/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2162959881,8000 E US 290 HWY 6105 78736,131,131B,357,HD CC JP,37,37,10/23/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2149563054,2908 E HOWARD 3106 78653,418,418B,253,CD SD HD CC JP,37,10,10/23/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2167714970,3501 N FM 620 RD 21002 78738,370,370E,292,CC JP,10,10,10/23/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2195823098,14204 SUSSMAN CT B 78728,331,331B,191,CD HD CC JP,37,11,10/24/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1136106791,11603 NATRONA DR 78759,262,262A,261,CD,10,37,10/24/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2156814290,10801 LANSHIRE A 78758,120,120C,242,HD CC JP,37,37,10/24/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2172912719,7880 E US 290 HWY 9301 78736,131,131B,357,HD CC JP,37,37,10/25/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1212215192,7631 E US 290 HWY 1032 78736,121,121A,357,HD CC JP,37,37,10/25/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1130903598,8309 CLIFFVIEW DRIVE 78759,384,384A,286,CC,11,11,10/25/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,2129160890,7880 E US 290 HWY 6001 78736,131,131B,357,HD CC JP,37,37,10/26/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,3382788964,2401 LONGVIEW 206 78705,423,423B,313,SD HD CC JP,37,37,10/26/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2139029115,1900 SCOFIELD RIDGE PKWY 440 78727,254,254A,255,,37,37,10/26/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1208151472,10320 BIG THICKET DR 78747,471,471A,470,HD,37,37,10/26/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2172824731,422 E RIVERSIDE DR 205 78704,411,411A,303,CD CC,37,10,10/26/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,2162267562,7631 E US 290 HWY 535 78736,121,121A,357,HD CC JP,37,37,10/26/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2186559029,823 S CONGRESS AVE 300 78701,411,411A,301,CD HD CC JP,37,10,10/26/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2146272712,1515 BRENTWOOD ST 78757,220,220A,221,,37,37,10/26/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2191925566,1007 CONGRESS AVE 527 78704,300,300A,411,CD HD CC JP,10,37,10/26/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2145007098,6004 WHIPPLE WAY 78745,330,330D,331,,37,37,10/26/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2194947465,8000 E US 290 HWY 9202 78736,131,131B,357,HD CC JP,37,37,10/26/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,2161523352,8000 E US 290 HWY 4205 78736,131,131B,357,HD CC JP,37,37,10/26/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,3383268944,900 E PECAN ST 78660,178,178A,171,HD,11,11,10/27/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,1185151367,4025 DUVAL 2536 78759,276,276B,245,HD,37,37,10/27/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2162940094,8000 E US 290 HWY 9105 78736,131,131B,357,HD CC JP,37,37,10/27/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,3382475190,8000 E US 290 HWY 4108 78736,131,131B,357,HD CC JP,37,37,10/27/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,3383590499,25005 WHITNEY DR 78669,145,145B,366,CD SD HD CC JP,27,10,10/27/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,3383098557,7631 E US 290 HWY 233 78736,121,121A,357,HD CC JP,37,37,10/27/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2170010759,5126 DESTINATION WAY 78645,280,280A,281,,10,10,10/28/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2128033584,4600 W GUADALUPE B231 78751,192,192F,206,CD HD CC JP,11,37,10/28/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,3382672610,8000 E US 290 HWY 10409 78736,131,131B,357,HD CC JP,37,37,10/28/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1185300230,1130 CAMINO LA COSTA 236 78752,242,242A,130,HD CC JP,37,37,10/28/2026,corroborated,Y
+G26,1 Checked in under a precinct that does not match the address,3382683289,2207 LEON ST 306 78705,311,311A,308,,37,37,10/28/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1132244994,8000 E US 290 HWY 2203 78736,131,131B,357,HD CC JP,37,37,10/28/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2173771021,3313 ZACH SCOTT ST 78723,107,107A,106,,37,37,10/28/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1144818253,502 E 7TH ST 78701,301,301A,300,,10,10,10/28/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,1211963453,8000 E US 290 HWY 10302 78736,131,131B,357,HD CC JP,37,37,10/29/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1203733928,3501 N FM 620 RD 16203 78738,370,370E,292,CC JP,10,10,10/29/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2193970872,422 E RIVERSIDE DR 604 78704,411,411A,303,CD CC,37,10,10/29/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,2133667609,2717 LYONS RD 1 78702,394,394B,403,CD SD HD CC JP,10,37,10/29/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,1131159513,1212 E BEN WHITE 511 78704,418,418B,415,SD HD JP,37,37,10/29/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,1174323797,8000 E US 290 HWY 3208 78736,131,131B,357,HD CC JP,37,37,10/30/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,1173830568,7880 E US 290 HWY 7170 78736,131,131B,357,HD CC JP,37,37,10/30/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,1143045761,207 MILTON ST 78704,410,410C,411,,37,37,10/30/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,1141951176,4001 PALOMA CIR A 78734,276,276B,294,CD SD,37,10,10/30/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1160320989,12062 LINCOLNSHIRE DR A203 78758,114,114A,246,HD CC JP,37,37,10/30/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,3382751470,3500 PARMER LN 1541 78754,276,276B,252,CD HD JP,37,10,10/30/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2120711563,8610 MESA DR 78759,261,261A,237,HD,37,37,10/30/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1056377779,7631 E US 290 HWY 434 78736,121,121A,357,HD CC JP,37,37,10/30/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2159794127,1103 SOMERSET AVE 78753,138,138A,135,JP,37,37,10/30/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1193471636,2717 LYONS RD 1 78702,394,394B,403,CD SD HD CC JP,10,37,10/30/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,2163227575,3401 S LAMAR BLVD 2307 78704,206,206B,414,CC JP,37,37,10/30/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,2152210257,2001 JUSTIN 78757,227,227A,221,,37,37,10/30/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2124119456,12208 ANTOINETTE PL 78727,254,254A,264,HD,37,37,10/30/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2151002221,6607 BRODIE LN 713 78745,240,240A,330,CC JP,37,37,10/30/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2173190524,7880 E US 290 HWY 6307 78736,131,131B,357,HD CC JP,37,37,10/30/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1163875790,7631 E US 290 HWY 726 78736,121,121A,357,HD CC JP,37,37,10/30/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2203008899,506 EXPLORER 78734,370,370A,374,HD,10,10,10/30/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2138346615,12101 DESSAU RD 1306 78754,132,132A,138,,37,37,10/30/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2166597147,9351 DECKER LAKE 6206 78724,424,424C,123,SD CC JP,37,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1140869858,2320 GRACY FARMS LN 825 78758,491,491A,244,HD CC JP,37,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2192991743,3501 N FM 620 RD 15 78738,370,370E,292,CC JP,10,10,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1130771073,15433 FM 1325 1221 78728,121,121A,193,CD HD JP,37,11,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2153337369,1007 CONGRESS AVE 521 78704,300,300A,411,CD HD CC JP,10,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2222532657,3001 S CONGRESS 78704,156,156C,418,CD SD HD CC JP,11,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2155738973,8703 SUPONA ST 78724,138,138A,120,HD,37,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2218457733,1007 CONGRESS AVE 223 78704,300,300A,411,CD HD CC JP,10,37,11/3/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,3383559006,6811 COLONY 78724,120,120B,122,HD,37,37,11/3/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,2168319781,20409 TUBERVILLE LN 78653,127,127B,145,CD,37,27,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2171498931,1809 WHITNEY WAY 78741,221,221A,423,SD HD CC JP,37,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2188765801,8000 E US 290 HWY 1304 78736,131,131B,357,HD CC JP,37,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2156055389,1308 RAMBLING ROSE RD B 78745,330,330D,447,SD HD CC,37,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2223053302,5701 1ST A 78745,437,437B,438,SD HD,37,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2129421921,7880 E US 290 HWY 2306 78736,131,131B,357,HD CC JP,37,37,11/3/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,2190448125,2025 E 7TH ST 206 78702,333,333A,402,HD CC JP,37,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2172507320,9127 RESEARCH BLVD 1542 78758,192,192H,241,CD HD CC,11,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1202794132,8000 E US 290 HWY 6101 78736,131,131B,357,HD CC JP,37,37,11/3/2026,address master only,N
+G26,1 Checked in under a precinct that does not match the address,1217235935,7880 E US 290 HWY 10107 78736,131,131B,357,HD CC JP,37,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2168523756,813 CAPITOL CT 78756,104,104A,212,HD CC JP,37,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1206865167,2200 S PLEASANT VALLEY 122 78741,191,191A,420,CD SD HD CC JP,11,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2141613771,309 E 11TH ST 109 78701,410,410C,300,CD HD CC JP,37,10,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2166851518,21008 WINDMILL RIDGE ST 78660,126,126B,155,CD JP,37,11,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2136689102,7631 E US 290 HWY 311 78736,121,121A,357,HD CC JP,37,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,2201828123,2606 WILSON ST 1102 78704,280,280B,410,CD SD HD CC JP,10,37,11/3/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1133285901,5 LOST MEADOW CV 78738,376,376A,374,JP,10,10,10/21/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1133272325,5 LOST MEADOW CV 78738,376,376A,374,JP,10,10,10/21/2026,corroborated,N
+G26,1 Checked in under a precinct that does not match the address,1137216720,1112 W NORTH BLVD 78756,213,213A,212,,37,37,10/26/2026,corroborated,N
+G26,2 Accepted check-in missing from the county roster,2217451345,,246,246C,,,,,10/19/2026,UTUnionRCC5,N
+G26,2 Accepted check-in missing from the county roster,1192014268,,282,282A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1208528363,,324,324J,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1140169229,,326,326D,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1130923762,,361,361B,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1136774397,,362,362A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1184811718,,363,363A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1131136822,,367,367A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,3383584685,,367,367A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2152259182,,367,367A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1139683072,,324,324E,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2177221077,,330,330D,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2188358671,,366,366A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1137136508,,366,366A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1130153833,,366,366A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2178607619,,467,467B,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1218897786,,292,292A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1207060973,,363,363A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1136635777,,364,364B,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2156670837,,364,364B,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1132727204,,290,290B,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2156274287,,323,323J,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,3383173320,,352,352C,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1141004929,,352,352F,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2186914331,,363,363A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2123998999,,363,363A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2190548073,,364,364B,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1158782040,,367,367B,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1023393001,,370,370E,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2197223619,,292,292E,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2160124132,,322,322D,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1177112440,,323,323I,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1131591396,,323,323J,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2216393701,,325,325C,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1221113850,,362,362A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,3382472917,,363,363A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,3383450743,,363,363A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2218560935,,367,367A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1221204651,,376,376B,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,2200373171,,293,293A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1142695952,,293,293A,,,,,10/29/2026,BEECAVE BACKUP,N
+G26,2 Accepted check-in missing from the county roster,1133274839,,351,351A,,,,,10/29/2026,BEECAVE BACKUP,N

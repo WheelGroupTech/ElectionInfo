@@ -275,5 +275,8 @@ signing identity's name and a notarytool keychain profile, never a password or k
     an identity not in the keychain, an unknown option), each stops with a message.
   - **Not yet:** a real signing, notarization, the profile check and an upload, which need the
     user's certificates.
-- **Open questions for the user:** the Support URL (the GitHub issues page is suggested), the
-  secondary category, and the Mac screenshots.
+- **The Support URL** is `SUPPORT.md`, published by GitHub Pages like `PRIVACY.md`. It gives
+  support@wheelgrouptech.com (guideline 1.5 wants an easy way to make contact), forwarded
+  by Cloudflare Email Routing (its MX records are in DNS, 2026-12-28); send it a test message
+  before the app is submitted.
+- **Open questions for the user:** the secondary category and the Mac screenshots.

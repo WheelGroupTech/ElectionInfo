@@ -223,9 +223,11 @@
   in Terminal on the Mac: its keychain is locked over ssh).
 - **Next steps:**
   - the user: the App Store Connect app, the notary profile (for the DMG;
-    `packaging/macos/README.md`, "One-time setup") and Transporter, then the first real
-    `make-dmg.sh` and `make-appstore-pkg.sh` runs; decide the Support URL, secondary category,
-    and the Mac screenshots (`packaging/macos/app-store-listing.md`);
+    `packaging/macos/README.md`, "One-time setup") and Transporter, then upload the App Store
+    package (built with the real identities and checked 2026-12-28) and the first real
+    `make-dmg.sh` run; a test message to support@wheelgrouptech.com, the address on the
+    Support URL's page (`ElectionExplorer/SUPPORT.md`); decide the secondary category and the
+    Mac screenshots (`packaging/macos/app-store-listing.md`);
   - packaging step 4: the Flatpak (`packaging/flatpak/`; installing flatpak-builder in WSL needs
     the user's OK first);
   - try the new OCR in the GUI on a Cameron ERM scan on Linux and the Mac;

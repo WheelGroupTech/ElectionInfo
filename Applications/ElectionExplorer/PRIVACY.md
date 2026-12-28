@@ -5,7 +5,7 @@ permalink: /Applications/ElectionExplorer/PRIVACY
 
 # Election Explorer — Privacy Policy
 
-_Last updated: December 11, 2026_
+_Last updated: December 28, 2026_
 
 Election Explorer is a desktop application published by WheelGroupTech. We
 designed it to run entirely on your computer.
@@ -45,4 +45,4 @@ If this policy changes, we will update the "Last updated" date above.
 
 ## Contact
 
-Questions about this policy: dan@teals.org
+Questions about this policy: [support@wheelgrouptech.com](mailto:support@wheelgrouptech.com)

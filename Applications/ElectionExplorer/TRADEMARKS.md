@@ -28,4 +28,4 @@ record files these voting systems export; it is not affiliated with, sponsored b
 or endorsed by any of them, and the names are used only to identify those file
 formats.
 
-Questions or permission requests: dan@teals.org
+Questions or permission requests: [support@wheelgrouptech.com](mailto:support@wheelgrouptech.com)

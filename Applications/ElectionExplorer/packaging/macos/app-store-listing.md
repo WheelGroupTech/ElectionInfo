@@ -20,7 +20,7 @@ The text to paste names no other platform: App Review has refused listings that 
 | Content rights | Does not contain, show, or access third-party content |
 | Age rating | 4+ (no to every question) |
 | Privacy Policy URL | https://wheelgrouptech.github.io/ElectionInfo/Applications/ElectionExplorer/PRIVACY |
-| Support URL | https://github.com/WheelGroupTech/ElectionInfo/issues |
+| Support URL | https://wheelgrouptech.github.io/ElectionInfo/Applications/ElectionExplorer/SUPPORT |
 | Marketing URL (optional) | https://github.com/WheelGroupTech/ElectionInfo |
 | Copyright | 2024–2026 WheelGroupTech |
 | App Privacy | Data Not Collected |

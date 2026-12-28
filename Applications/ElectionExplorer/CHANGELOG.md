@@ -30,6 +30,11 @@ a bullet each.
 
 ## Unreleased: 1.6.5.0 (after 1.6.1.0)
 
+### 2026-12-28 — Support page
+- **What:** a public support page with an email address, support@wheelgrouptech.com, for the App Store's Support URL, which was the GitHub issues page. The domain's mail goes through Cloudflare Email Routing. The privacy policy and the trademarks file give the same address.
+- **Where:** `SUPPORT.md` and `PRIVACY.md` (published by GitHub Pages); `TRADEMARKS.md`; `packaging/macos/app-store-listing.md`; `docs/packaging-design.md` (step 3).
+- **Checked:** the page's web links open, and the domain's MX records are in DNS. No message has been sent to the address. The page itself is live only once pushed.
+
 ### 2026-12-28 — Mac App Store package: no quarantined profile; listing names no other platform
 - **What:**
   - **The package script** clears the provisioning profile's extended attributes after embedding it. A profile downloaded in a browser is quarantined, `cp` keeps that, and App Store Connect refuses quarantined files in an app. It also stops if any file in the signed app is quarantined.

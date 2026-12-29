@@ -206,7 +206,8 @@
   in GitHub's queue: re-run a job GitHub drops (`gh run rerun <id> --failed`).
   It also checks the duplicates, report, options, saved-filter and link lines on
   `sample_duplicates.csv`, and the link count on `sample_links.csv`.
-- **Version 1.6.5.0** on all three platforms (2026-12-11), not yet submitted. Every place it is
+- **Version 1.6.5.0** on all three platforms (2026-12-11). **Submitted to the Mac App Store
+  2026-12-28** (built from 39deae9); not yet to the Microsoft Store. Every place it is
   stored and how to change it: `ElectionExplorer/docs/versioning.md`. CHANGELOG entries go under
   "Unreleased: 1.6.5.0"; at submission add the RELEASES.md note and date the metainfo release.
 - **Packaging (started 2026-12-07; `ElectionExplorer/docs/packaging-design.md`):** the user
@@ -222,13 +223,12 @@
   and the App Store profile (checked 2026-12-28; the user runs all signing, notarizing and uploads,
   in Terminal on the Mac: its keychain is locked over ssh).
 - **Next steps:**
-  - the user: the App Store Connect app, Transporter, then upload the App Store package. The
-    package and the notarized DMG were built with the real identities from 39deae9 and checked
-    on 2026-12-28; the six App Store screenshots are ready
-    (`ElectionExplorer/docs/Screenshots/Mac App Store/`); a test message to
-    support@wheelgrouptech.com, the address on the Support URL's page
-    (`ElectionExplorer/SUPPORT.md`); decide the secondary category
-    (`packaging/macos/app-store-listing.md`);
+  - wait for Apple's review of 1.6.5. If it is rejected and needs a new build, that build takes
+    the next version on all three platforms (`ElectionExplorer/docs/versioning.md`). Mail to
+    support@wheelgrouptech.com, the address on the support page, arrives (the user, 2026-12-28);
+  - submit 1.6.5.0 to the Microsoft Store from the same code: the RELEASES.md note, the
+    CHANGELOG heading and the metainfo date first (`docs/versioning.md`);
+  - publish the notarized DMG (built from 39deae9, checked 2026-12-28): where is not decided;
   - packaging step 4: the Flatpak (`packaging/flatpak/`; installing flatpak-builder in WSL needs
     the user's OK first);
   - try the new OCR in the GUI on a Cameron ERM scan on Linux and the Mac;

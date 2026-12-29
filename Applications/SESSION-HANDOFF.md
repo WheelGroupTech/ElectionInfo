@@ -208,8 +208,9 @@
   `sample_duplicates.csv`, and the link count on `sample_links.csv`.
 - **Version 1.6.5.0** on all three platforms (2026-12-11). **Submitted to the Mac App Store
   2026-12-28** (built from 39deae9); not yet to the Microsoft Store. Every place it is
-  stored and how to change it: `ElectionExplorer/docs/versioning.md`. CHANGELOG entries go under
-  "Unreleased: 1.6.5.0"; at submission add the RELEASES.md note and date the metainfo release.
+  stored and how to change it: `ElectionExplorer/docs/versioning.md`. New CHANGELOG
+  entries go under "Unreleased (after 1.6.5.0)". Leave the code as it is until Apple decides, so
+  both stores get the same 1.6.5.
 - **Packaging (started 2026-12-07; `ElectionExplorer/docs/packaging-design.md`):** the user
   chose the Mac App Store and a notarized DMG, Flathub, app ID
   `com.wheelgrouptech.ElectionExplorer` (they own wheelgrouptech.com), macOS 13+, the Windows
@@ -226,8 +227,14 @@
   - wait for Apple's review of 1.6.5. If it is rejected and needs a new build, that build takes
     the next version on all three platforms (`ElectionExplorer/docs/versioning.md`). Mail to
     support@wheelgrouptech.com, the address on the support page, arrives (the user, 2026-12-28);
-  - submit 1.6.5.0 to the Microsoft Store from the same code: the RELEASES.md note, the
-    CHANGELOG heading and the metainfo date first (`docs/versioning.md`);
+  - once Apple approves, the user submits 1.6.5.0 to the Microsoft Store (prepared 2026-12-29,
+    same code as the Mac's): `Build/msix/ElectionExplorer.Package_1.6.5.0_x64_arm64_bundle.msixupload`,
+    the "What's new" note in `RELEASES.md` and the description in `STORE-LISTING.txt`. Then put
+    the Microsoft date in the RELEASES.md and CHANGELOG headings. The metainfo date waits for
+    the Flathub release;
+  - next version: Election Results > Help > Loading does not mention the Texas Secretary of State
+    canvass reports (it says other scanned reports are not read). Both `src/main.c`
+    `k_ResHelpLoading` and `src/ui/ee_ui_help_text.h`;
   - publish the notarized DMG (built from 39deae9, checked 2026-12-28): where is not decided;
   - packaging step 4: the Flatpak (`packaging/flatpak/`; installing flatpak-builder in WSL needs
     the user's OK first);

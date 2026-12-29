@@ -87,6 +87,8 @@ Current version: **1.6.5.0** (set 2026-12-11).
      `metainfo_version`, which fails until the metainfo's first `<release>` is the `.rc`'s
      version. `appstreamcli validate` checks the metainfo file.
 6. **When submitting:**
+   - when a version goes to both stores, submit to Apple first and to Microsoft once Apple
+     approves, so a rejection does not leave the stores on different versions (1.6.5);
    - add the `RELEASES.md` note;
    - set the metainfo `<release>` date;
    - date the CHANGELOG heading;

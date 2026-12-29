@@ -28,7 +28,11 @@ a bullet each.
 - **Details:** link to the design doc section, when there is one.
 ```
 
-## Unreleased: 1.6.5.0 (after 1.6.1.0)
+## Unreleased (after 1.6.5.0)
+
+Nothing yet.
+
+## 1.6.5.0 (Mac App Store: submitted 2026-12-28; Microsoft Store: not yet submitted)
 
 ### 2026-12-28 — CVR contest and candidate names on two lines are shown on one
 - **What:** Hart writes some names as the ballot breaks them (Parker G24: "United States Representative,\r\nDistrict 12", "Donald J. Trump\r\nJD Vance"). The Mac's tables showed only the first line, so Districts 12 and 25 looked like one race; Windows ran the lines together ("TrumpJD Vance"); Linux kept them on one line. The loaders now put such names on one line, with one space, so the tables, Copy, exports, reports and filters all have "United States Representative, District 12". Doubled spaces in Hart names become one (Tarrant G26 "District  93"). A CVR filter saved with a two-line name still finds it.
